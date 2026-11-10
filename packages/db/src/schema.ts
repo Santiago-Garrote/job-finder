@@ -151,3 +151,26 @@ export const setting = pgTable("setting", {
   key: text("key").primaryKey(),
   value: jsonb("value").notNull(),
 });
+
+/** Every LLM attempt, including failed ones and fallbacks. Feeds usage/cost metrics. */
+export const llmCall = pgTable(
+  "llm_call",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+    task: text("task").notNull(),
+    backend: text("backend").notNull(),
+    provider: text("provider").notNull(),
+    model: text("model").notNull(),
+    ok: boolean("ok").notNull(),
+    reason: text("reason"),
+    error: text("error"),
+    latencyMs: integer("latency_ms").notNull(),
+    inputTokens: integer("input_tokens"),
+    outputTokens: integer("output_tokens"),
+    costUsd: real("cost_usd"),
+    /** Cost at API prices for calls that weren't actually billed (subscription, free tier). */
+    costIsNominal: boolean("cost_is_nominal").notNull().default(false),
+  },
+  (t) => [index("llm_call_at").on(t.at)],
+);

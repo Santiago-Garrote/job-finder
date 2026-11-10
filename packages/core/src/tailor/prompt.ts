@@ -1,7 +1,7 @@
 import type { JobPosting, JobRequirements } from "../job.ts";
 import type { Profile } from "../profile.ts";
 
-export const EXTRACT_SYSTEM = `You analyse job postings. Extract what the employer requires, using short canonical technology names ("PostgreSQL", "React", "AWS"). Do not infer requirements that are not stated.`;
+export const EXTRACT_SYSTEM = `You analyse job postings. Extract what the employer requires. One item per technology or domain, using short canonical names ("PostgreSQL", "React", "AWS", "payments"), never compound phrases like "Fintech/payments experience". Do not infer requirements that are not stated.`;
 
 export function extractPrompt(job: JobPosting): string {
   return `Company: ${job.company}\nTitle: ${job.title}\nLocation: ${job.location ?? "unknown"}\n\n<job_description>\n${job.description}\n</job_description>`;

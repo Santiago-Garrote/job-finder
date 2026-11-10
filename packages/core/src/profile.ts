@@ -6,9 +6,16 @@ const YearMonth = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "expected YYYY-MM"
 
 const Id = z.string().min(1);
 
+/** CVs often write links without a scheme ("github.com/ada"); assume https. */
+const Url = z
+  .string()
+  .trim()
+  .transform((v) => (/^[a-z][a-z0-9+.-]*:\/\//i.test(v) ? v : `https://${v}`))
+  .pipe(z.url());
+
 export const Link = z.object({
   label: z.string().min(1),
-  url: z.url(),
+  url: Url,
 });
 
 export const Bullet = z.object({
@@ -34,7 +41,7 @@ export type Experience = z.infer<typeof Experience>;
 export const Project = z.object({
   id: Id,
   name: z.string().min(1),
-  url: z.url().optional(),
+  url: Url.optional(),
   description: z.string().default(""),
   bullets: z.array(Bullet).default([]),
   skills: z.array(z.string()).default([]),
@@ -75,7 +82,7 @@ export const Certification = z.object({
   name: z.string().min(1),
   issuer: z.string().optional(),
   date: YearMonth.optional(),
-  url: z.url().optional(),
+  url: Url.optional(),
 });
 
 /**

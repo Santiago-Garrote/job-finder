@@ -12,7 +12,7 @@ it("assigns unique readable ids and registers bullet skills", () => {
     ],
     projects: [],
     education: [{ institution: "Universidad Nacional de Córdoba", degree: "BSc", field: null, start: null, end: null }],
-    skills: [{ name: "Go", category: "Languages" }],
+    skills: [{ name: "Go", category: "Languages", level: null }],
     languages: [],
     certifications: [],
   });
@@ -36,4 +36,10 @@ it("withReferencedSkills lists skills named only in bullets, matching aliases ca
     skills: [{ id: "pg", name: "PostgreSQL", aliases: ["Postgres"] }],
   });
   expect(withReferencedSkills(p).skills.map((s) => [s.id, s.name])).toEqual([["pg", "PostgreSQL"], ["spring-boot", "Spring Boot"]]);
+});
+
+it("accepts links without a scheme", () => {
+  const p = Profile.parse({ basics: { name: "A", email: "a@example.com", links: [{ label: "GitHub", url: "github.com/ada" }] } });
+  expect(p.basics.links[0]!.url).toBe("https://github.com/ada");
+  expect(() => Profile.parse({ basics: { name: "A", email: "a@example.com", links: [{ label: "x", url: "not a url" }] } })).toThrow();
 });

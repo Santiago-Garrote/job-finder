@@ -139,3 +139,31 @@ describe("validateTailorPlan", () => {
     expect(doc.skills.map((s) => s.name)).toEqual(["PostgreSQL", "Redis"]);
   });
 });
+
+describe("real-run false positives", () => {
+  const p = Profile.parse({
+    basics: { name: "L", email: "l@example.com", summary: "Backend developer." },
+    experiences: [
+      {
+        id: "mf",
+        company: "Mercado Fintech",
+        title: "Backend Developer",
+        start: "2022-03",
+        bullets: [{ id: "mf-1", text: "Built payment reconciliation services in Node.js", skills: ["Node.js"] }],
+      },
+    ],
+    skills: [{ id: "aws", name: "AWS (basic)" }, { id: "node", name: "Node.js" }],
+  });
+  const r: JobRequirements = { ...req, mustHave: ["AWS", "Node.js"], keywords: ["payments"] };
+  const plan: TailorPlan = { ...basePlan, experiences: [{ id: "mf", bulletIds: ["mf-1"] }], projectIds: [], skillIds: [] };
+
+  it("accepts a skill whose profile name carries a qualifier", () => {
+    const { issues } = validateTailorPlan(p, { ...plan, summary: "Backend developer using Node.js and AWS." }, r, now);
+    expect(issues.filter((i) => i.at === "summary")).toEqual([]);
+  });
+
+  it("matches singular/plural against profile text", () => {
+    const { issues } = validateTailorPlan(p, { ...plan, headline: "Backend developer · payments" }, r, now);
+    expect(issues.filter((i) => i.at === "headline")).toEqual([]);
+  });
+});

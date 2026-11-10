@@ -52,7 +52,13 @@ export const ProfileDraft = z.object({
       end: nullableStr.describe("YYYY-MM"),
     }),
   ),
-  skills: z.array(z.object({ name: z.string(), category: nullableStr })),
+  skills: z.array(
+    z.object({
+      name: z.string().describe("Just the skill, without qualifiers: \"AWS\", not \"AWS (basic)\""),
+      category: nullableStr,
+      level: z.enum(["basic", "intermediate", "advanced", "expert"]).nullable().describe("Only if the CV states it"),
+    }),
+  ),
   languages: z.array(z.object({ name: z.string(), level: z.string() })),
   certifications: z.array(z.object({ name: z.string(), issuer: nullableStr, date: nullableStr })),
 });
@@ -63,13 +69,14 @@ Transcribe; don't improve. Keep every achievement as its own bullet, in the orig
 For each bullet, list only the skills/technologies it explicitly names. Put every skill mentioned anywhere into "skills", once, with a category such as "Languages", "Frameworks", "Databases", "Cloud", "Tools".`;
 
 export async function importProfile(llm: LlmProvider, cvText: string): Promise<Profile> {
-  const draft = await llm.generateObject({
+  const res = await llm.generateObject({
+    task: "import",
     system: IMPORT_SYSTEM,
     prompt: `<cv>\n${cvText}\n</cv>`,
     schema: ProfileDraft,
     schemaName: "profile_draft",
   });
-  return draftToProfile(draft);
+  return draftToProfile(res.object);
 }
 
 /** Assign stable, readable ids and drop nulls. Pure, so it's testable without an LLM. */
@@ -100,7 +107,7 @@ export function draftToProfile(d: ProfileDraft): Profile {
     })),
     skills: d.skills
       .filter((s) => !seen.has(s.name.toLowerCase()) && seen.add(s.name.toLowerCase()))
-      .map((s) => ({ id: ids.make(s.name), name: s.name, category: opt(s.category), aliases: [] })),
+      .map((s) => ({ id: ids.make(s.name), name: s.name, category: opt(s.category), level: opt(s.level), aliases: [] })),
     languages: d.languages.map((l) => ({ id: ids.make(l.name), ...l })),
     certifications: d.certifications.map((c) => ({ id: ids.make(c.name), name: c.name, issuer: opt(c.issuer), date: opt(c.date) })),
     screeningAnswers: [],

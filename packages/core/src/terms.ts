@@ -5,14 +5,21 @@ const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /**
  * Whole-term match that copes with tech names like "C++", "Node.js", ".NET", "C#".
  * Terms of 3 chars or fewer match case-sensitively so "Go" doesn't hit "go to market".
+ * Longer terms also match their singular/plural ("payments" ↔ "payment").
  */
 export function containsTerm(text: string, term: string): boolean {
   const t = term.trim();
   if (!t) return false;
-  const flags = t.length <= 3 ? "u" : "iu";
-  return new RegExp(`(?<![\\p{L}\\p{N}_+#.])${escape(t)}(?![\\p{L}\\p{N}_+#])`, flags).test(text);
+  const short = t.length <= 3;
+  const stem = !short && /[a-z]s$/i.test(t) ? t.slice(0, -1) : t;
+  const body = short ? escape(t) : `${escape(stem)}(?:s)?`;
+  return new RegExp(`(?<![\\p{L}\\p{N}_+#.])${body}(?![\\p{L}\\p{N}_+#])`, short ? "u" : "iu").test(text);
 }
 
+/** "AWS (basic)" → "AWS": the name without a trailing qualifier. */
+export function baseSkillName(name: string): string {
+  return name.replace(/\s*[([].*?[)\]]\s*$/, "").trim() || name;
+}
 /** Numeric tokens ("40%", "3.5", "1,200" → "40", "3.5", "1200"). */
 export function extractNumbers(text: string): string[] {
   return [...text.matchAll(/\d+(?:[.,]\d+)*/g)].map((m) => normalizeNumber(m[0]));

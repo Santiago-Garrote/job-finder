@@ -2,19 +2,21 @@
 
 import type { ProfileInput } from "@jf/core";
 import { Loader2, Sparkles } from "lucide-react";
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { ProfileEditor } from "@/components/profile-editor/editor";
+import { ModelPicker } from "@/components/run/model-picker";
+import { RunProgress } from "@/components/run/run-progress";
+import { useRun } from "@/components/run/use-run";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { importProfileAction } from "@/server/actions";
+import type { LlmChoice } from "@/lib/run-events";
 
-export function ImportFlow() {
+export function ImportFlow({ choices, automatic }: { choices: LlmChoice[]; automatic: string[] }) {
   const [draft, setDraft] = useState<ProfileInput | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [pending, start] = useTransition();
+  const run = useRun("/api/runs/import");
 
   if (draft) {
     return (
@@ -33,14 +35,11 @@ export function ImportFlow() {
       <CardContent>
         <form
           className="grid gap-4"
-          action={(fd) =>
-            start(async () => {
-              setError(null);
-              const res = await importProfileAction(fd);
-              if (res.ok) setDraft(res.draft);
-              else setError(res.error);
-            })
-          }
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const last = await run.start(new FormData(e.currentTarget));
+            if (last?.type === "done" && last.draft) setDraft(last.draft);
+          }}
         >
           <div className="grid gap-1.5">
             <Label htmlFor="file">CV as PDF</Label>
@@ -50,15 +49,12 @@ export function ImportFlow() {
             <Label htmlFor="text">…or paste it</Label>
             <Textarea id="text" name="text" placeholder="Paste your CV text here" className="min-h-64" />
           </div>
-          {error && (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          )}
-          <Button type="submit" disabled={pending} className="w-fit">
-            {pending ? <Loader2 className="animate-spin" /> : <Sparkles />}
-            {pending ? "Reading your CV… (up to a minute)" : "Import"}
+          <ModelPicker choices={choices} automatic={automatic} />
+          <Button type="submit" disabled={run.running} className="w-fit">
+            {run.running ? <Loader2 className="animate-spin" /> : <Sparkles />}
+            {run.running ? "Reading your CV…" : "Import"}
           </Button>
+          <RunProgress events={run.events} startedAt={run.startedAt} finishedAt={run.finishedAt} />
         </form>
       </CardContent>
     </Card>

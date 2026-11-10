@@ -10,14 +10,16 @@ export * from "./document.ts";
 export * from "./plan.ts";
 export * from "./validate.ts";
 
-export function extractRequirements(llm: LlmProvider, job: JobPosting): Promise<JobRequirements> {
-  return llm.generateObject({
+export async function extractRequirements(llm: LlmProvider, job: JobPosting): Promise<JobRequirements> {
+  const res = await llm.generateObject({
+    task: "extract",
     system: EXTRACT_SYSTEM,
     prompt: extractPrompt(job),
     schema: JobRequirements,
     schemaName: "job_requirements",
     maxTokens: 4000,
   });
+  return res.object;
 }
 
 export interface TailorResult {
@@ -27,6 +29,7 @@ export interface TailorResult {
   /** What the validator removed. Stored with the CV version for auditing. */
   issues: ValidationIssue[];
   document: CvDocument;
+  /** Who wrote the plan (the router picks among several backends). */
   provider: string;
   model: string;
 }
@@ -38,19 +41,20 @@ export async function tailorCv(
   requirements?: JobRequirements,
 ): Promise<TailorResult> {
   const req = requirements ?? (await extractRequirements(llm, job));
-  const raw = await llm.generateObject({
+  const res = await llm.generateObject({
+    task: "tailor",
     system: TAILOR_SYSTEM,
     prompt: tailorPrompt(profile, job, req),
     schema: TailorPlan,
     schemaName: "tailor_plan",
   });
-  const { plan, issues } = validateTailorPlan(profile, raw, req);
+  const { plan, issues } = validateTailorPlan(profile, res.object, req);
   return {
     requirements: req,
     plan,
     issues,
     document: tailoredCvDocument(profile, plan),
-    provider: llm.name,
-    model: llm.model,
+    provider: res.provider,
+    model: res.model,
   };
 }

@@ -5,6 +5,7 @@ export const LINKS = [
   { href: "/", label: "Dashboard" },
   { href: "/profile", label: "Profile" },
   { href: "/tailor", label: "Tailor CV" },
+  { href: "/settings", label: "Settings" },
 ] as const;
 
 export const linkClass = (active: boolean) =>

@@ -6,7 +6,7 @@ Automated job search: build your CV from your real profile, tailor it to each of
 
 ```sh
 nix develop            # or `direnv allow` — node, pnpm, postgres, typst, playwright browsers
-cp .env.example .env   # add ANTHROPIC_API_KEY (or configure another provider)
+cp .env.example .env   # optional keys (OPENROUTER_API_KEY…); Claude Pro works via a logged-in `claude` CLI
 pnpm install
 pnpm db:start          # local postgres on :5433, data in .data/pg
 pnpm db:migrate

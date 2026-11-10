@@ -1,6 +1,6 @@
 import type { JobRequirements } from "../job.ts";
 import { indexBullets, totalYearsOfExperience, type Profile } from "../profile.ts";
-import { containsTerm, extractNumbers } from "../terms.ts";
+import { baseSkillName, containsTerm, extractNumbers } from "../terms.ts";
 import type { TailorPlan } from "./plan.ts";
 
 export type IssueKind =
@@ -140,12 +140,12 @@ function buildVocabulary(profile: Profile, req: JobRequirements) {
   // Lowercased surface form → canonical key (skill id, or the term itself).
   const canonical = new Map<string, string>();
   for (const s of profile.skills) {
-    for (const name of [s.name, ...s.aliases]) canonical.set(name.toLowerCase(), `skill:${s.id}`);
+    for (const name of [s.name, baseSkillName(s.name), ...s.aliases]) canonical.set(name.toLowerCase(), `skill:${s.id}`);
   }
   const jobTerms = [...req.mustHave, ...req.niceToHave, ...req.keywords];
   for (const t of jobTerms) if (!canonical.has(t.toLowerCase())) canonical.set(t.toLowerCase(), `term:${t.toLowerCase()}`);
 
-  const surfaces = [...profile.skills.flatMap((s) => [s.name, ...s.aliases]), ...jobTerms];
+  const surfaces = [...profile.skills.flatMap((s) => [s.name, baseSkillName(s.name), ...s.aliases]), ...jobTerms];
   const key = (t: string) => canonical.get(t.toLowerCase()) ?? `term:${t.toLowerCase()}`;
 
   return {

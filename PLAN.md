@@ -17,7 +17,7 @@ Goal: run the job search end to end, from finding offers to applying, and track 
 | Web | Next.js 16 + Tailwind 4 | Same stack as uroboros |
 | DB | Postgres + Drizzle | Drizzle has no native engine, so it avoids the Prisma pain on NixOS |
 | Queue / cron | pg-boss | Runs on top of Postgres, so there's no Redis to operate |
-| LLM | `LlmProvider` interface: Anthropic (default), OpenAI-compatible, Ollama | Pluggable |
+| LLM | Router over providers per task (import, extract, tailor, answer) with fallback; Claude subscription via `claude -p`, any OpenAI-compatible API, Anthropic API | Subscriptions and free tiers, no lock-in |
 | CV render | Typst | Good typography, fast, and templates are plain text |
 | Browser | Playwright, persistent profile per platform | Reuses your real logged-in session |
 | Hosting | Home server (Docker / NixOS service) | Cron jobs run all the time and your data stays at home |
@@ -62,6 +62,7 @@ If validation fails, the bad rewrite is dropped and the original bullet text is 
 ## Milestones
 
 - **M1 Foundation** ✅: monorepo, DB schema + migrations, LLM providers, tailoring + truth validator (tested), Typst CV (en/es), web UI: profile import (paste / PDF → LLM → review), tabbed profile editor, "tailor for this job" with requirement coverage + rewrite diff + truth-check report, PDF preview/download, dashboard
+- **AI providers** ✅: per-task routing with fallback + rate-limit cooldown; Claude Pro/Max via Claude Code CLI, OpenRouter (free), Gemini, Anthropic API, Ollama; usage/cost log; Settings page
 - **M2 Discovery**: Greenhouse / Lever / Ashby public board APIs, LinkedIn search via session, scoring, job inbox UI
 - **M3 Auto-apply**: ATS form fillers, LinkedIn Easy Apply, safeguards, traces
 - **M4 Metrics + ops**: dashboard, manual and email-based status updates, deploy to the home server, Grafana export
