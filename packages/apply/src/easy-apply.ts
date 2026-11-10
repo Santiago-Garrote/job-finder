@@ -31,17 +31,25 @@ export interface EasyApplyResult {
   screenshots: string[];
 }
 
-export interface EasyApplyOptions {
+export interface OpenOptions {
   url: string;
-  cvPath: string;
-  dryRun: boolean;
   /** Where screenshots go. */
   dir: string;
-  answer: (fields: FormField[]) => Promise<Resolution[]>;
   log: (message: string) => void;
   /** Multiplies the human-like pauses; 0 in tests. */
   pace?: number;
 }
+
+export interface FillOptions {
+  cvPath: string;
+  dryRun: boolean;
+  answer: (fields: FormField[]) => Promise<Resolution[]>;
+}
+
+export type EasyApplyOptions = OpenOptions & FillOptions;
+
+/** The job page after the check: either a final result, or ready to be filled in. */
+export type OpenedJob = { done: EasyApplyResult } | { done: null; fill: (opts: FillOptions) => Promise<EasyApplyResult> };
 
 const RE = {
   easyApply: /easy apply|solicitud sencilla/i,
@@ -61,7 +69,18 @@ const RE = {
 let pace = 1;
 const pause = (page: Page, min = 600, max = 1600) => page.waitForTimeout(pace * (min + Math.random() * (max - min)));
 
+/** Open the job, then fill the form. */
 export async function easyApply(page: Page, opts: EasyApplyOptions): Promise<EasyApplyResult> {
+  const opened = await openJob(page, opts);
+  return opened.done ?? (await opened.fill(opts));
+}
+
+/**
+ * Open the job page and check it can be applied to with Easy Apply (logged in, no
+ * security check, still open, not applied yet, Easy Apply button present), before
+ * anything costly like tailoring the CV happens.
+ */
+export async function openJob(page: Page, opts: OpenOptions): Promise<OpenedJob> {
   pace = opts.pace ?? 1;
   const answers: FormAnswer[] = [];
   const screenshots: string[] = [];
@@ -75,31 +94,45 @@ export async function easyApply(page: Page, opts: EasyApplyOptions): Promise<Eas
     }
   };
   const result = (outcome: EasyApplyOutcome): EasyApplyResult => ({ outcome, answers, screenshots });
+  const stop = (outcome: EasyApplyOutcome): OpenedJob => ({ done: result(outcome) });
 
-  if (!(await hasLinkedInSession(page.context()))) return result({ status: "logged_out" });
+  if (!(await hasLinkedInSession(page.context()))) return stop({ status: "logged_out" });
   opts.log("Opening the job on LinkedIn");
   await page.goto(opts.url, { waitUntil: "domcontentloaded" });
   await pause(page, 1500, 3000);
 
   const url = page.url();
-  if (/\/(login|authwall|uas\/login|signup)/.test(url)) return result({ status: "logged_out" });
+  if (/\/(login|authwall|uas\/login|signup)/.test(url)) return stop({ status: "logged_out" });
   if (/\/checkpoint\//.test(url) || (await page.locator("iframe[src*='captcha'], #captcha-internal").count())) {
     await shot("checkpoint");
-    return result({ status: "blocked", reason: "LinkedIn showed a security check" });
+    return stop({ status: "blocked", reason: "LinkedIn showed a security check" });
   }
 
   const body = await page.locator("main").innerText().catch(() => "");
-  if (RE.closed.test(body)) return result({ status: "cancelled", reason: "The posting no longer accepts applications" });
+  if (RE.closed.test(body)) return stop({ status: "cancelled", reason: "The posting no longer accepts applications" });
 
   const button = page.getByRole("button", { name: RE.easyApply }).first();
   if (!(await button.isVisible().catch(() => false))) {
     if (await page.getByRole("button", { name: RE.alreadyApplied }).or(page.getByText(RE.alreadyApplied)).first().isVisible().catch(() => false)) {
-      return result({ status: "cancelled", reason: "Already applied on LinkedIn" });
+      return stop({ status: "cancelled", reason: "Already applied on LinkedIn" });
     }
     await shot("no-easy-apply");
-    return result({ status: "external" });
+    return stop({ status: "external" });
   }
 
+  opts.log("Easy Apply is available");
+  return { done: null, fill: (fill) => fillForm(page, button, { ...opts, ...fill }, { answers, shot, result }) };
+}
+
+interface Recorder {
+  answers: FormAnswer[];
+  shot: (name: string, target?: Locator) => Promise<void>;
+  result: (outcome: EasyApplyOutcome) => EasyApplyResult;
+}
+
+/** Press Easy Apply and go through the form's steps. */
+async function fillForm(page: Page, button: Locator, opts: EasyApplyOptions, rec: Recorder): Promise<EasyApplyResult> {
+  const { answers, shot, result } = rec;
   opts.log("Pressing Easy Apply");
   await button.click();
   const dialog = page.getByRole("dialog").filter({ has: page.getByRole("button", { name: new RegExp(`${RE.next.source}|${RE.review.source}|${RE.submit.source}`, "i") }) }).first();

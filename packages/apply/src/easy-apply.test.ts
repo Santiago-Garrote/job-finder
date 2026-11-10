@@ -7,7 +7,7 @@ import { chromium, type Browser, type Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { z } from "zod";
 import { answerFields, matchScreening, pickOption, similarity } from "./answer.ts";
-import { easyApply } from "./easy-apply.ts";
+import { easyApply, openJob } from "./easy-apply.ts";
 
 const JOB_URL = "https://www.linkedin.com/jobs/view/123/";
 const fixture = (name: string) => readFile(new URL(`../fixtures/${name}`, import.meta.url), "utf8");
@@ -125,6 +125,13 @@ describe("Easy Apply against a mock of LinkedIn's form", { timeout: 60_000 }, ()
     const ev = await events(p);
     expect(ev.some((e) => e.startsWith("submit"))).toBe(false);
     expect(ev).toContain("discard");
+  });
+
+  it("checks for Easy Apply before anything else, so nothing is tailored for postings without it", async () => {
+    const ready = await openJob(await open(await fixture("easy-apply.html")), { url: JOB_URL, dir, log: () => {}, pace: 0 });
+    expect(ready.done).toBeNull();
+    const external = await openJob(await open("<main><h1>Job</h1><button>Apply</button></main>"), { url: JOB_URL, dir, log: () => {}, pace: 0 });
+    expect(external.done?.outcome).toEqual({ status: "external" });
   });
 
   it("reports postings without Easy Apply as external", async () => {

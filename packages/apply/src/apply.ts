@@ -4,10 +4,10 @@ import { Profile, requirementCoverage, tailorCv, type JobPosting } from "@jf/cor
 import type { LlmProvider } from "@jf/core/llm";
 import { renderCvPdf } from "@jf/cv";
 import { application, cvVersion, job, profile, search, setApplySettings, type Db } from "@jf/db";
-import { and, desc, eq, gte, inArray, ne, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, ne, sql } from "drizzle-orm";
 import { answerFields } from "./answer.ts";
 import { clearSessionInfo, openLinkedInBrowser } from "./browser.ts";
-import { easyApply, type EasyApplyOutcome } from "./easy-apply.ts";
+import { openJob, type EasyApplyOutcome } from "./easy-apply.ts";
 import { applicationDir } from "./storage.ts";
 
 export interface ApplyOptions {
@@ -37,18 +37,8 @@ async function loadProfile(db: Db) {
   return parsed.success && row ? { profile: parsed.data, version: row.version } : null;
 }
 
-/** The newest tailored CV for this job and profile version, or a new one. */
-async function ensureCv(db: Db, llm: LlmProvider, j: typeof job.$inferSelect, p: { profile: Profile; version: number }, log: (m: string) => void) {
-  const [existing] = await db
-    .select()
-    .from(cvVersion)
-    .where(and(eq(cvVersion.jobId, j.id), eq(cvVersion.kind, "tailored"), eq(cvVersion.profileVersion, p.version)))
-    .orderBy(desc(cvVersion.createdAt))
-    .limit(1);
-  if (existing) {
-    log("Using the CV already tailored for this job");
-    return existing;
-  }
+/** A freshly tailored CV for this job. Every application gets its own, never a reused one. */
+async function tailorForApplication(db: Db, llm: LlmProvider, j: typeof job.$inferSelect, p: { profile: Profile; version: number }, log: (m: string) => void) {
   log("Tailoring your CV for this job");
   const posting: JobPosting = {
     source: j.source,
@@ -159,21 +149,24 @@ export async function applyToJob(db: Db, llm: LlmProvider, jobId: string, opts: 
   };
 
   try {
-    const cv = await ensureCv(db, llm, j, p, log);
     const dir = await applicationDir(appId);
-    const cvPath = path.join(dir, `${p.profile.basics.name} - CV.pdf`);
-    await writeFile(cvPath, await renderCvPdf(cv.document, { lang: cv.lang }));
-    await db.update(application).set({ cvVersionId: cv.id }).where(eq(application.id, appId));
-
     const context = await openLinkedInBrowser({ headless: opts.headless });
     try {
       const page = context.pages()[0] ?? (await context.newPage());
-      const r = await easyApply(page, {
-        url: j.url,
+      // Check for Easy Apply first, so a posting that can't be applied to costs no AI call.
+      const opened = await openJob(page, { url: j.url, dir, log });
+      if (opened.done) {
+        return await finish(opened.done.outcome, { answers: opened.done.answers, artifacts: { screenshots: opened.done.screenshots } });
+      }
+
+      const cv = await tailorForApplication(db, llm, j, p, log);
+      const cvPath = path.join(dir, `${p.profile.basics.name} - CV.pdf`);
+      await writeFile(cvPath, await renderCvPdf(cv.document, { lang: cv.lang }));
+      await db.update(application).set({ cvVersionId: cv.id }).where(eq(application.id, appId));
+
+      const r = await opened.fill({
         cvPath,
         dryRun: opts.dryRun,
-        dir,
-        log,
         answer: (fields) => answerFields(fields, { profile: p.profile, llm, job: j }),
       });
       return await finish(r.outcome, { answers: r.answers, artifacts: { screenshots: r.screenshots } });
