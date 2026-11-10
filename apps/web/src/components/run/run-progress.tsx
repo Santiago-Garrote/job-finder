@@ -56,6 +56,12 @@ export function RunProgress({
                   {e.label}
                 </li>
               );
+            case "info":
+              return (
+                <li key={i} className="pl-3 text-muted-foreground">
+                  {e.label}
+                </li>
+              );
             case "attempt": {
               const pending = running && i === lastIndex;
               return (

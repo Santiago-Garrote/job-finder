@@ -11,7 +11,7 @@ try {
 const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
-  transpilePackages: ["@jf/core", "@jf/db", "@jf/cv"],
+  transpilePackages: ["@jf/core", "@jf/db", "@jf/cv", "@jf/discovery"],
   experimental: {
     // CV imports send PDFs through a server action.
     serverActions: { bodySizeLimit: "10mb" },

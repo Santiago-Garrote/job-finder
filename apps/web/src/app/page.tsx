@@ -45,7 +45,12 @@ async function Overview() {
 
   const apply = overview.settings;
   const stats = [
-    { label: "Jobs tracked", value: overview.jobs },
+    {
+      label: "Jobs to review",
+      value: overview.toReview,
+      note: `${overview.jobs} found${overview.pending ? ` · ${overview.pending} being read` : ""}`,
+      href: "/jobs",
+    },
     { label: "Tailored CVs", value: overview.tailored },
     { label: "Applications sent", value: overview.submitted },
   ];
@@ -57,7 +62,16 @@ async function Overview() {
           <Card key={s.label} size="sm">
             <CardHeader>
               <CardDescription>{s.label}</CardDescription>
-              <p className="text-3xl font-semibold tabular-nums">{s.value}</p>
+              <p className="text-3xl font-semibold tabular-nums">
+                {s.href ? (
+                  <Link href={s.href} className="hover:underline">
+                    {s.value}
+                  </Link>
+                ) : (
+                  s.value
+                )}
+              </p>
+              {s.note && <CardDescription className="text-xs">{s.note}</CardDescription>}
             </CardHeader>
           </Card>
         ))}

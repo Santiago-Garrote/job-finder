@@ -3,6 +3,8 @@ import type { ProfileInput } from "@jf/core";
 /** Progress of a long AI run, streamed to the browser as newline-delimited JSON. */
 export type RunEvent =
   | { type: "step"; label: string }
+  /** A detail line under the current step. */
+  | { type: "info"; label: string }
   | { type: "attempt"; task: string; backend: string; label: string; model: string }
   | { type: "attempt_ok"; backend: string; label: string; model: string; latencyMs: number }
   | { type: "attempt_failed"; backend: string; label: string; reason: string; error: string; latencyMs: number }

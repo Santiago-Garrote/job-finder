@@ -4,6 +4,7 @@ import { Profile, withReferencedSkills, type ProfileInput } from "@jf/core";
 import { profile } from "@jf/db";
 import { sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import { rescoreAll } from "@jf/discovery";
 import { db } from "./db";
 
 export type FieldError = { path: string; message: string };
@@ -31,6 +32,8 @@ export async function saveProfile(input: ProfileInput): Promise<SaveResult> {
     })
     .returning({ version: profile.version });
   revalidatePath("/", "layout");
+  // Match scores depend on the profile; recompute them from stored requirements (no LLM calls).
+  await rescoreAll(db, saved);
   return { ok: true, version: row!.version, saved };
 }
 

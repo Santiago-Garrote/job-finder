@@ -1,0 +1,17 @@
+{
+  "name": "worker",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/main.ts",
+    "start": "tsx src/main.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@jf/core": "workspace:*",
+    "@jf/db": "workspace:*",
+    "@jf/discovery": "workspace:*",
+    "tsx": "^4.20.0"
+  }
+}

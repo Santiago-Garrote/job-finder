@@ -3,6 +3,7 @@ import { Download, ExternalLink, ShieldCheck } from "lucide-react";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { Loading, PageHeader } from "@/components/page-header";
+import { RequirementsCard } from "@/components/requirements-card";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -62,45 +63,7 @@ async function CvDetail({ params }: { params: PageProps<"/cv/[id]">["params"] })
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
         <div className="grid content-start gap-6">
-          {coverage && (
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center justify-between">
-                  Requirements
-                  <Badge variant={coverage.score >= 70 ? "default" : "secondary"}>{coverage.score}% match</Badge>
-                </CardTitle>
-                <CardDescription>What the posting asks for, and whether your profile covers it.</CardDescription>
-              </CardHeader>
-              <CardContent className="grid gap-3 text-sm">
-                {(["must", "nice"] as const).map((kind) => {
-                  const ms = coverage.matches.filter((m) => m.kind === kind);
-                  if (!ms.length) return null;
-                  return (
-                    <div key={kind}>
-                      <p className="mb-1.5 text-xs font-medium text-muted-foreground uppercase">
-                        {kind === "must" ? "Required" : "Nice to have"}
-                      </p>
-                      <div className="flex flex-wrap gap-1.5">
-                        {ms.map((m) => (
-                          <span
-                            key={m.term}
-                            title={m.coveredBy ? `Covered by ${m.coveredBy}` : "Not in your profile"}
-                            className={
-                              m.coveredBy
-                                ? "rounded-md bg-success/15 px-2 py-0.5 text-success"
-                                : "rounded-md bg-muted px-2 py-0.5 text-muted-foreground line-through decoration-muted-foreground/50"
-                            }
-                          >
-                            {m.term}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  );
-                })}
-              </CardContent>
-            </Card>
-          )}
+          {coverage && <RequirementsCard coverage={coverage} />}
 
           <Card>
             <CardHeader>

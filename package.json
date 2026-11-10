@@ -4,7 +4,7 @@
   "type": "module",
   "packageManager": "pnpm@12.9.0",
   "scripts": {
-    "dev": "pnpm --filter web dev",
+    "dev": "pnpm --parallel --filter web --filter worker dev",
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",

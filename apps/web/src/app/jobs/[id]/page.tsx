@@ -1,0 +1,127 @@
+import { requirementCoverage } from "@jf/core";
+import { ArrowRight, ExternalLink } from "lucide-react";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { Suspense } from "react";
+import { Loading, PageHeader } from "@/components/page-header";
+import { RequirementsCard } from "@/components/requirements-card";
+import { Badge } from "@/components/ui/badge";
+import { buttonVariants } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { ago } from "@/lib/format";
+import { loadLlmChoices } from "@/server/llm";
+import { loadJob, loadValidProfile } from "@/server/queries";
+import { JobActions } from "../job-actions";
+import { TailorFromJob } from "./tailor-from-job";
+
+export default function JobPage({ params }: PageProps<"/jobs/[id]">) {
+  return (
+    <Suspense fallback={<Loading />}>
+      <JobDetail params={params} />
+    </Suspense>
+  );
+}
+
+async function JobDetail({ params }: { params: PageProps<"/jobs/[id]">["params"] }) {
+  const { id } = await params;
+  if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
+  const [data, stored, llm] = await Promise.all([loadJob(id), loadValidProfile(), loadLlmChoices()]);
+  if (!data) notFound();
+  const { job, cvs } = data;
+  const coverage = job.requirements && stored ? requirementCoverage(stored.profile, job.requirements) : null;
+
+  return (
+    <>
+      <PageHeader
+        title={`${job.title} · ${job.company}`}
+        description={
+          <span className="flex flex-wrap items-center gap-2">
+            {job.remote && <Badge variant="outline">Remote</Badge>}
+            {job.location && <span>{job.location}</span>}
+            <span>· {job.source} · posted {ago(job.postedAt ?? job.discoveredAt).replace(/^(?=[A-Z])/, "in ")}</span>
+          </span>
+        }
+        actions={
+          <>
+            <JobActions id={job.id} status={job.status} size="sm" />
+            <a href={job.url} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "outline", size: "sm" })}>
+              <ExternalLink /> Posting
+            </a>
+          </>
+        }
+      />
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
+        <div className="grid content-start gap-6">
+          {coverage ? (
+            <RequirementsCard coverage={coverage} />
+          ) : (
+            <Card>
+              <CardHeader>
+                <CardTitle>Requirements</CardTitle>
+                <CardDescription>
+                  {job.analyzeError
+                    ? `Couldn't read this offer: ${job.analyzeError.split("\n")[0]}`
+                    : !stored
+                      ? "Save your profile to see how you match."
+                      : job.description == null
+                        ? "Waiting for the description; the next search run fetches it."
+                        : "Not read yet. The worker will get to it, or tailoring reads it now."}
+                </CardDescription>
+              </CardHeader>
+            </Card>
+          )}
+          <Card>
+            <CardHeader>
+              <CardTitle>Tailor your CV</CardTitle>
+              <CardDescription>
+                {job.requirements ? "Uses the requirements already read, so only one AI call." : "Reads the offer first, then tailors."}
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              {!job.description ? (
+                <p className="text-sm text-muted-foreground">Available once the description has been fetched.</p>
+              ) : stored ? (
+                <TailorFromJob jobId={job.id} choices={llm.choices} automatic={llm.routes.tailor ?? []} />
+              ) : (
+                <Link href="/profile" className={buttonVariants()}>
+                  Set up your profile first
+                </Link>
+              )}
+            </CardContent>
+          </Card>
+          {cvs.length > 0 && (
+            <Card>
+              <CardHeader>
+                <CardTitle>CVs for this job</CardTitle>
+              </CardHeader>
+              <CardContent className="grid gap-1 text-sm">
+                {cvs.map((cv) => (
+                  <Link key={cv.id} href={`/cv/${cv.id}`} className="flex items-center justify-between rounded-md px-2 py-1.5 hover:bg-muted">
+                    <span>
+                      {cv.createdAt.toLocaleString()} <span className="text-muted-foreground">· {cv.model}</span>
+                    </span>
+                    <ArrowRight className="size-4" />
+                  </Link>
+                ))}
+              </CardContent>
+            </Card>
+          )}
+        </div>
+        <Card>
+          <CardHeader>
+            <CardTitle>Description</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="text-sm leading-relaxed whitespace-pre-wrap">
+              {job.description || (
+                <span className="text-muted-foreground">
+                  {job.description == null ? "Not fetched yet; the next run of its search will get it." : "This posting was taken down."}
+                </span>
+              )}
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    </>
+  );
+}

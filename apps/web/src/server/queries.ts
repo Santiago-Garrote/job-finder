@@ -1,6 +1,7 @@
 import "server-only";
 import { Profile, type ProfileInput } from "@jf/core";
-import { application, cvVersion, getApplySettings, getLlmConfig, job, llmCall, profile } from "@jf/db";
+import { application, cvVersion, getApplySettings, getLlmConfig, job, llmCall, profile, search } from "@jf/db";
+import { pausedSources } from "@jf/discovery";
 import { count, desc, eq, gte, sql } from "drizzle-orm";
 import { connection } from "next/server";
 import { db } from "./db";
@@ -50,12 +51,25 @@ export async function loadRecentCvs(limit = 10) {
 export async function loadOverview() {
   await connection();
   const [[jobs], [cvs], [apps], settings] = await Promise.all([
-    db.select({ n: count() }).from(job),
+    db
+      .select({
+        n: count(),
+        toReview: sql<number>`count(*) filter (where ${job.status} = 'new')`.mapWith(Number),
+        pending: sql<number>`count(*) filter (where ${job.requirements} is null and ${job.analyzeAttempts} < 3 and ${job.status} <> 'closed')`.mapWith(Number),
+      })
+      .from(job),
     db.select({ n: count() }).from(cvVersion).where(eq(cvVersion.kind, "tailored")),
     db.select({ n: count() }).from(application).where(eq(application.status, "submitted")),
     getApplySettings(db),
   ]);
-  return { jobs: jobs?.n ?? 0, tailored: cvs?.n ?? 0, submitted: apps?.n ?? 0, settings };
+  return {
+    jobs: jobs?.n ?? 0,
+    toReview: jobs?.toReview ?? 0,
+    pending: jobs?.pending ?? 0,
+    tailored: cvs?.n ?? 0,
+    submitted: apps?.n ?? 0,
+    settings,
+  };
 }
 
 export async function loadLlmSettings() {
@@ -90,4 +104,63 @@ export async function loadLlmUsage(days = 7) {
     .where(gte(llmCall.at, since))
     .groupBy(llmCall.backend, llmCall.model)
     .orderBy(desc(count()));
+}
+
+export async function loadSearches() {
+  await connection();
+  return db.select().from(search).orderBy(desc(search.createdAt));
+}
+
+/** Sources refusing requests right now (429), with when they'll be tried again. */
+export async function loadPausedSources() {
+  await connection();
+  return pausedSources(db);
+}
+
+export async function loadSearch(id: string) {
+  await connection();
+  const [row] = await db.select().from(search).where(eq(search.id, id));
+  return row ?? null;
+}
+
+export const JOB_TABS = ["new", "shortlisted", "applied", "skipped", "all"] as const;
+export type JobTab = (typeof JOB_TABS)[number];
+
+export async function loadJobs(tab: JobTab) {
+  await connection();
+  const rows = await db
+    .select({
+      id: job.id,
+      title: job.title,
+      company: job.company,
+      location: job.location,
+      remote: job.remote,
+      source: job.source,
+      url: job.url,
+      status: job.status,
+      matchScore: job.matchScore,
+      analyzed: sql<boolean>`${job.requirements} is not null`,
+      analyzeAttempts: job.analyzeAttempts,
+      postedAt: job.postedAt,
+      discoveredAt: job.discoveredAt,
+      cvs: sql<number>`(select count(*) from ${cvVersion} where ${cvVersion.jobId} = ${job.id})`.mapWith(Number),
+    })
+    .from(job)
+    .where(tab === "all" ? undefined : eq(job.status, tab))
+    .orderBy(sql`${job.matchScore} desc nulls last`, desc(job.discoveredAt))
+    .limit(300);
+  const counts = await db.select({ status: job.status, n: count() }).from(job).groupBy(job.status);
+  return { rows, counts: Object.fromEntries(counts.map((c) => [c.status, c.n])) as Partial<Record<JobTab, number>> };
+}
+
+export async function loadJob(id: string) {
+  await connection();
+  const [row] = await db.select().from(job).where(eq(job.id, id));
+  if (!row) return null;
+  const cvs = await db
+    .select({ id: cvVersion.id, createdAt: cvVersion.createdAt, model: cvVersion.model, issues: cvVersion.issues })
+    .from(cvVersion)
+    .where(eq(cvVersion.jobId, id))
+    .orderBy(desc(cvVersion.createdAt));
+  return { job: row, cvs };
 }

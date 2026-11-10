@@ -33,13 +33,18 @@ export const search = pgTable("search", {
   id: uuid("id").primaryKey().defaultRandom(),
   name: text("name").notNull(),
   source: jobSource("source").notNull(),
-  /** Source-specific: keywords/location/remote for LinkedIn, board slugs for ATSs. */
+  /** Source-specific query plus filters; validated by @jf/discovery (SearchQuery). */
   query: jsonb("query").$type<Record<string, unknown>>().notNull(),
   enabled: boolean("enabled").notNull().default(true),
   autoApply: boolean("auto_apply").notNull().default(false),
   /** Jobs scoring below this are not auto-applied to. 0–100. */
   minScore: integer("min_score").notNull().default(60),
+  /** How often the worker runs this search. */
+  intervalHours: integer("interval_hours").notNull().default(6),
   lastRunAt: timestamp("last_run_at", { withTimezone: true }),
+  /** Counts from the last run: fetched, kept by filters, new, descriptions read and still missing. */
+  lastRunStats: jsonb("last_run_stats").$type<{ fetched: number; kept: number; added: number; described?: number; waiting?: number }>(),
+  lastError: text("last_error"),
   createdAt: createdAt(),
 });
 
@@ -57,12 +62,17 @@ export const job = pgTable(
     title: text("title").notNull(),
     location: text("location"),
     remote: boolean("remote"),
-    description: text("description").notNull(),
+    /** Null until fetched (LinkedIn lists postings without it); "" when the posting was gone. */
+    description: text("description"),
     postedAt: timestamp("posted_at", { withTimezone: true }),
     requirements: jsonb("requirements").$type<JobRequirements>(),
     /** 0–100 match between profile and requirements. */
     matchScore: real("match_score"),
     status: jobStatus("status").notNull().default("new"),
+    /** Requirement extraction: attempts so far and the last failure. Null requirements + attempts < 3 = pending. */
+    analyzeAttempts: integer("analyze_attempts").notNull().default(0),
+    analyzeError: text("analyze_error"),
+    analyzedAt: timestamp("analyzed_at", { withTimezone: true }),
     discoveredAt: createdAt(),
   },
   (t) => [uniqueIndex("job_source_external_id").on(t.source, t.externalId), index("job_status_idx").on(t.status)],

@@ -4,6 +4,8 @@ import { cn } from "@/lib/utils";
 export const LINKS = [
   { href: "/", label: "Dashboard" },
   { href: "/profile", label: "Profile" },
+  { href: "/jobs", label: "Jobs" },
+  { href: "/searches", label: "Searches" },
   { href: "/tailor", label: "Tailor CV" },
   { href: "/settings", label: "Settings" },
 ] as const;

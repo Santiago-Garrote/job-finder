@@ -16,7 +16,7 @@ Goal: run the job search end to end, from finding offers to applying, and track 
 | Language | All TypeScript | Playwright, official LLM SDKs, and types shared with the UI |
 | Web | Next.js 16 + Tailwind 4 | Same stack as uroboros |
 | DB | Postgres + Drizzle | Drizzle has no native engine, so it avoids the Prisma pain on NixOS |
-| Queue / cron | pg-boss | Runs on top of Postgres, so there's no Redis to operate |
+| Scheduling | A polling worker (`apps/worker`); the database is the queue | Single user, single process: "searches due" and "jobs without requirements" are just queries |
 | LLM | Router over providers per task (import, extract, tailor, answer) with fallback; Claude subscription via `claude -p`, any OpenAI-compatible API, Anthropic API | Subscriptions and free tiers, no lock-in |
 | CV render | Typst | Good typography, fast, and templates are plain text |
 | Browser | Playwright, persistent profile per platform | Reuses your real logged-in session |
@@ -63,7 +63,7 @@ If validation fails, the bad rewrite is dropped and the original bullet text is 
 
 - **M1 Foundation** ✅: monorepo, DB schema + migrations, LLM providers, tailoring + truth validator (tested), Typst CV (en/es), web UI: profile import (paste / PDF → LLM → review), tabbed profile editor, "tailor for this job" with requirement coverage + rewrite diff + truth-check report, PDF preview/download, dashboard
 - **AI providers** ✅: per-task routing with fallback + rate-limit cooldown; Claude Pro/Max via Claude Code CLI, OpenRouter (free), Gemini, Anthropic API, Ollama; usage/cost log; Settings page
-- **M2 Discovery**: Greenhouse / Lever / Ashby public board APIs, LinkedIn search via session, scoring, job inbox UI
+- **M2 Discovery** ✅: Greenhouse / Lever / Ashby board APIs, LinkedIn guest search (no account), pre-LLM filters, dedup, requirement extraction + scoring (worker and "Run now"), Searches page, Jobs inbox (shortlist/skip), job page with one-call tailoring
 - **M3 Auto-apply**: ATS form fillers, LinkedIn Easy Apply, safeguards, traces
 - **M4 Metrics + ops**: dashboard, manual and email-based status updates, deploy to the home server, Grafana export
 
@@ -71,8 +71,9 @@ If validation fails, the bad rewrite is dropped and the original bullet text is 
 
 ```
 apps/web      Next.js UI + server actions
-apps/worker   pg-boss jobs: discovery, tailoring, apply
+apps/worker   polling worker: due searches, requirement extraction (later: apply)
 packages/core domain schemas (zod), LLM providers, tailoring, validator, scoring
 packages/db   drizzle schema, migrations, client
 packages/cv   Typst template + renderer
+packages/discovery  job sources, filters, search pipeline, analysis
 ```
