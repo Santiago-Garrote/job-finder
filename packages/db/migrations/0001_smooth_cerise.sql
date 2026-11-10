@@ -1,0 +1,1 @@
+ALTER TABLE "cv_version" ADD COLUMN "lang" text DEFAULT 'en' NOT NULL;

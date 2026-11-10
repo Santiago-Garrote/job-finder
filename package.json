@@ -1,0 +1,21 @@
+{
+  "name": "job-finder",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.9.0",
+  "scripts": {
+    "dev": "pnpm --filter web dev",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "db:start": "scripts/pg.sh start",
+    "db:stop": "scripts/pg.sh stop",
+    "db:generate": "pnpm --filter @jf/db generate",
+    "db:migrate": "pnpm --filter @jf/db migrate"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.0",
+    "vitest": "^4.0.0",
+    "@types/node": "^22"
+  }
+}

@@ -1,0 +1,153 @@
+import type { CvDocument, JobRequirements, Profile, TailorPlan, ValidationIssue } from "@jf/core";
+import {
+  boolean,
+  index,
+  integer,
+  jsonb,
+  pgEnum,
+  pgTable,
+  real,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
+
+const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
+
+export const jobSource = pgEnum("job_source", ["linkedin", "greenhouse", "lever", "ashby", "workable", "manual"]);
+
+/**
+ * Single-user app: one profile row (id = 1). The profile is a validated JSON document
+ * (see @jf/core Profile) rather than a dozen tables; it's always read and written whole.
+ */
+export const profile = pgTable("profile", {
+  id: integer("id").primaryKey().default(1),
+  data: jsonb("data").$type<Profile>().notNull(),
+  version: integer("version").notNull().default(1),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** A saved search the worker runs on a schedule. */
+export const search = pgTable("search", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull(),
+  source: jobSource("source").notNull(),
+  /** Source-specific: keywords/location/remote for LinkedIn, board slugs for ATSs. */
+  query: jsonb("query").$type<Record<string, unknown>>().notNull(),
+  enabled: boolean("enabled").notNull().default(true),
+  autoApply: boolean("auto_apply").notNull().default(false),
+  /** Jobs scoring below this are not auto-applied to. 0–100. */
+  minScore: integer("min_score").notNull().default(60),
+  lastRunAt: timestamp("last_run_at", { withTimezone: true }),
+  createdAt: createdAt(),
+});
+
+export const jobStatus = pgEnum("job_status", ["new", "shortlisted", "skipped", "applied", "closed"]);
+
+export const job = pgTable(
+  "job",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    searchId: uuid("search_id").references(() => search.id, { onDelete: "set null" }),
+    source: jobSource("source").notNull(),
+    externalId: text("external_id").notNull(),
+    url: text("url").notNull(),
+    company: text("company").notNull(),
+    title: text("title").notNull(),
+    location: text("location"),
+    remote: boolean("remote"),
+    description: text("description").notNull(),
+    postedAt: timestamp("posted_at", { withTimezone: true }),
+    requirements: jsonb("requirements").$type<JobRequirements>(),
+    /** 0–100 match between profile and requirements. */
+    matchScore: real("match_score"),
+    status: jobStatus("status").notNull().default("new"),
+    discoveredAt: createdAt(),
+  },
+  (t) => [uniqueIndex("job_source_external_id").on(t.source, t.externalId), index("job_status_idx").on(t.status)],
+);
+
+export const cvKind = pgEnum("cv_kind", ["base", "tailored"]);
+
+/** An immutable rendered CV. Tailored ones keep the plan and what the validator removed. */
+export const cvVersion = pgTable("cv_version", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  kind: cvKind("kind").notNull(),
+  jobId: uuid("job_id").references(() => job.id, { onDelete: "cascade" }),
+  profileVersion: integer("profile_version").notNull(),
+  /** Language of the rendered CV headings ("en", "es"). */
+  lang: text("lang").notNull().default("en"),
+  document: jsonb("document").$type<CvDocument>().notNull(),
+  plan: jsonb("plan").$type<TailorPlan>(),
+  issues: jsonb("issues").$type<ValidationIssue[]>(),
+  provider: text("provider"),
+  model: text("model"),
+  pdfPath: text("pdf_path"),
+  createdAt: createdAt(),
+});
+
+export const applicationStatus = pgEnum("application_status", [
+  "queued",
+  "in_progress",
+  "submitted",
+  /** Filled but not submitted (DRY_RUN). */
+  "dry_run",
+  /** Stopped on a captcha, checkpoint or unknown required question; needs a human. */
+  "needs_attention",
+  "failed",
+  "cancelled",
+]);
+
+export const application = pgTable(
+  "application",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    jobId: uuid("job_id")
+      .notNull()
+      .references(() => job.id, { onDelete: "cascade" }),
+    cvVersionId: uuid("cv_version_id").references(() => cvVersion.id),
+    status: applicationStatus("status").notNull().default("queued"),
+    attempts: integer("attempts").notNull().default(0),
+    error: text("error"),
+    /** Form answers that were submitted, question → answer. */
+    answers: jsonb("answers").$type<Record<string, string>>(),
+    /** Paths under STORAGE_DIR: Playwright trace, screenshots. */
+    artifacts: jsonb("artifacts").$type<{ trace?: string; screenshots?: string[] }>(),
+    submittedAt: timestamp("submitted_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("application_job").on(t.jobId), index("application_status_idx").on(t.status)],
+);
+
+/** What happened after submitting. Drives the funnel metrics. */
+export const applicationEventType = pgEnum("application_event_type", [
+  "viewed",
+  "response",
+  "interview",
+  "offer",
+  "rejected",
+  "ghosted",
+  "withdrawn",
+  "note",
+]);
+
+export const applicationEvent = pgTable(
+  "application_event",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    applicationId: uuid("application_id")
+      .notNull()
+      .references(() => application.id, { onDelete: "cascade" }),
+    type: applicationEventType("type").notNull(),
+    note: text("note"),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("application_event_app").on(t.applicationId)],
+);
+
+/** Key/value settings: caps, dry-run, kill switch. Typed accessors live in settings.ts. */
+export const setting = pgTable("setting", {
+  key: text("key").primaryKey(),
+  value: jsonb("value").notNull(),
+});
