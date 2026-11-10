@@ -7,8 +7,8 @@ import { z } from "zod";
  * that source. Each consecutive refusal doubles the pause; a clean run resets it.
  */
 const KEY = "source_backoff";
-const FIRST_PAUSE_MS = 6 * 3_600_000;
-const MAX_PAUSE_MS = 48 * 3_600_000;
+const FIRST_PAUSE_MS = 30 * 60_000;
+const MAX_PAUSE_MS = 12 * 3_600_000;
 
 const Backoff = z.record(z.string(), z.object({ until: z.iso.datetime(), strikes: z.number().int().positive() }));
 type Backoff = z.infer<typeof Backoff>;

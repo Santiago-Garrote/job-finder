@@ -69,15 +69,15 @@ describe("filters", () => {
   it("title include/exclude are case-insensitive substrings", () => {
     const filters = f({ titleInclude: ["backend", "node"], titleExclude: ["intern", "lead"] });
     expect(rejectReason({ ...base, title: "Senior Backend Engineer" }, filters)).toBeNull();
-    expect(rejectReason({ ...base, title: "Frontend Engineer" }, filters)).toBe("title");
-    expect(rejectReason({ ...base, title: "Backend Intern" }, filters)).toBe("title excluded");
+    expect(rejectReason({ ...base, title: "Frontend Engineer" }, filters)).toBe("title not matching");
+    expect(rejectReason({ ...base, title: "Backend Intern" }, filters)).toBe("excluded title");
   });
 
   it("location matches text, and 'remote' also matches remote-flagged jobs", () => {
     const filters = f({ locationInclude: ["Argentina", "remote"] });
     expect(rejectReason({ ...base, title: "x", location: "Buenos Aires, Argentina" }, filters)).toBeNull();
     expect(rejectReason({ ...base, title: "x", location: "Europe", remote: true }, filters)).toBeNull();
-    expect(rejectReason({ ...base, title: "x", location: "New York, NY" }, filters)).toBe("location");
+    expect(rejectReason({ ...base, title: "x", location: "New York, NY" }, filters)).toBe("other location");
   });
 
   it("drops old postings", () => {

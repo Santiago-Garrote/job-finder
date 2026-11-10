@@ -18,7 +18,8 @@ const PAGE_SIZE = 10;
 export function searchUrl(q: LinkedInQuery, start: number): string {
   const p = new URLSearchParams({ keywords: q.keywords, f_TPR: POSTED[q.postedWithin], start: String(start) });
   if (q.location) p.set("location", q.location);
-  if (q.remote) p.set("f_WT", "2");
+  // Cards don't say whether a job is remote, so "remote only" has to be asked of LinkedIn itself.
+  if (q.remote || q.filters.remoteOnly) p.set("f_WT", "2");
   return `${BASE}/seeMoreJobPostings/search?${p}`;
 }
 
@@ -86,7 +87,7 @@ export async function listLinkedIn(q: LinkedInQuery, ctx: SourceContext): Promis
       break;
     }
     const { status, html } = res;
-    const page = parseLinkedInSearch(html, q.remote);
+    const page = parseLinkedInSearch(html, q.remote || q.filters.remoteOnly);
     if (!page.length) {
       // An empty *first* page is worth surfacing: a real "no results", or LinkedIn
       // answering with something we can't parse (blocked, layout change).

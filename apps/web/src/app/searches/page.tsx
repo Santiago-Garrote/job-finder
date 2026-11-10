@@ -99,7 +99,8 @@ async function SearchList() {
               <p className="text-sm text-muted-foreground">
                 Every {s.intervalHours}h · last run {ago(s.lastRunAt)}
                 {s.lastRunStats &&
-                  ` · ${s.lastRunStats.fetched} found, ${s.lastRunStats.kept} matched filters, ${s.lastRunStats.added} new${s.lastRunStats.waiting ? `, ${s.lastRunStats.waiting} waiting for descriptions` : ""}`}
+                  ` · ${s.lastRunStats.fetched} found, ${s.lastRunStats.kept} matched filters, ${s.lastRunStats.added} new`}
+                {s.waiting > 0 && ` · ${s.waiting} waiting for descriptions`}
               </p>
               {s.lastError && <p className="text-xs whitespace-pre-wrap text-destructive">{s.lastError}</p>}
               <RunSearchButton searchId={s.id} />

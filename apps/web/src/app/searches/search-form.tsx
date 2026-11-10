@@ -180,7 +180,7 @@ export function SearchForm({ initial }: { initial: SearchFormValue }) {
           />
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={v.filters.remoteOnly} onChange={(e) => setF({ remoteOnly: e.target.checked })} />
-            Only jobs marked remote
+            Only jobs marked remote{v.source === "linkedin" && " (asks LinkedIn for remote jobs, same as the box above)"}
           </label>
         </CardContent>
       </Card>

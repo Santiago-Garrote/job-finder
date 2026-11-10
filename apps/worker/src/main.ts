@@ -5,7 +5,7 @@
 import path from "node:path";
 import { buildRouter } from "@jf/core/llm";
 import { createDb, getLlmConfig, recordLlmCall } from "@jf/db";
-import { analyzePending, dueSearches, runSearch } from "@jf/discovery";
+import { analyzePending, describeNext, dueSearches, runSearch } from "@jf/discovery";
 
 try {
   process.loadEnvFile(path.join(import.meta.dirname, "../../../.env"));
@@ -17,11 +17,14 @@ const TICK_MS = 60_000;
 /** After a batch that did work, come back sooner to drain the backlog. */
 const BUSY_TICK_MS = 5_000;
 const RATE_LIMIT_PAUSE_MS = 15 * 60_000;
+/** LinkedIn refuses bursts; one description request every 1–2 minutes stays well under. */
+const describeGap = () => 60_000 + Math.random() * 60_000;
 
 const db = createDb();
 const log = (message: string) => console.log(`${new Date().toISOString().slice(11, 19)} ${message}`);
 let stopping = false;
 let analysisPausedUntil = 0;
+let nextDescribeAt = 0;
 /** Resolves the current idle sleep early (on shutdown). */
 let wake = () => {};
 
@@ -37,6 +40,13 @@ async function tick(): Promise<boolean> {
     } catch (e) {
       log(`  failed: ${e instanceof Error ? e.message : String(e)}`);
     }
+  }
+
+  if (!stopping && Date.now() >= nextDescribeAt) {
+    nextDescribeAt = Date.now() + describeGap();
+    const d = await describeNext(db, { log: (m) => log(`  ${m}`) });
+    if (d.described) log(`  LinkedIn description fetched; ${d.waiting} still waiting`);
+    busy ||= d.described > 0;
   }
 
   if (!stopping && Date.now() >= analysisPausedUntil) {

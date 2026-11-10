@@ -2,7 +2,7 @@ import "server-only";
 import { Profile, type ProfileInput } from "@jf/core";
 import { application, cvVersion, getApplySettings, getLlmConfig, job, llmCall, profile, search } from "@jf/db";
 import { pausedSources } from "@jf/discovery";
-import { count, desc, eq, gte, sql } from "drizzle-orm";
+import { count, desc, eq, getTableColumns, gte, sql } from "drizzle-orm";
 import { connection } from "next/server";
 import { db } from "./db";
 
@@ -108,7 +108,14 @@ export async function loadLlmUsage(days = 7) {
 
 export async function loadSearches() {
   await connection();
-  return db.select().from(search).orderBy(desc(search.createdAt));
+  return db
+    .select({
+      ...getTableColumns(search),
+      /** LinkedIn jobs still waiting for their description (the worker fetches them one at a time). */
+      waiting: sql<number>`(select count(*) from ${job} where ${job.searchId} = ${search.id} and ${job.description} is null and ${job.status} <> 'closed')`.mapWith(Number),
+    })
+    .from(search)
+    .orderBy(desc(search.createdAt));
 }
 
 /** Sources refusing requests right now (429), with when they'll be tried again. */

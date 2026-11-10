@@ -128,12 +128,17 @@ export async function runSearchNow(formData: FormData, emit: Emit) {
   const stats = await runSearch(db, searchId, { log: (label) => emit({ type: "info", label }) });
   revalidatePath("/searches");
   revalidatePath("/jobs");
-  if (stats.added) {
+  if (stats.added || stats.described) {
     emit({ type: "step", label: "Reading the new offers" });
     const llm = await getLlm({ override: overrideFrom(formData), emit });
     const r = await analyzePending(db, llm, { limit: 10, log: (label) => emit({ type: "info", label }) });
     if (r.rateLimited) emit({ type: "info", label: "Every AI provider is at its limit; the worker will finish the rest later." });
-    else if (stats.added > 10) emit({ type: "info", label: `The worker will read the remaining ${stats.added - 10}.` });
+  }
+  if (stats.waiting) {
+    emit({
+      type: "info",
+      label: `${stats.waiting} jobs are waiting for their LinkedIn description. The worker fetches one every 1–2 minutes and reads each as it arrives.`,
+    });
   }
   emit({ type: "done", redirect: "/jobs" });
 }
