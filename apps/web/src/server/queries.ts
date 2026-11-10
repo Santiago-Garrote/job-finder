@@ -1,6 +1,6 @@
 import "server-only";
 import { Profile, type ProfileInput } from "@jf/core";
-import { application, cvVersion, getApplySettings, getLlmConfig, job, llmCall, profile, search, type applicationStatus } from "@jf/db";
+import { application, cvVersion, getApplySettings, getLlmConfig, job, llmCall, pendingQuestion, profile, search, type applicationStatus } from "@jf/db";
 import { attemptsToday, readSessionInfo } from "@jf/apply";
 import { awaitingApplyCheck, awaitingDescription, pausedSources } from "@jf/discovery";
 import { count, desc, eq, getTableColumns, gte, inArray, sql } from "drizzle-orm";
@@ -243,4 +243,25 @@ export async function loadApplication(id: string) {
     .innerJoin(job, eq(application.jobId, job.id))
     .where(eq(application.id, id));
   return row ?? null;
+}
+
+/** Questions applications stopped on, most asked first. With `only`, just those questions. */
+export async function loadPendingQuestions(only?: string[]) {
+  await connection();
+  const rows = await db
+    .select({
+      id: pendingQuestion.id,
+      question: pendingQuestion.question,
+      kind: pendingQuestion.kind,
+      options: pendingQuestion.options,
+      timesAsked: pendingQuestion.timesAsked,
+      jobTitle: job.title,
+      company: job.company,
+    })
+    .from(pendingQuestion)
+    .leftJoin(job, eq(pendingQuestion.lastJobId, job.id))
+    .orderBy(desc(pendingQuestion.timesAsked), desc(pendingQuestion.lastSeenAt));
+  if (!only) return rows;
+  const wanted = new Set(only.map((q) => q.toLowerCase().replace(/\s+/g, " ").trim()));
+  return rows.filter((r) => wanted.has(r.question.toLowerCase().replace(/\s+/g, " ").trim()));
 }

@@ -144,6 +144,8 @@ export const application = pgTable(
     lastAttemptAt: timestamp("last_attempt_at", { withTimezone: true }),
     /** Dry run or real submission, for the last attempt. */
     dryRun: boolean("dry_run").notNull().default(false),
+    /** Required questions it stopped on because your profile has no answer. Cleared once they're answered. */
+    missing: jsonb("missing").$type<string[]>(),
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex("application_job").on(t.jobId), index("application_status_idx").on(t.status)],
@@ -203,3 +205,22 @@ export const llmCall = pgTable(
   },
   (t) => [index("llm_call_at").on(t.at)],
 );
+
+/**
+ * A required form question that no saved answer covers. Shown under "Questions to
+ * answer"; answering one turns it into a screening answer in the profile.
+ */
+export const pendingQuestion = pgTable("pending_question", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  question: text("question").notNull(),
+  /** Lowercased, whitespace-collapsed question; one row per distinct question. */
+  key: text("key").notNull().unique(),
+  /** Field type and choices as the form showed them, so the answer can fit. */
+  kind: text("kind").notNull(),
+  options: jsonb("options").$type<string[]>().notNull().default([]),
+  timesAsked: integer("times_asked").notNull().default(1),
+  /** The job where it was asked last, for context. */
+  lastJobId: uuid("last_job_id").references(() => job.id, { onDelete: "set null" }),
+  firstSeenAt: createdAt(),
+  lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
+});

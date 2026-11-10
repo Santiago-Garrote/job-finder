@@ -8,7 +8,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { APPLICATION_STATUS, TONE_CLASS } from "@/lib/application-status";
 import { cn } from "@/lib/utils";
-import { loadApplication } from "@/server/queries";
+import { PendingQuestions } from "@/components/pending-questions";
+import { loadApplication, loadPendingQuestions } from "@/server/queries";
 import { ApplicationActions } from "./application-actions";
 
 export default function ApplicationPage({ params }: PageProps<"/applications/[id]">) {
@@ -36,6 +37,7 @@ async function ApplicationDetail({ params }: { params: PageProps<"/applications/
   const s = APPLICATION_STATUS[app.status]!;
   const shots = app.artifacts?.screenshots ?? [];
   const answers = app.answers ?? [];
+  const questions = app.missing?.length ? await loadPendingQuestions(app.missing) : [];
 
   return (
     <>
@@ -69,13 +71,13 @@ async function ApplicationDetail({ params }: { params: PageProps<"/applications/
               <CardDescription className="whitespace-pre-wrap text-foreground">{app.error}</CardDescription>
             </CardHeader>
             <CardContent className="grid gap-3 text-sm">
-              {/no truthful answer/i.test(app.error) && (
+              {/no truthful answer/i.test(app.error) && !questions.length && (
                 <p className="text-muted-foreground">
                   Add the answer under{" "}
                   <Link href="/profile" className="text-primary underline-offset-4 hover:underline">
                     Profile → Screening answers
-                  </Link>{" "}
-                  (e.g. work authorization, salary, notice period), then queue it again.
+                  </Link>
+                  , then queue it again.
                 </p>
               )}
               <ApplicationActions id={app.id} status={app.status} />
@@ -83,6 +85,7 @@ async function ApplicationDetail({ params }: { params: PageProps<"/applications/
           </Card>
         )}
         {!app.error && <ApplicationActions id={app.id} status={app.status} />}
+        <PendingQuestions questions={questions} title="Answer these to continue" />
 
         <Card>
           <CardHeader>

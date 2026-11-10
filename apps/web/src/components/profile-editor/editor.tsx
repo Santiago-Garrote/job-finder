@@ -16,6 +16,8 @@ import {
   ExperienceSection,
   ProjectsSection,
   SkillsSection,
+  sameQuestion,
+  type AskedQuestion,
   type Update,
 } from "./sections";
 
@@ -23,9 +25,12 @@ export function ProfileEditor({
   initial,
   version: initialVersion,
   afterSave,
+  pendingQuestions = [],
 }: {
   initial: ProfileInput | null;
   version: number | null;
+  /** Required questions applications stopped on, shown under Form answers to answer. */
+  pendingQuestions?: AskedQuestion[];
   /** Where to go after a successful save (the import flow returns to /profile). */
   afterSave?: string;
 }) {
@@ -55,12 +60,14 @@ export function ProfileEditor({
         setVersion(result.version);
         toast.success(`Profile saved (v${result.version})`);
         if (afterSave) router.push(afterSave);
+        else router.refresh();
       } else {
         setErrors(result.errors);
         toast.error(result.errors.length === 1 ? "1 field needs fixing" : `${result.errors.length} fields need fixing`);
       }
     });
 
+  const unanswered = pendingQuestions.filter((q) => !draft.screeningAnswers.some((a) => sameQuestion(a.question, q.question)));
   const counts = {
     experience: draft.experiences.length,
     projects: draft.projects.length,
@@ -107,7 +114,10 @@ export function ProfileEditor({
           <TabsTrigger value="projects">Projects ({counts.projects})</TabsTrigger>
           <TabsTrigger value="skills">Skills ({counts.skills})</TabsTrigger>
           <TabsTrigger value="education">Education & languages</TabsTrigger>
-          <TabsTrigger value="answers">Form answers ({counts.answers})</TabsTrigger>
+          <TabsTrigger value="answers">
+            Form answers ({counts.answers})
+            {unanswered.length > 0 && <span className="ml-1 rounded bg-warning/15 px-1.5 text-xs text-warning">{unanswered.length} to answer</span>}
+          </TabsTrigger>
         </TabsList>
         <TabsContent value="basics" className="pt-4">
           <BasicsSection draft={draft} update={update} />
@@ -125,7 +135,7 @@ export function ProfileEditor({
           <EducationSection draft={draft} update={update} />
         </TabsContent>
         <TabsContent value="answers" className="pt-4">
-          <AnswersSection draft={draft} update={update} />
+          <AnswersSection draft={draft} update={update} asked={unanswered} />
         </TabsContent>
       </Tabs>
     </div>

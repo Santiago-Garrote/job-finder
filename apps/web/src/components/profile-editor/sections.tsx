@@ -1,5 +1,9 @@
 "use client";
 
+import { Plus } from "lucide-react";
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -412,11 +416,75 @@ const SUGGESTED_QUESTIONS = [
   "How did you hear about this position?",
 ];
 
-export function AnswersSection({ draft, update }: Props) {
+/** A required question an application stopped on (see pending_question). */
+export interface AskedQuestion {
+  id: string;
+  question: string;
+  kind: string;
+  options: string[];
+  timesAsked: number;
+}
+
+export const sameQuestion = (a: string, b: string) => a.toLowerCase().replace(/\s+/g, " ").trim() === b.toLowerCase().replace(/\s+/g, " ").trim();
+
+/** One asked question with an answer box; "Add" puts it in the draft like any other answer. */
+function AskedRow({ q, update }: { q: AskedQuestion; update: Update }) {
+  const [answer, setAnswer] = useState("");
+  const id = `asked-${q.id}`;
+  return (
+    <div className="grid gap-2 rounded-lg border border-warning/40 p-3">
+      <label htmlFor={id} className="text-sm font-medium">
+        {q.question}
+      </label>
+      <p className="text-xs text-muted-foreground">
+        Asked by {q.timesAsked} application{q.timesAsked === 1 ? "" : "s"}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        {q.options.length > 0 && q.options.length <= 12 ? (
+          <select id={id} className={`${selectClass} max-w-md`} value={answer} onChange={(e) => setAnswer(e.target.value)}>
+            <option value="">Choose…</option>
+            {q.options.map((o) => (
+              <option key={o}>{o}</option>
+            ))}
+          </select>
+        ) : (
+          <Input id={id} className="max-w-md" value={answer} onChange={(e) => setAnswer(e.target.value)} placeholder="Your answer" />
+        )}
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={!answer.trim()}
+          onClick={() =>
+            update((d) => void d.screeningAnswers.push({ id: idMaker(d).make(q.question.slice(0, 40)), question: q.question, answer: answer.trim(), aliases: [] }))
+          }
+        >
+          <Plus /> Add
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+export function AnswersSection({ draft, update, asked = [] }: Props & { asked?: AskedQuestion[] }) {
   const missing = SUGGESTED_QUESTIONS.filter((q) => !draft.screeningAnswers.some((a) => a.question === q));
   return (
     <Card>
       <CardContent className="grid gap-4">
+        {asked.length > 0 && (
+          <div className="grid gap-3">
+            <div>
+              <p className="text-sm font-medium text-warning">Asked by applications, not answered yet ({asked.length})</p>
+              <p className="text-xs text-muted-foreground">
+                These stopped an application because nothing below answers them. Add an answer, then Save profile: the
+                applications waiting on them go back in the queue.
+              </p>
+            </div>
+            {asked.map((q) => (
+              <AskedRow key={q.id} q={q} update={update} />
+            ))}
+          </div>
+        )}
         <p className="text-sm text-muted-foreground">
           Answers the auto-apply worker uses for application forms. A required question that matches nothing here stops that
           application for you to review. The worker never makes up an answer.

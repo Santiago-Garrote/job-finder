@@ -4,6 +4,7 @@ import { addSkills, Profile, withReferencedSkills, type ProfileInput } from "@jf
 import { profile } from "@jf/db";
 import { eq, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import { answerPendingQuestion, syncPendingQuestions } from "@jf/apply";
 import { rescoreAll } from "@jf/discovery";
 import { db } from "./db";
 
@@ -34,6 +35,8 @@ export async function saveProfile(input: ProfileInput): Promise<SaveResult> {
   revalidatePath("/", "layout");
   // Match scores depend on the profile; recompute them from stored requirements (no LLM calls).
   await rescoreAll(db, saved);
+  // New screening answers may unblock applications that stopped on a question.
+  await syncPendingQuestions(db, saved);
   return { ok: true, version: row!.version, saved };
 }
 
@@ -52,4 +55,15 @@ export async function addProfileSkills(names: string[]): Promise<{ ok: true; add
   await rescoreAll(db, next);
   revalidatePath("/", "layout");
   return { ok: true, added };
+}
+
+/** Answer a question an application stopped on; it becomes a screening answer in the profile. */
+export async function answerQuestion(id: string, answer: string): Promise<{ ok: true; requeued: number } | { ok: false; error: string }> {
+  try {
+    const { requeued } = await answerPendingQuestion(db, id, answer);
+    revalidatePath("/", "layout");
+    return { ok: true, requeued };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
 }

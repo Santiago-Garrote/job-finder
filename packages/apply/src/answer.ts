@@ -92,6 +92,10 @@ function contactAnswer(f: FormField, p: Profile): string | null {
   if (/\b(city|location|ciudad|ubicacion)\b/.test(l) && !/relocat/.test(l)) return p.basics.location ?? null;
   if (/linkedin/.test(l) && /(url|profile|perfil)/.test(l)) return link(/linkedin/i);
   if (/github/.test(l)) return link(/github/i);
+  // Easy Apply is the only caller so far: the posting was found and applied to on LinkedIn.
+  if (/how did you (hear|find|learn)|where did you (hear|find|see)|como (te enteraste|nos conociste|conociste)|donde (viste|encontraste)/.test(l)) {
+    return "LinkedIn";
+  }
   if (/(portfolio|website|personal site|sitio web)/.test(l)) return link(/portfolio|website|site|web/i) ?? link(/github/i);
   return null;
 }

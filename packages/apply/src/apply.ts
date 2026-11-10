@@ -8,6 +8,7 @@ import { and, eq, gte, inArray, ne, sql } from "drizzle-orm";
 import { answerFields } from "./answer.ts";
 import { clearSessionInfo, openLinkedInBrowser } from "./browser.ts";
 import { openJob, type EasyApplyOutcome } from "./easy-apply.ts";
+import { recordPendingQuestions } from "./questions.ts";
 import { applicationDir } from "./storage.ts";
 
 export interface ApplyOptions {
@@ -133,6 +134,7 @@ export async function applyToJob(db: Db, llm: LlmProvider, jobId: string, opts: 
         error: outcome.status === "logged_out" ? "Your LinkedIn login expired. Run `pnpm linkedin:login`, then retry." : reason,
         lastAttemptAt: new Date(),
         submittedAt: outcome.status === "submitted" ? new Date() : undefined,
+        missing: outcome.status === "needs_attention" && outcome.questions?.length ? outcome.questions.map((q) => q.question) : null,
         ...extra,
       })
       .where(eq(application.id, appId));
@@ -142,6 +144,7 @@ export async function applyToJob(db: Db, llm: LlmProvider, jobId: string, opts: 
     if (outcome.status === "cancelled" && /no longer accepts/i.test(outcome.reason)) {
       await db.update(job).set({ status: "closed" }).where(eq(job.id, jobId));
     }
+    if (outcome.status === "needs_attention" && outcome.questions?.length) await recordPendingQuestions(db, outcome.questions, jobId);
     if (outcome.status === "logged_out") await clearSessionInfo();
     // A security check means LinkedIn is suspicious: stop all automatic applying until you look.
     if (outcome.status === "blocked") await setApplySettings(db, { enabled: false });

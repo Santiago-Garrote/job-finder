@@ -1,0 +1,77 @@
+import { allIds, IdMaker, Profile } from "@jf/core";
+import { application, pendingQuestion, profile, type Db } from "@jf/db";
+import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { matchScreening } from "./answer.ts";
+import type { UnansweredQuestion } from "./easy-apply.ts";
+
+const questionKey = (q: string) => q.toLowerCase().replace(/\s+/g, " ").trim();
+
+/** Remember required questions an application couldn't answer, so you can answer them once. */
+export async function recordPendingQuestions(db: Db, questions: UnansweredQuestion[], jobId: string) {
+  for (const q of questions) {
+    await db
+      .insert(pendingQuestion)
+      .values({ question: q.question, key: questionKey(q.question), kind: q.kind, options: q.options, lastJobId: jobId })
+      .onConflictDoUpdate({
+        target: pendingQuestion.key,
+        set: {
+          timesAsked: sql`${pendingQuestion.timesAsked} + 1`,
+          lastSeenAt: new Date(),
+          lastJobId: jobId,
+          options: q.options,
+        },
+      });
+  }
+}
+
+/**
+ * Save an answer as a screening answer in the profile (updating one that already
+ * covers the question), drop the pending question, and put back in the queue every
+ * application that was only waiting on questions that are now answered.
+ */
+export async function answerPendingQuestion(db: Db, id: string, answer: string): Promise<{ requeued: number }> {
+  const text = answer.trim();
+  if (!text) throw new Error("Write an answer first.");
+  const [q] = await db.select().from(pendingQuestion).where(eq(pendingQuestion.id, id));
+  if (!q) throw new Error("That question was already answered.");
+  const [row] = await db.select().from(profile).where(eq(profile.id, 1));
+  const parsed = Profile.safeParse(row?.data);
+  if (!parsed.success) throw new Error("Save your profile first.");
+
+  const p = parsed.data;
+  const existing = matchScreening(q.question, p.screeningAnswers);
+  const screeningAnswers = existing
+    ? p.screeningAnswers.map((a) => (a.id === existing.id ? { ...a, answer: text } : a))
+    : [...p.screeningAnswers, { id: new IdMaker(allIds(p)).make(q.question.slice(0, 40)), question: q.question, answer: text, aliases: [] }];
+  const next: Profile = { ...p, screeningAnswers };
+
+  await db.update(profile).set({ data: next, version: sql`${profile.version} + 1`, updatedAt: new Date() }).where(eq(profile.id, 1));
+  await db.delete(pendingQuestion).where(eq(pendingQuestion.id, id));
+  return { requeued: await requeueAnswered(db, next) };
+}
+
+/** Applications stopped on unanswered questions whose questions all have answers now → queued again. */
+export async function requeueAnswered(db: Db, p: Profile): Promise<number> {
+  const waiting = await db
+    .select({ id: application.id, missing: application.missing })
+    .from(application)
+    .where(and(eq(application.status, "needs_attention"), isNotNull(application.missing)));
+  let n = 0;
+  for (const a of waiting) {
+    if (!a.missing?.every((question) => matchScreening(question, p.screeningAnswers))) continue;
+    await db.update(application).set({ status: "queued", error: null, missing: null }).where(eq(application.id, a.id));
+    n++;
+  }
+  return n;
+}
+
+/**
+ * After the profile is saved: drop pending questions that a screening answer now covers
+ * and re-queue the applications that were waiting on them.
+ */
+export async function syncPendingQuestions(db: Db, p: Profile): Promise<{ answered: number; requeued: number }> {
+  const pending = await db.select({ id: pendingQuestion.id, question: pendingQuestion.question }).from(pendingQuestion);
+  const answered = pending.filter((q) => matchScreening(q.question, p.screeningAnswers));
+  for (const q of answered) await db.delete(pendingQuestion).where(eq(pendingQuestion.id, q.id));
+  return { answered: answered.length, requeued: await requeueAnswered(db, p) };
+}

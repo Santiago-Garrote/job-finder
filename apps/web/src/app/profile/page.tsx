@@ -5,7 +5,7 @@ import { Suspense } from "react";
 import { Loading, PageHeader } from "@/components/page-header";
 import { ProfileEditor } from "@/components/profile-editor/editor";
 import { buttonVariants } from "@/components/ui/button";
-import { loadProfile } from "@/server/queries";
+import { loadPendingQuestions, loadProfile } from "@/server/queries";
 
 export const metadata: Metadata = { title: "Profile" };
 
@@ -29,6 +29,6 @@ export default function ProfilePage() {
 }
 
 async function StoredProfile() {
-  const stored = await loadProfile();
-  return <ProfileEditor initial={stored?.data ?? null} version={stored?.version ?? null} />;
+  const [stored, pendingQuestions] = await Promise.all([loadProfile(), loadPendingQuestions()]);
+  return <ProfileEditor initial={stored?.data ?? null} version={stored?.version ?? null} pendingQuestions={pendingQuestions} />;
 }

@@ -50,6 +50,13 @@
       "when": 1794327665551,
       "tag": "0006_modern_korg",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1794328772246,
+      "tag": "0007_daffy_storm",
+      "breakpoints": true
     }
   ]
 }

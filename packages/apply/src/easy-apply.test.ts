@@ -122,6 +122,9 @@ describe("Easy Apply against a mock of LinkedIn's form", { timeout: 60_000 }, ()
     const r = await run(p, fakeLlm(HONEST), false, { ...profile, screeningAnswers: [] });
     expect(r.outcome.status).toBe("needs_attention");
     expect("reason" in r.outcome && r.outcome.reason).toContain("legally authorized");
+    expect("questions" in r.outcome && r.outcome.questions).toEqual([
+      { question: "Are you legally authorized to work in Argentina?", kind: "select", options: ["Yes", "No"] },
+    ]);
     const ev = await events(p);
     expect(ev.some((e) => e.startsWith("submit"))).toBe(false);
     expect(ev).toContain("discard");
@@ -132,6 +135,19 @@ describe("Easy Apply against a mock of LinkedIn's form", { timeout: 60_000 }, ()
     expect(ready.done).toBeNull();
     const external = await openJob(await open("<main><h1>Job</h1><button>Apply</button></main>"), { url: JOB_URL, dir, log: () => {}, pace: 0 });
     expect(external.done?.outcome).toEqual({ status: "external" });
+  });
+
+  it("puts the CV only where a CV is asked for, and stops on any other required upload", async () => {
+    const html = (await fixture("easy-apply.html")).replace(
+      '<label for="salary">',
+      '<label for="transcripts">Please upload a copy of your university transcripts.*</label><input type="file" id="transcripts" required /><label for="salary">',
+    );
+    const p = await open(html);
+    const r = await run(p, fakeLlm(HONEST), true);
+    expect(r.outcome.status).toBe("needs_attention");
+    expect("reason" in r.outcome && r.outcome.reason).toContain("university transcripts");
+    expect(await events(p)).toContain("resume:Ada Lovelace - CV.pdf");
+    expect(r.answers.filter((a) => a.source === "cv")).toHaveLength(1);
   });
 
   it("reports postings without Easy Apply as external", async () => {
@@ -155,6 +171,16 @@ describe("answer matching", () => {
     expect(matchScreening("What are your salary expectations?", saved)?.id).toBe("b");
     expect(matchScreening("Do you have a driver's license?", saved)).toBeNull();
     expect(similarity("years of experience with React", "How many years of experience do you have with React?")).toBeGreaterThan(0.6);
+  });
+
+  it("answers \"how did you hear\" with LinkedIn, no AI call", async () => {
+    const llm = fakeLlm({});
+    const r = await answerFields(
+      [{ key: "a", label: "How did you hear about this opportunity?", kind: "select", required: true, options: ["Referral", "LinkedIn", "Other"], value: "" }],
+      { profile, llm, job: { title: "Dev", company: "Acme" } },
+    );
+    expect(r).toEqual([{ key: "a", value: "LinkedIn", source: "contact" }]);
+    expect(llm.calls).toBe(0);
   });
 
   it("maps answers onto the field's options", () => {

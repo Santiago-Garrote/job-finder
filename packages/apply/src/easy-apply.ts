@@ -11,6 +11,13 @@ import { hasLinkedInSession } from "./browser.ts";
  * Anything unexpected stops the run with a screenshot rather than guessing.
  */
 
+/** A required question the profile couldn't answer, as the form showed it. */
+export interface UnansweredQuestion {
+  question: string;
+  kind: FieldKind;
+  options: string[];
+}
+
 export type EasyApplyOutcome =
   | { status: "submitted" | "dry_run" }
   /** Already applied, or the posting is closed. */
@@ -18,7 +25,7 @@ export type EasyApplyOutcome =
   /** No Easy Apply button: applies on the company site. */
   | { status: "external" }
   /** A person has to look: unknown required question, captcha, unexpected page. */
-  | { status: "needs_attention"; reason: string }
+  | { status: "needs_attention"; reason: string; questions?: UnansweredQuestion[] }
   /** The saved login no longer works. */
   | { status: "logged_out" }
   /** LinkedIn showed a security checkpoint or captcha; stop all applying. */
@@ -63,6 +70,7 @@ const RE = {
   discard: /^discard|descartar/i,
   done: /^done|^listo/i,
   follow: /follow|seguir/i,
+  resume: /resume|résumé|\bcv\b|curr[ií]cul|hoja de vida/i,
 };
 
 /** Human-ish pause between actions, scaled by `pace` (set per run). */
@@ -155,15 +163,17 @@ async function fillForm(page: Page, button: Locator, opts: EasyApplyOptions, rec
     }
 
     // CV upload: replace whatever resume LinkedIn has on file with the tailored one.
-    const fileField = fields.find((f) => f.kind === "file");
-    const fileInput = fileField && dialog.locator(`[data-jf-key="${fileField.key}"]`);
-    if (fileInput) {
-      const label = fileField.label;
-      if (!/cover|carta/i.test(label)) {
+    // Uploads: the tailored CV goes only where a CV is asked for. Any other required
+    // file (transcripts, certificates, a cover letter) is something only you can provide.
+    for (const f of fields.filter((x) => x.kind === "file")) {
+      if (RE.resume.test(f.label) || !f.label) {
         opts.log("Uploading your tailored CV");
-        await fileInput.setInputFiles(opts.cvPath);
-        answers.push({ question: label || "Resume", answer: path.basename(opts.cvPath), source: "cv" });
+        await dialog.locator(`[data-jf-key="${f.key}"]`).setInputFiles(opts.cvPath);
+        answers.push({ question: f.label || "Resume", answer: path.basename(opts.cvPath), source: "cv" });
         await pause(page);
+      } else if (f.required) {
+        await shot(`step-${step}-file`, dialog);
+        return await bail(page, dialog, result({ status: "needs_attention", reason: `The form asks you to upload a file: ${f.label}. Apply to this one yourself.` }));
       }
     }
 
@@ -173,15 +183,27 @@ async function fillForm(page: Page, button: Locator, opts: EasyApplyOptions, rec
       const resolved = await opts.answer(toFill);
       const missing = resolved.filter((r) => r.value === null && toFill.find((f) => f.key === r.key)?.required);
       if (missing.length) {
-        const labels = missing.map((m) => toFill.find((f) => f.key === m.key)!.label);
+        const questions = missing.map((m) => {
+          const f = toFill.find((x) => x.key === m.key)!;
+          return { question: f.label, kind: f.kind, options: f.options };
+        });
         await shot(`step-${step}-unanswered`, dialog);
-        return await bail(page, dialog, result({ status: "needs_attention", reason: `No truthful answer in your profile for: ${labels.join("; ")}` }));
+        return await bail(
+          page,
+          dialog,
+          result({
+            status: "needs_attention",
+            reason: `No truthful answer in your profile for: ${questions.map((q) => q.question).join("; ")}`,
+            questions,
+          }),
+        );
       }
       for (const r of resolved) {
         const f = toFill.find((x) => x.key === r.key)!;
         if (r.value === null) continue;
         if (r.source !== "prefilled") await fill(dialog, f, r.value);
-        answers.push({ question: f.label, answer: r.value, source: r.source, basis: "basis" in r ? r.basis : undefined });
+        // Unlabelled pre-filled controls (e.g. LinkedIn's saved-resume choice) mean nothing in the review.
+        if (f.label) answers.push({ question: f.label, answer: r.value, source: r.source, basis: "basis" in r ? r.basis : undefined });
       }
     }
 
@@ -312,7 +334,13 @@ async function readFields(dialog: Locator): Promise<FormField[]> {
       if (el.tagName === "SELECT") {
         const select = el as HTMLSelectElement;
         const options = Array.from(select.options)
-          .filter((o) => o.value && !/^select an option|selecciona una opcion/i.test(o.text.trim()))
+          .filter(
+            (o) =>
+              o.value &&
+              !/^(select an option|selecciona una opcion|seleccionar|choose)/i.test(
+                o.text.trim().normalize("NFD").replace(/[̀-ͯ]/g, ""),
+              ),
+          )
           .map((o) => o.text.trim());
         const chosen = select.selectedOptions[0];
         const value = chosen && chosen.value && options.includes(chosen.text.trim()) ? chosen.text.trim() : "";

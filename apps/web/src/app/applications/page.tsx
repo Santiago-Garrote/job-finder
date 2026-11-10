@@ -7,7 +7,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { APPLICATION_STATUS, TONE_CLASS } from "@/lib/application-status";
 import { ago } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { APPLICATION_TABS, loadApplications, type ApplicationTab } from "@/server/queries";
+import { PendingQuestions } from "@/components/pending-questions";
+import { APPLICATION_TABS, loadApplications, loadPendingQuestions, type ApplicationTab } from "@/server/queries";
 
 export const metadata: Metadata = { title: "Applications" };
 
@@ -36,10 +37,11 @@ export default function ApplicationsPage({ searchParams }: PageProps<"/applicati
 async function ApplicationList({ searchParams }: { searchParams: PageProps<"/applications">["searchParams"] }) {
   const { tab: raw } = await searchParams;
   const tab: ApplicationTab = APPLICATION_TABS.includes(raw as ApplicationTab) ? (raw as ApplicationTab) : "all";
-  const { rows, counts } = await loadApplications(tab);
+  const [{ rows, counts }, questions] = await Promise.all([loadApplications(tab), loadPendingQuestions()]);
 
   return (
     <div className="grid gap-4">
+      <PendingQuestions questions={questions} />
       <nav className="flex flex-wrap gap-1 text-sm" aria-label="Application status">
         {APPLICATION_TABS.map((t) => (
           <Link
