@@ -9,12 +9,20 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { ago } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { JOB_TABS, loadJobs, type JobTab } from "@/server/queries";
+import { FetchAll } from "./fetch-all";
 import { JobActions } from "./job-actions";
 import { Score } from "./score";
 
 export const metadata: Metadata = { title: "Jobs" };
 
-const TAB_LABEL: Record<JobTab, string> = { new: "New", shortlisted: "Shortlisted", applied: "Applied", skipped: "Skipped", all: "All" };
+const TAB_LABEL: Record<JobTab, string> = {
+  new: "New",
+  unfetched: "Unfetched",
+  shortlisted: "Shortlisted",
+  applied: "Applied",
+  skipped: "Skipped",
+  all: "All",
+};
 
 export default function JobsPage({ searchParams }: PageProps<"/jobs">) {
   return (
@@ -30,7 +38,7 @@ export default function JobsPage({ searchParams }: PageProps<"/jobs">) {
 async function JobList({ searchParams }: { searchParams: PageProps<"/jobs">["searchParams"] }) {
   const { status } = await searchParams;
   const tab: JobTab = JOB_TABS.includes(status as JobTab) ? (status as JobTab) : "new";
-  const { rows, counts } = await loadJobs(tab);
+  const { rows, counts, unfetched } = await loadJobs(tab);
   const total = Object.values(counts).reduce((a, b) => a + (b ?? 0), 0);
 
   return (
@@ -45,10 +53,11 @@ async function JobList({ searchParams }: { searchParams: PageProps<"/jobs">["sea
               t === tab && "bg-muted text-foreground",
             )}
           >
-            {TAB_LABEL[t]} <span className="tabular-nums opacity-70">{t === "all" ? total : (counts[t] ?? 0)}</span>
+            {TAB_LABEL[t]} <span className="tabular-nums opacity-70">{t === "all" ? total : t === "unfetched" ? unfetched : (counts[t] ?? 0)}</span>
           </Link>
         ))}
       </nav>
+      {tab === "unfetched" && <FetchAll count={unfetched} />}
       <Card>
         <CardContent>
           {rows.length === 0 ? (

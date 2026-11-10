@@ -1,5 +1,5 @@
 import { job, search, type Db } from "@jf/db";
-import { and, asc, eq, isNull, lte, ne, or, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, lte, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { clearThrottle, pausedSources, pausedUntil, recordThrottle } from "./backoff.ts";
 import { rejectReason } from "./filters.ts";
 import { parseSearchQuery, type SearchQuery } from "./query.ts";
@@ -112,7 +112,7 @@ export async function runSearch(db: Db, searchId: string, opts: RunOptions = {})
     }
 
     if (q.source === "linkedin" && !throttled) {
-      const d = await describeMissing(db, ctx, { searchId: row.id, limit: IN_RUN_DESCRIPTIONS });
+      const d = await describeMissing(db, ctx, { where: awaitingDescription(row.id), limit: IN_RUN_DESCRIPTIONS });
       stats.described = d.described;
       throttled = d.throttled;
       errors.push(...d.errors);
@@ -157,17 +157,23 @@ export async function dueSearches(db: Db, now = new Date()) {
   return rows.filter((r) => !paused.has(r.source));
 }
 
-const missingDescription = (searchId?: string) =>
-  and(eq(job.source, "linkedin"), isNull(job.description), ne(job.status, "closed"), searchId ? eq(job.searchId, searchId) : undefined);
+/** LinkedIn jobs still without a description, ignoring closed and skipped ones. */
+export const awaitingDescription = (searchId?: string | typeof search.id) =>
+  and(
+    eq(job.source, "linkedin"),
+    isNull(job.description),
+    notInArray(job.status, ["closed", "skipped"]),
+    searchId ? eq(job.searchId, searchId) : undefined,
+  );
 
 async function waitingCount(db: Db, searchId?: string) {
-  const [w] = await db.select({ n: sql<number>`count(*)`.mapWith(Number) }).from(job).where(missingDescription(searchId));
+  const [w] = await db.select({ n: sql<number>`count(*)`.mapWith(Number) }).from(job).where(awaitingDescription(searchId));
   return w?.n ?? 0;
 }
 
 /** Fetch LinkedIn descriptions for stored jobs that lack one, oldest first, stopping at a refusal. */
-async function describeMissing(db: Db, ctx: SourceContext, opts: { searchId?: string; limit: number }) {
-  const missing = await db.select().from(job).where(missingDescription(opts.searchId)).orderBy(asc(job.discoveredAt)).limit(opts.limit);
+async function describeMissing(db: Db, ctx: SourceContext, opts: { where: SQL | undefined; limit: number }) {
+  const missing = await db.select().from(job).where(opts.where).orderBy(asc(job.discoveredAt)).limit(opts.limit);
   const out = { described: 0, throttled: false, errors: [] as string[] };
   for (const j of missing) {
     ctx.log(`Reading ${j.title} · ${j.company}`);
@@ -201,9 +207,31 @@ export async function describeNext(db: Db, opts: RunOptions = {}): Promise<{ des
     sleep: opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms))),
   };
   if (await pausedUntil(db, "linkedin")) return { described: 0, waiting: await waitingCount(db) };
-  const d = await describeMissing(db, ctx, { limit: 1 });
+  const d = await describeMissing(db, ctx, { where: awaitingDescription(), limit: 1 });
   if (d.throttled) ctx.log(`LinkedIn is throttling requests; paused until ${time(await recordThrottle(db, "linkedin"))}`);
   else if (d.described) await clearThrottle(db, "linkedin");
   for (const e of d.errors) ctx.log(e);
   return { described: d.described, waiting: await waitingCount(db) };
+}
+
+export type DescribeJobResult =
+  | { status: "described" }
+  | { status: "gone" }
+  | { status: "throttled"; until: Date }
+  | { status: "failed"; error: string };
+
+/** Fetch one job's LinkedIn description on demand (job page), even while LinkedIn is paused. */
+export async function describeJob(db: Db, jobId: string, opts: RunOptions = {}): Promise<DescribeJobResult> {
+  const ctx: SourceContext = {
+    fetch: opts.fetch ?? fetch,
+    log: opts.log ?? (() => {}),
+    sleep: opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms))),
+  };
+  // Asked for explicitly, so fetch it whatever its status.
+  const d = await describeMissing(db, ctx, { where: and(eq(job.id, jobId), eq(job.source, "linkedin"), isNull(job.description)), limit: 1 });
+  if (d.throttled) return { status: "throttled", until: await recordThrottle(db, "linkedin") };
+  if (d.errors[0]) return { status: "failed", error: d.errors[0] };
+  if (!d.described) return { status: "gone" };
+  await clearThrottle(db, "linkedin");
+  return { status: "described" };
 }

@@ -1,8 +1,8 @@
 "use server";
 
-import { Profile, withReferencedSkills, type ProfileInput } from "@jf/core";
+import { addSkills, Profile, withReferencedSkills, type ProfileInput } from "@jf/core";
 import { profile } from "@jf/db";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { rescoreAll } from "@jf/discovery";
 import { db } from "./db";
@@ -37,3 +37,19 @@ export async function saveProfile(input: ProfileInput): Promise<SaveResult> {
   return { ok: true, version: row!.version, saved };
 }
 
+
+/** Add skills (e.g. requirements a job lists that you have but your profile didn't). */
+export async function addProfileSkills(names: string[]): Promise<{ ok: true; added: string[] } | { ok: false; error: string }> {
+  const [row] = await db.select().from(profile).where(eq(profile.id, 1));
+  const current = Profile.safeParse(row?.data);
+  if (!current.success) return { ok: false, error: "Save your profile first." };
+  const { profile: next, added } = addSkills(current.data, names);
+  if (!added.length) return { ok: true, added };
+  await db
+    .update(profile)
+    .set({ data: next, version: sql`${profile.version} + 1`, updatedAt: new Date() })
+    .where(eq(profile.id, 1));
+  await rescoreAll(db, next);
+  revalidatePath("/", "layout");
+  return { ok: true, added };
+}

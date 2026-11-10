@@ -38,6 +38,14 @@ it("withReferencedSkills lists skills named only in bullets, matching aliases ca
   expect(withReferencedSkills(p).skills.map((s) => [s.id, s.name])).toEqual([["pg", "PostgreSQL"], ["spring-boot", "Spring Boot"]]);
 });
 
+it("addSkills skips names and aliases already listed", async () => {
+  const { addSkills } = await import("./profile.ts");
+  const p = Profile.parse({ basics: { name: "A", email: "a@example.com" }, skills: [{ id: "pg", name: "PostgreSQL", aliases: ["Postgres"] }] });
+  const r = addSkills(p, ["postgres", "Git", " git ", "Unit testing"]);
+  expect(r.added).toEqual(["Git", "Unit testing"]);
+  expect(r.profile.skills.map((s) => s.id)).toEqual(["pg", "git", "unit-testing"]);
+});
+
 it("accepts links without a scheme", () => {
   const p = Profile.parse({ basics: { name: "A", email: "a@example.com", links: [{ label: "GitHub", url: "github.com/ada" }] } });
   expect(p.basics.links[0]!.url).toBe("https://github.com/ada");

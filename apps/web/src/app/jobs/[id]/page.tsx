@@ -12,6 +12,7 @@ import { ago } from "@/lib/format";
 import { loadLlmChoices } from "@/server/llm";
 import { loadJob, loadValidProfile } from "@/server/queries";
 import { JobActions } from "../job-actions";
+import { FetchDescription } from "./fetch-description";
 import { TailorFromJob } from "./tailor-from-job";
 
 export default function JobPage({ params }: PageProps<"/jobs/[id]">) {
@@ -53,7 +54,7 @@ async function JobDetail({ params }: { params: PageProps<"/jobs/[id]">["params"]
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
         <div className="grid content-start gap-6">
           {coverage ? (
-            <RequirementsCard coverage={coverage} />
+            <RequirementsCard coverage={coverage} addable />
           ) : (
             <Card>
               <CardHeader>
@@ -64,10 +65,15 @@ async function JobDetail({ params }: { params: PageProps<"/jobs/[id]">["params"]
                     : !stored
                       ? "Save your profile to see how you match."
                       : job.description == null
-                        ? "Waiting for the description; the next search run fetches it."
+                        ? "Waiting for the description. The worker fetches one every 1–2 minutes, or get this one now."
                         : "Not read yet. The worker will get to it, or tailoring reads it now."}
                 </CardDescription>
               </CardHeader>
+              {job.description == null && (
+                <CardContent>
+                  <FetchDescription jobId={job.id} />
+                </CardContent>
+              )}
             </Card>
           )}
           <Card>
@@ -115,7 +121,7 @@ async function JobDetail({ params }: { params: PageProps<"/jobs/[id]">["params"]
             <div className="text-sm leading-relaxed whitespace-pre-wrap">
               {job.description || (
                 <span className="text-muted-foreground">
-                  {job.description == null ? "Not fetched yet; the next run of its search will get it." : "This posting was taken down."}
+                  {job.description == null ? "Not fetched yet. Use “Fetch description now”, or the worker gets it within the next hour or so." : "This posting was taken down."}
                 </span>
               )}
             </div>

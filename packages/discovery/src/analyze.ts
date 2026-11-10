@@ -25,13 +25,20 @@ async function currentProfile(db: Db) {
 export async function analyzePending(
   db: Db,
   llm: LlmProvider,
-  opts: { limit?: number; log?: (m: string) => void } = {},
+  opts: { limit?: number; log?: (m: string) => void; /** Only this job. */ jobId?: string } = {},
 ): Promise<AnalyzeResult> {
   const log = opts.log ?? (() => {});
   const pending = await db
     .select()
     .from(job)
-    .where(and(isNull(job.requirements), lt(job.analyzeAttempts, MAX_ANALYZE_ATTEMPTS), sql`${job.description} <> ''`))
+    .where(
+      and(
+        isNull(job.requirements),
+        lt(job.analyzeAttempts, MAX_ANALYZE_ATTEMPTS),
+        sql`${job.description} <> ''`,
+        opts.jobId ? eq(job.id, opts.jobId) : undefined,
+      ),
+    )
     .orderBy(asc(job.discoveredAt))
     .limit(opts.limit ?? 20);
   const result: AnalyzeResult = { analyzed: 0, failed: 0, rateLimited: false };

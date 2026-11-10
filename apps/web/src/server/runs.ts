@@ -1,9 +1,9 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { extractRequirements, importProfile, requirementCoverage, tailorCv, type JobPosting, type JobRequirements } from "@jf/core";
-import { analyzePending, runSearch } from "@jf/discovery";
+import { analyzePending, awaitingDescription, describeJob, pausedUntil, runSearch } from "@jf/discovery";
 import { cvVersion, job } from "@jf/db";
-import { eq } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { extractText } from "unpdf";
 import type { RunEvent } from "@/lib/run-events";
@@ -141,4 +141,87 @@ export async function runSearchNow(formData: FormData, emit: Emit) {
     });
   }
   emit({ type: "done", redirect: "/jobs" });
+}
+
+/** Fetch one LinkedIn job's description now, then read and score it. */
+export async function runDescribe(formData: FormData, emit: Emit) {
+  const jobId = String(formData.get("jobId") ?? "");
+  const [row] = await db.select().from(job).where(eq(job.id, jobId));
+  if (!row) return emit({ type: "error", message: "That job no longer exists." });
+
+  if (row.description == null) {
+    emit({ type: "step", label: "Fetching the description from LinkedIn" });
+    const paused = await pausedUntil(db, "linkedin");
+    if (paused) emit({ type: "info", label: "LinkedIn refused recently; trying anyway" });
+    const r = await describeJob(db, jobId, { log: (label) => emit({ type: "info", label }) });
+    revalidatePath(`/jobs/${jobId}`);
+    if (r.status === "throttled") {
+      const at = r.until.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+      return emit({ type: "error", message: `LinkedIn is refusing requests right now. The worker will try again after ${at}.` });
+    }
+    if (r.status === "gone") return emit({ type: "error", message: "This posting was taken down; it's been marked closed." });
+    if (r.status === "failed") return emit({ type: "error", message: r.error });
+  }
+
+  emit({ type: "step", label: "Reading the offer" });
+  const llm = await getLlm({ override: overrideFrom(formData), emit });
+  const a = await analyzePending(db, llm, { jobId, log: (label) => emit({ type: "info", label }) });
+  revalidatePath(`/jobs/${jobId}`);
+  revalidatePath("/jobs");
+  if (a.rateLimited) return emit({ type: "error", message: "Every AI provider is at its limit; the worker will read it later." });
+  emit({ type: "done" });
+}
+
+/** Extra gap between jobs in "Fetch all", on top of the fetch's own pause and the AI call. */
+const FETCH_ALL_GAP_MS = () => 5000 + Math.random() * 5000;
+
+/**
+ * Fetch every waiting LinkedIn description, shortlisted jobs first, reading and scoring
+ * each as it arrives. Paced to stay under LinkedIn's burst limit; stops at a refusal.
+ */
+export async function runDescribeAll(formData: FormData, emit: Emit) {
+  const waiting = await db
+    .select({ id: job.id, title: job.title, company: job.company })
+    .from(job)
+    .where(awaitingDescription())
+    .orderBy(sql`${job.status} = 'shortlisted' desc`, asc(job.discoveredAt));
+  if (!waiting.length) return emit({ type: "error", message: "No jobs are waiting for a description." });
+
+  emit({ type: "info", label: `${waiting.length} jobs, about 15 seconds each. You can leave this page; it keeps going.` });
+  if (await pausedUntil(db, "linkedin")) emit({ type: "info", label: "LinkedIn refused recently; trying anyway" });
+  const llm = await getLlm({ override: overrideFrom(formData), emit });
+  let fetched = 0;
+  let readOffers = true;
+  for (const [i, j] of waiting.entries()) {
+    if (i > 0) await new Promise((r) => setTimeout(r, FETCH_ALL_GAP_MS()));
+    emit({ type: "step", label: `${i + 1}/${waiting.length}: ${j.title} · ${j.company}` });
+    const r = await describeJob(db, j.id);
+    if (r.status === "throttled") {
+      const at = r.until.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+      revalidatePath("/jobs");
+      return emit({
+        type: "error",
+        message: `LinkedIn refused after ${fetched} descriptions. The worker continues with the other ${waiting.length - i} after ${at}.`,
+      });
+    }
+    if (r.status === "gone") {
+      emit({ type: "info", label: "Taken down; marked closed" });
+      continue;
+    }
+    if (r.status === "failed") {
+      emit({ type: "info", label: r.error });
+      continue;
+    }
+    fetched++;
+    if (readOffers) {
+      const a = await analyzePending(db, llm, { jobId: j.id, log: (label) => emit({ type: "info", label }) });
+      if (a.rateLimited) {
+        readOffers = false;
+        emit({ type: "info", label: "Every AI provider is at its limit; still fetching, the worker reads them later." });
+      }
+    }
+  }
+  revalidatePath("/jobs");
+  emit({ type: "info", label: `Fetched ${fetched} of ${waiting.length}` });
+  emit({ type: "done" });
 }

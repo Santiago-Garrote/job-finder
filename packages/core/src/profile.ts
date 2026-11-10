@@ -165,6 +165,20 @@ export function withReferencedSkills(p: Profile): Profile {
   return added.length ? { ...p, skills: [...p.skills, ...added] } : p;
 }
 
+/** Add skills by name, skipping any the profile already lists (by name or alias). */
+export function addSkills(p: Profile, names: string[]): { profile: Profile; added: string[] } {
+  const known = new Set(p.skills.flatMap((s) => [s.name, ...s.aliases].map((n) => n.toLowerCase())));
+  const ids = new IdMaker(allIds(p));
+  const added: Skill[] = [];
+  for (const raw of names) {
+    const name = raw.trim();
+    if (!name || known.has(name.toLowerCase())) continue;
+    known.add(name.toLowerCase());
+    added.push({ id: ids.make(name), name, aliases: [] });
+  }
+  return { profile: added.length ? { ...p, skills: [...p.skills, ...added] } : p, added: added.map((s) => s.name) };
+}
+
 export function allIds(p: Profile): string[] {
   return [
     ...p.experiences.flatMap((e) => [e.id, ...e.bullets.map((b) => b.id)]),
