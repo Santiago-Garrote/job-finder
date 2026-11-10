@@ -58,7 +58,9 @@ export function ProfileEditor({
         setDraft(toDraft(result.saved));
         setDirty(false);
         setVersion(result.version);
-        toast.success(`Profile saved (v${result.version})`);
+        toast.success(
+          `Profile saved (v${result.version})${result.restarted ? `. ${result.restarted} application${result.restarted === 1 ? "" : "s"} waiting on your answers will start again within a minute.` : ""}`,
+        );
         if (afterSave) router.push(afterSave);
         else router.refresh();
       } else {

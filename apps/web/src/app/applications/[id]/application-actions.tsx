@@ -13,7 +13,7 @@ export function ApplicationActions({ id, status }: { id: string; status: string 
     <div className="flex flex-wrap gap-2">
       {canRetry && (
         <Button size="sm" variant="outline" disabled={pending} onClick={() => start(() => retryApplication(id))}>
-          <RotateCcw /> Queue again
+          <RotateCcw /> Run again
         </Button>
       )}
       {open && (

@@ -477,7 +477,7 @@ export function AnswersSection({ draft, update, asked = [] }: Props & { asked?: 
               <p className="text-sm font-medium text-warning">Asked by applications, not answered yet ({asked.length})</p>
               <p className="text-xs text-muted-foreground">
                 These stopped an application because nothing below answers them. Add an answer, then Save profile: the
-                applications waiting on them go back in the queue.
+                applications waiting on them start again by themselves within a minute.
               </p>
             </div>
             {asked.map((q) => (

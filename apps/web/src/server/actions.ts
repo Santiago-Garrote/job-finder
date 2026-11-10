@@ -9,7 +9,7 @@ import { rescoreAll } from "@jf/discovery";
 import { db } from "./db";
 
 export type FieldError = { path: string; message: string };
-export type SaveResult = { ok: true; version: number; saved: Profile } | { ok: false; errors: FieldError[] };
+export type SaveResult = { ok: true; version: number; saved: Profile; /** Applications restarted because their questions are now answered. */ restarted: number } | { ok: false; errors: FieldError[] };
 
 export async function saveProfile(input: ProfileInput): Promise<SaveResult> {
   const parsed = Profile.safeParse(input);
@@ -36,8 +36,8 @@ export async function saveProfile(input: ProfileInput): Promise<SaveResult> {
   // Match scores depend on the profile; recompute them from stored requirements (no LLM calls).
   await rescoreAll(db, saved);
   // New screening answers may unblock applications that stopped on a question.
-  await syncPendingQuestions(db, saved);
-  return { ok: true, version: row!.version, saved };
+  const { requeued } = await syncPendingQuestions(db, saved);
+  return { ok: true, version: row!.version, saved, restarted: requeued };
 }
 
 

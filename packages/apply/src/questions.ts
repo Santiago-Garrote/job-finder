@@ -50,7 +50,7 @@ export async function answerPendingQuestion(db: Db, id: string, answer: string):
   return { requeued: await requeueAnswered(db, next) };
 }
 
-/** Applications stopped on unanswered questions whose questions all have answers now → queued again. */
+/** Applications stopped on unanswered questions whose questions all have answers now → started again by the worker. */
 export async function requeueAnswered(db: Db, p: Profile): Promise<number> {
   const waiting = await db
     .select({ id: application.id, missing: application.missing })
@@ -59,7 +59,7 @@ export async function requeueAnswered(db: Db, p: Profile): Promise<number> {
   let n = 0;
   for (const a of waiting) {
     if (!a.missing?.every((question) => matchScreening(question, p.screeningAnswers))) continue;
-    await db.update(application).set({ status: "queued", error: null, missing: null }).where(eq(application.id, a.id));
+    await db.update(application).set({ status: "queued", error: null, missing: null, retryNow: true }).where(eq(application.id, a.id));
     n++;
   }
   return n;

@@ -26,7 +26,9 @@ const log = (message: string) => console.log(`${new Date().toISOString().slice(1
 let stopping = false;
 let analysisPausedUntil = 0;
 let nextDescribeAt = 0;
+/** Next automatic application (random gap); next application of any kind (at least a minute apart). */
 let nextApplyAt = 0;
+let nextAnyApplyAt = 0;
 /** Resolves the current idle sleep early (on shutdown). */
 let wake = () => {};
 
@@ -62,31 +64,39 @@ async function tick(): Promise<boolean> {
     busy ||= r.analyzed + r.failed > 0;
   }
 
-  if (!stopping && Date.now() >= nextApplyAt) await applyNext(llm);
+  if (!stopping) await applyNext(llm);
   return busy;
 }
 
 /**
- * Auto-apply: queue matches from auto-apply searches, then send one application if the
- * kill switch is on, LinkedIn is logged in, today's cap isn't reached and the random
- * gap since the last one has passed.
+ * Send one application if one is due. Applications you asked to run again (answered
+ * their questions, "Queue again") start right away, even with auto-apply off. The rest
+ * need auto-apply on and the random gap since the last one. Either way: LinkedIn logged
+ * in, today's cap not reached, and at least a minute since the previous application.
  */
 async function applyNext(llm: ReturnType<typeof buildRouter>): Promise<void> {
+  if (Date.now() < nextAnyApplyAt) return;
   const settings = await getApplySettings(db);
-  if (!settings.enabled) return;
+  const autoDue = settings.enabled && Date.now() >= nextApplyAt;
+  if (autoDue) {
+    const queued = await queueMatches(db);
+    if (queued) log(`queued ${queued} job${queued === 1 ? "" : "s"} for auto-apply`);
+  }
+  const next = await nextQueued(db, { retryOnly: !autoDue });
+  if (!next) return;
   if (!(await readSessionInfo())) {
-    nextApplyAt = Date.now() + 10 * 60_000;
-    log("auto-apply is on but LinkedIn isn't logged in; run `pnpm linkedin:login`");
+    nextAnyApplyAt = Date.now() + 10 * 60_000;
+    log(`"${next.title}" is waiting to be applied to, but LinkedIn isn't logged in; run \`pnpm linkedin:login\``);
     return;
   }
-  const queued = await queueMatches(db);
-  if (queued) log(`queued ${queued} job${queued === 1 ? "" : "s"} for auto-apply`);
   const cap = settings.dailyCap.linkedin ?? 15;
-  if ((await attemptsToday(db)) >= cap) return;
-  const next = await nextQueued(db);
-  if (!next) return;
+  if ((await attemptsToday(db)) >= cap) {
+    nextAnyApplyAt = Date.now() + 30 * 60_000;
+    log(`daily limit of ${cap} reached; "${next.title}" waits until tomorrow`);
+    return;
+  }
 
-  log(`applying to "${next.title}" at ${next.company}${settings.dryRun ? " (dry run)" : ""}`);
+  log(`applying to "${next.title}" at ${next.company}${next.retryNow ? " (you asked to run it again)" : ""}${settings.dryRun ? " (dry run)" : ""}`);
   try {
     const r = await applyToJob(db, llm, next.jobId, {
       dryRun: settings.dryRun,
@@ -98,8 +108,11 @@ async function applyNext(llm: ReturnType<typeof buildRouter>): Promise<void> {
   } catch (e) {
     log(`  failed: ${e instanceof Error ? e.message : String(e)}`);
   }
-  const gap = settings.minGapSeconds + Math.random() * Math.max(0, settings.maxGapSeconds - settings.minGapSeconds);
-  nextApplyAt = Date.now() + gap * 1000;
+  nextAnyApplyAt = Date.now() + 60_000;
+  if (!next.retryNow) {
+    const gap = settings.minGapSeconds + Math.random() * Math.max(0, settings.maxGapSeconds - settings.minGapSeconds);
+    nextApplyAt = Date.now() + gap * 1000;
+  }
 }
 
 async function main() {

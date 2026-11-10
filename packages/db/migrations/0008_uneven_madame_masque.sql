@@ -1,0 +1,1 @@
+ALTER TABLE "application" ADD COLUMN "retry_now" boolean DEFAULT false NOT NULL;

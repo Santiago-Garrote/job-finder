@@ -105,6 +105,10 @@ export async function openJob(page: Page, opts: OpenOptions): Promise<OpenedJob>
   const stop = (outcome: EasyApplyOutcome): OpenedJob => ({ done: result(outcome) });
 
   if (!(await hasLinkedInSession(page.context()))) return stop({ status: "logged_out" });
+  // Functions passed to page.evaluate run inside the page. When this file is run by tsx
+  // (the worker), esbuild wraps named functions in __name(...), which the page doesn't
+  // have; define a no-op one there. A string, so it isn't transformed itself.
+  await page.context().addInitScript({ content: "globalThis.__name ??= (fn) => fn;" });
   opts.log("Opening the job on LinkedIn");
   await page.goto(opts.url, { waitUntil: "domcontentloaded" });
   await pause(page, 1500, 3000);

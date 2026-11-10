@@ -77,7 +77,7 @@ async function ApplicationDetail({ params }: { params: PageProps<"/applications/
                   <Link href="/profile" className="text-primary underline-offset-4 hover:underline">
                     Profile → Screening answers
                   </Link>
-                  , then queue it again.
+                  , then press Run again.
                 </p>
               )}
               <ApplicationActions id={app.id} status={app.status} />

@@ -32,7 +32,7 @@ function QuestionRow({ q }: { q: PendingQuestion }) {
       if (!res.ok) return void toast.error(res.error);
       toast.success(
         res.requeued
-          ? `Saved. ${res.requeued} application${res.requeued === 1 ? "" : "s"} waiting on it went back in the queue.`
+          ? `Saved. ${res.requeued} application${res.requeued === 1 ? "" : "s"} waiting on it will start again within a minute.`
           : "Saved to your screening answers",
       );
       router.refresh();
@@ -94,7 +94,7 @@ export function PendingQuestions({ questions, title = "Questions to answer" }: {
         <CardDescription>
           Application forms asked these and your profile has no answer, so those applications stopped instead of guessing. Each
           answer is saved under Profile → Screening answers and reused whenever a form asks something similar; applications
-          waiting only on these go back in the queue.
+          waiting only on these start again by themselves (within a minute, following Dry run and the daily limit).
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-3">

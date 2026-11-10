@@ -4,7 +4,7 @@ import { Profile, requirementCoverage, tailorCv, type JobPosting } from "@jf/cor
 import type { LlmProvider } from "@jf/core/llm";
 import { renderCvPdf } from "@jf/cv";
 import { application, cvVersion, job, profile, search, setApplySettings, type Db } from "@jf/db";
-import { and, eq, gte, inArray, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, ne, sql } from "drizzle-orm";
 import { answerFields } from "./answer.ts";
 import { clearSessionInfo, openLinkedInBrowser } from "./browser.ts";
 import { openJob, type EasyApplyOutcome } from "./easy-apply.ts";
@@ -113,7 +113,7 @@ export async function applyToJob(db: Db, llm: LlmProvider, jobId: string, opts: 
   const [app] = existing
     ? await db
         .update(application)
-        .set({ status: "in_progress", attempts: sql`${application.attempts} + 1`, error: null, lastAttemptAt: now, dryRun: opts.dryRun })
+        .set({ status: "in_progress", attempts: sql`${application.attempts} + 1`, error: null, lastAttemptAt: now, dryRun: opts.dryRun, retryNow: false })
         .where(eq(application.id, existing.id))
         .returning()
     : await db.insert(application).values({ jobId, status: "in_progress", attempts: 1, lastAttemptAt: now, dryRun: opts.dryRun }).returning();
@@ -234,14 +234,17 @@ export async function queueMatches(db: Db): Promise<number> {
   return inserted.length;
 }
 
-/** The queued application to try next: best match first. */
-export async function nextQueued(db: Db) {
+/**
+ * The queued application to try next: ones you asked to run again first, then the best
+ * match. With `retryOnly`, just the ones you asked for (auto-apply is off).
+ */
+export async function nextQueued(db: Db, opts: { retryOnly?: boolean } = {}) {
   const [row] = await db
-    .select({ id: application.id, jobId: application.jobId, title: job.title, company: job.company })
+    .select({ id: application.id, jobId: application.jobId, title: job.title, company: job.company, retryNow: application.retryNow })
     .from(application)
     .innerJoin(job, eq(application.jobId, job.id))
-    .where(and(eq(application.status, "queued"), eq(job.source, "linkedin")))
-    .orderBy(sql`${job.matchScore} desc nulls last`, application.createdAt)
+    .where(and(eq(application.status, "queued"), eq(job.source, "linkedin"), opts.retryOnly ? eq(application.retryNow, true) : undefined))
+    .orderBy(desc(application.retryNow), sql`${job.matchScore} desc nulls last`, application.createdAt)
     .limit(1);
   return row ?? null;
 }

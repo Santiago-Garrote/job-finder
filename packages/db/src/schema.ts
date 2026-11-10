@@ -146,6 +146,11 @@ export const application = pgTable(
     dryRun: boolean("dry_run").notNull().default(false),
     /** Required questions it stopped on because your profile has no answer. Cleared once they're answered. */
     missing: jsonb("missing").$type<string[]>(),
+    /**
+     * You asked for it to run again (answered its questions, or "Queue again"): the
+     * worker starts it right away, even with auto-apply off. Cleared when it starts.
+     */
+    retryNow: boolean("retry_now").notNull().default(false),
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex("application_job").on(t.jobId), index("application_status_idx").on(t.status)],

@@ -18,9 +18,9 @@ export async function saveApplySettings(input: unknown): Promise<{ ok: true } | 
   return { ok: true };
 }
 
-/** Put an application back in the queue (after fixing what stopped it). */
+/** Run an application again (after fixing what stopped it); the worker starts it within a minute. */
 export async function retryApplication(id: string) {
-  await db.update(application).set({ status: "queued", error: null }).where(eq(application.id, id));
+  await db.update(application).set({ status: "queued", error: null, retryNow: true }).where(eq(application.id, id));
   revalidatePath("/applications");
   revalidatePath(`/applications/${id}`);
 }
