@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<title>Software Engineer II | Sezzle | LinkedIn</title>
+<style>
+  /* Like LinkedIn: zero-size group wrappers and visually hidden choice inputs. */
+  fieldset { display: contents; }
+  .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  input[type=radio], input[type=file] { opacity: 0; position: absolute; width: 1px; height: 1px; }
+  .error { color: #b00; }
+  .page { display: none; }
+  .page.active { display: block; }
+  [role=radio][aria-checked=true] { outline: 2px solid green; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Software Engineer II (Argentina)</h1>
+  <button aria-label="Solicitud sencilla para Software Engineer II en Sezzle">Solicitud sencilla</button>
+</main>
+<script>
+  // Mirrors a real LinkedIn Easy Apply (Sezzle, captured 2026-11-10): pre-filled contact
+  // details, a resume step with no file input (a button opens the file picker and adds a
+  // card), radios whose <label> is empty with the text in a role="radio" wrapper, a
+  // question only LinkedIn's validation requires, Spanish messages.
+  window.events = [];
+  const radio = (name, question, option) => `
+    <div role="radio" tabindex="0" aria-label="${question}" aria-checked="false" data-name="${name}" data-value="${option}">
+      <div><input id="${name}-${option}" type="radio" name="${name}" /><label for="${name}-${option}"></label></div>
+      <div><p>${option}</p></div>
+    </div>`;
+  const dialog = `
+  <div role="dialog" aria-label="Aplicar a Sezzle">
+    <h2>Aplicar a Sezzle</h2>
+    <button aria-label="Descartar" id="dismiss">×</button>
+
+    <div class="page active" data-page="1">
+      <div class="group" data-q="code">
+        <label for="code">Código del país*</label>
+        <select id="code" required><option value="">Selecciona una opción</option><option value="cl" selected>Chile (+56)</option><option value="ar">Argentina (+54)</option></select>
+        <div class="err"></div>
+      </div>
+      <div class="group" data-q="phone">
+        <label for="phone">Mobile phone number*</label><input id="phone" required value="111" />
+        <div class="err"></div>
+      </div>
+    </div>
+
+    <div class="page" data-page="2">
+      <p>Currículum*</p>
+      <fieldset role="radiogroup">
+        <div role="radio" tabindex="0" aria-label="CV.pdf" aria-checked="true" data-resume="CV.pdf">
+          <div aria-label="CV.pdf"><input type="radio" name="radio-group-resume" checked /><label></label></div>
+          <p>CV.pdf</p><p>Último uso el 01/10/2026</p>
+        </div>
+      </fieldset>
+      <button type="button" data-view-name="upload-document-unify"><span>Cargar currículum</span></button>
+    </div>
+
+    <div class="page" data-page="3">
+      <p>Additional Questions</p>
+      <div class="group" data-q="auth">
+        <p>Do you have an eligible work authorization to work in Argentina?*</p>
+        <fieldset aria-describedby="error-auth" role="radiogroup">
+          ${radio("auth", "Do you have an eligible work authorization to work in Argentina?", "Yes")}
+          ${radio("auth", "Do you have an eligible work authorization to work in Argentina?", "No")}
+        </fieldset>
+        <div class="err"></div>
+      </div>
+      <div class="group" data-q="bach">
+        <span>Do you have a Bachelor's in computer science or a related field?*</span>
+        <div role="radiogroup">
+          <div><input type="radio" name="bach" id="bach-y" value="Yes" /><label for="bach-y">Yes</label></div>
+          <div><input type="radio" name="bach" id="bach-n" value="No" /><label for="bach-n">No</label></div>
+        </div>
+        <div class="err"></div>
+      </div>
+      <div class="group" data-q="notice">
+        <label for="notice">What is your notice period?</label>
+        <input id="notice" type="text" />
+        <div class="err"></div>
+      </div>
+      <!--TRANSCRIPTS-->
+    </div>
+
+    <footer>
+      <button id="next" data-view-name="continue-unify"><span>Siguiente</span></button>
+      <button id="review" data-view-name="review-unify" hidden><span>Revisar</span></button>
+      <button id="submit" aria-label="Enviar solicitud" hidden>Enviar solicitud</button>
+    </footer>
+  </div>`;
+
+  let page = 1;
+  const show = () => {
+    document.querySelectorAll(".page").forEach((p) => p.classList.toggle("active", Number(p.dataset.page) === page));
+    document.getElementById("next").hidden = page >= 3;
+    document.getElementById("review").hidden = page !== 3;
+  };
+  const value = (q) => {
+    if (q === "code") return document.getElementById("code").value;
+    if (q === "phone") return document.getElementById("phone").value;
+    if (q === "notice") return document.getElementById("notice").value;
+    if (q === "transcripts") return window.transcripts ?? "";
+    const wrapper = document.querySelector(`[role=radio][data-name="${q}"][aria-checked=true]`);
+    if (wrapper) return wrapper.dataset.value;
+    return document.querySelector(`input[name="${q}"]:checked`)?.value ?? "";
+  };
+  const validate = () => {
+    let ok = true;
+    for (const g of document.querySelectorAll(`.page[data-page="${page}"] .group`)) {
+      const missing = !value(g.dataset.q);
+      g.querySelector(".err").innerHTML = missing ? '<span class="error">Este campo es obligatorio</span>' : "";
+      ok &&= !missing;
+    }
+    return ok;
+  };
+  const selectedResume = () => document.querySelector("[data-resume][aria-checked=true]")?.dataset.resume;
+
+  document.querySelector("main button").addEventListener("click", () => {
+    document.body.insertAdjacentHTML("beforeend", dialog);
+    show();
+    // LinkedIn's radios: clicking the wrapper selects it (the input isn't what you click).
+    document.querySelector("[role=dialog]").addEventListener("click", (e) => {
+      // An upload with no file input (like LinkedIn's "Cargar"): the button opens a picker.
+      if (e.target.closest("#transcripts-btn")) {
+        const input = document.createElement("input");
+        input.type = "file";
+        input.onchange = () => { window.transcripts = input.files[0].name; window.events.push(`transcripts:${input.files[0].name}`); };
+        input.click();
+        return;
+      }
+      const r = e.target.closest("[role=radio][data-name]");
+      if (!r) return;
+      document.querySelectorAll(`[role=radio][data-name="${r.dataset.name}"]`).forEach((x) => x.setAttribute("aria-checked", String(x === r)));
+    });
+    // No file input in the DOM: the button makes one and opens the picker; the file becomes a selected card.
+    document.querySelector('[data-view-name="upload-document-unify"]').onclick = () => {
+      const input = document.createElement("input");
+      input.type = "file";
+      input.onchange = () => {
+        const name = input.files[0].name;
+        document.querySelectorAll("[data-resume]").forEach((c) => c.setAttribute("aria-checked", "false"));
+        document.querySelector('[role=radiogroup]').insertAdjacentHTML("beforeend", `<div role="radio" tabindex="0" aria-label="${name}" aria-checked="true" data-resume="${name}"><p>${name}</p></div>`);
+        window.events.push(`uploaded:${name}`);
+      };
+      input.click();
+    };
+    document.getElementById("next").onclick = () => {
+      if (!validate()) return;
+      if (page === 1) window.events.push(`contact:code=${value("code")},phone=${value("phone")}`);
+      if (page === 2) window.events.push(`resume:${selectedResume()}`);
+      page++;
+      show();
+    };
+    document.getElementById("review").onclick = () => {
+      if (!validate()) return;
+      window.events.push(`answers:auth=${value("auth")},bach=${value("bach")},notice=${value("notice")}`);
+      document.getElementById("review").hidden = true;
+      document.getElementById("submit").hidden = false;
+    };
+    document.getElementById("dismiss").onclick = () => {
+      window.events.push("dismiss");
+      document.body.insertAdjacentHTML("beforeend", `<div role="alertdialog"><button onclick="window.events.push('discard'); this.parentNode.remove(); document.querySelector('[role=dialog]').remove();">Descartar</button></div>`);
+    };
+  });
+</script>
+</body>
+</html>

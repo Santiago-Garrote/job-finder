@@ -1,8 +1,11 @@
+import { writeFile } from "node:fs/promises";
+import path from "node:path";
 import { allIds, IdMaker, Profile } from "@jf/core";
 import { application, pendingQuestion, profile, type Db } from "@jf/db";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { matchScreening } from "./answer.ts";
 import type { UnansweredQuestion } from "./easy-apply.ts";
+import { DOCUMENT_PREFIX, documentsDir } from "./storage.ts";
 
 const questionKey = (q: string) => q.toLowerCase().replace(/\s+/g, " ").trim();
 
@@ -74,4 +77,23 @@ export async function syncPendingQuestions(db: Db, p: Profile): Promise<{ answer
   const answered = pending.filter((q) => matchScreening(q.question, p.screeningAnswers));
   for (const q of answered) await db.delete(pendingQuestion).where(eq(pendingQuestion.id, q.id));
   return { answered: answered.length, requeued: await requeueAnswered(db, p) };
+}
+
+/**
+ * Answer an upload question (transcripts, a certificate) with a file: it's stored under
+ * STORAGE_DIR/documents and saved as a "file:<name>" screening answer, so every later
+ * form asking for it gets the same file.
+ */
+export async function answerPendingQuestionWithFile(
+  db: Db,
+  id: string,
+  file: { name: string; bytes: Uint8Array },
+): Promise<{ requeued: number; answer: string }> {
+  // Keep the original name (employers see it), minus anything path-like.
+  const name = path.basename(file.name).replace(/[^\w .()-]+/g, "_").slice(0, 120) || "document";
+  if (!/\.(pdf|docx?|rtf|txt|csv|png|jpe?g)$/i.test(name)) throw new Error("Upload a PDF, Word, RTF, TXT or CSV document (or an image).");
+  await writeFile(path.join(await documentsDir(), name), file.bytes);
+  const answer = `${DOCUMENT_PREFIX}${name}`;
+  const { requeued } = await answerPendingQuestion(db, id, answer);
+  return { requeued, answer };
 }

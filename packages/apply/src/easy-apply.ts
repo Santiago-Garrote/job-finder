@@ -1,8 +1,10 @@
+import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { FormAnswer } from "@jf/db";
 import type { Locator, Page } from "playwright";
-import type { FieldKind, FormField, Resolution } from "./answer.ts";
+import { bestSuggestion, type FieldKind, type FormField, type Resolution } from "./answer.ts";
 import { hasLinkedInSession } from "./browser.ts";
+import { installPageHelpers, type PageHelpers } from "./page-helpers.ts";
 
 /**
  * LinkedIn Easy Apply, driven through the page like a person would: open the job,
@@ -51,6 +53,8 @@ export interface FillOptions {
   cvPath: string;
   dryRun: boolean;
   answer: (fields: FormField[]) => Promise<Resolution[]>;
+  /** A saved document for an upload question (transcripts, certificates…), or null. */
+  document?: (question: string) => Promise<string | null>;
 }
 
 export type EasyApplyOptions = OpenOptions & FillOptions;
@@ -66,11 +70,13 @@ const RE = {
   sent: /application (was )?sent|applied|solicitud enviada|se ha enviado/i,
   alreadyApplied: /^applied\b|solicitado|application submitted|see application|ver solicitud/i,
   closed: /no longer accepting applications|ya no se aceptan solicitudes/i,
-  dismiss: /dismiss|close|cerrar/i,
+  // In Spanish both the dialog's close button and the confirmation say "Descartar".
+  dismiss: /dismiss|close|cerrar|descartar/i,
   discard: /^discard|descartar/i,
   done: /^done|^listo/i,
   follow: /follow|seguir/i,
   resume: /resume|résumé|\bcv\b|curr[ií]cul|hoja de vida/i,
+  uploadResume: /upload (resume|cv)|cargar curr[ií]culum|subir curr[ií]culum/i,
 };
 
 /** Human-ish pause between actions, scaled by `pace` (set per run). */
@@ -109,6 +115,7 @@ export async function openJob(page: Page, opts: OpenOptions): Promise<OpenedJob>
   // (the worker), esbuild wraps named functions in __name(...), which the page doesn't
   // have; define a no-op one there. A string, so it isn't transformed itself.
   await page.context().addInitScript({ content: "globalThis.__name ??= (fn) => fn;" });
+  await page.context().addInitScript(installPageHelpers);
   opts.log("Opening the job on LinkedIn");
   await page.goto(opts.url, { waitUntil: "domcontentloaded" });
   await pause(page, 1500, 3000);
@@ -155,33 +162,99 @@ async function fillForm(page: Page, button: Locator, opts: EasyApplyOptions, rec
     return result({ status: "needs_attention", reason: "The Easy Apply form didn't open" });
   }
 
+  // One entry per question: a step that's read again shouldn't list its answers twice.
+  const record = (a: FormAnswer) => {
+    const i = answers.findIndex((x) => x.question === a.question);
+    if (i === -1) answers.push(a);
+    else if (answers[i]!.source === "prefilled") answers[i] = a;
+  };
+  /** Questions LinkedIn flags as missing, as a needs-attention result. Uploads can't be answered in the app. */
+  const flagged = async (step: number, fallback: string) => {
+    const qs = await errorQuestions(dialog);
+    await shot(`step-${step}-errors`, dialog);
+    if (!qs.length) return result({ status: "needs_attention", reason: fallback });
+    const files = qs.filter((q) => q.kind === "file");
+    const answers = qs.filter((q) => q.kind !== "file");
+    const parts = [
+      answers.length && `LinkedIn says these need an answer: ${answers.map((q) => q.question).join("; ")}`,
+      files.length && `It asks you to upload: ${files.map((q) => q.question).join("; ")}`,
+    ].filter(Boolean);
+    return result({ status: "needs_attention", reason: parts.join(". "), questions: qs });
+  };
+
+  let cvUploaded = false;
+  /** Upload questions already given a file, so a step read again doesn't attach it twice. */
+  const uploaded = new Set<string>();
   const seen = new Map<string, number>();
   for (let step = 1; step <= 15; step++) {
     await pause(page);
     const fields = await readFields(dialog);
-    const signature = fields.map((f) => f.label).join("|") + (await dialog.locator("h3, h2").first().innerText().catch(() => ""));
+    const heading = await dialog.locator("h3, h2").first().innerText().catch(() => "");
+    // The form's markup, for diagnosing fields that weren't recognised.
+    await writeFile(path.join(opts.dir, `form-step-${step}.html`), await dialog.innerHTML().catch(() => "")).catch(() => {});
+    const signature = fields.map((f) => f.label).join("|") + heading;
     seen.set(signature, (seen.get(signature) ?? 0) + 1);
     if ((seen.get(signature) ?? 0) > 2) {
-      await shot(`step-${step}-stuck`, dialog);
-      return await bail(page, dialog, result({ status: "needs_attention", reason: "The form didn't move on to the next step" }));
+      return await bail(page, dialog, await flagged(step, "The form didn't move on to the next step"));
     }
 
-    // CV upload: replace whatever resume LinkedIn has on file with the tailored one.
-    // Uploads: the tailored CV goes only where a CV is asked for. Any other required
-    // file (transcripts, certificates, a cover letter) is something only you can provide.
+    // LinkedIn's current resume step has no file input: an "Upload resume" button opens a
+    // file picker, and each uploaded file becomes a selectable card. Upload the tailored CV
+    // and make sure its card is the one selected; never go on with an older CV.
+    // Real <button>s only: a file input also has the "button" role.
+    const uploadButton = dialog.locator('button[data-view-name="upload-document-unify"]').or(dialog.locator("button").filter({ hasText: RE.uploadResume })).first();
+    if (!cvUploaded && (await uploadButton.isVisible().catch(() => false))) {
+      opts.log("Uploading your tailored CV");
+      const name = path.basename(opts.cvPath);
+      try {
+        const chooser = page.waitForEvent("filechooser", { timeout: 10_000 });
+        await uploadButton.click();
+        await (await chooser).setFiles(opts.cvPath);
+        const card = dialog.locator("[role=radio]").filter({ hasText: name }).or(dialog.locator(`[role=radio][aria-label="${name}"]`)).first();
+        await card.waitFor({ timeout: 30_000 });
+        if ((await card.getAttribute("aria-checked")) !== "true") await card.click();
+      } catch {
+        await shot(`step-${step}-cv-upload`, dialog);
+        return await bail(page, dialog, result({ status: "needs_attention", reason: "Couldn't upload the tailored CV, so it stopped rather than send an older one." }));
+      }
+      cvUploaded = true;
+      record({ question: "Resume", answer: name, source: "cv" });
+      await pause(page);
+    }
+
+    // Other uploads (file inputs, or buttons that open a picker): the tailored CV goes only
+    // where a CV is asked for. Anything else (transcripts, certificates) uses a document you
+    // saved for that question; a required one you haven't saved stops the application and
+    // is asked under Form answers, where you upload it once.
     for (const f of fields.filter((x) => x.kind === "file")) {
-      if (RE.resume.test(f.label) || !f.label) {
-        opts.log("Uploading your tailored CV");
-        await dialog.locator(`[data-jf-key="${f.key}"]`).setInputFiles(opts.cvPath);
-        answers.push({ question: f.label || "Resume", answer: path.basename(opts.cvPath), source: "cv" });
+      const isResume = RE.resume.test(f.label) || (!f.label && RE.resume.test(heading));
+      if ((isResume && cvUploaded) || uploaded.has(f.label)) continue;
+      const doc = isResume ? { path: opts.cvPath, source: "cv" as const } : await opts.document?.(f.label).then((p) => p && { path: p, source: "screening" as const });
+      if (doc) {
+        opts.log(isResume ? "Uploading your tailored CV" : `Uploading ${path.basename(doc.path)}`);
+        await uploadTo(dialog.locator(`[data-jf-key="${f.key}"]`), doc.path);
+        record({ question: f.label || "Resume", answer: path.basename(doc.path), source: doc.source });
+        if (isResume) cvUploaded = true;
+        uploaded.add(f.label);
         await pause(page);
       } else if (f.required) {
         await shot(`step-${step}-file`, dialog);
-        return await bail(page, dialog, result({ status: "needs_attention", reason: `The form asks you to upload a file: ${f.label}. Apply to this one yourself.` }));
+        return await bail(
+          page,
+          dialog,
+          result({
+            status: "needs_attention",
+            reason: `It asks you to upload: ${f.label}. Upload it once under Profile → Form answers and it'll be used here and in later applications.`,
+            questions: [{ question: f.label, kind: "file", options: [] }],
+          }),
+        );
       }
     }
 
-    const toFill = fields.filter((f) => f.kind !== "file" && !RE.follow.test(f.label));
+    // Not questions: uploads, "follow company", unlabelled controls, and LinkedIn's saved-resume cards.
+    const toFill = fields.filter(
+      (f) => f.kind !== "file" && f.label && !RE.follow.test(f.label) && !(f.options.length && f.options.every((o) => /\.(pdf|docx?|rtf|txt)\b/i.test(o))),
+    );
     if (toFill.length) {
       opts.log(`Step ${step}: ${toFill.length} field${toFill.length === 1 ? "" : "s"}`);
       const resolved = await opts.answer(toFill);
@@ -205,9 +278,9 @@ async function fillForm(page: Page, button: Locator, opts: EasyApplyOptions, rec
       for (const r of resolved) {
         const f = toFill.find((x) => x.key === r.key)!;
         if (r.value === null) continue;
-        if (r.source !== "prefilled") await fill(dialog, f, r.value);
-        // Unlabelled pre-filled controls (e.g. LinkedIn's saved-resume choice) mean nothing in the review.
-        if (f.label) answers.push({ question: f.label, answer: r.value, source: r.source, basis: "basis" in r ? r.basis : undefined });
+        const filled = await fill(dialog, f, r.value);
+        // Unlabelled controls (e.g. LinkedIn's saved-resume choice) mean nothing in the review.
+        if (f.label) record({ question: f.label, answer: filled, source: r.source, basis: "basis" in r ? r.basis : undefined });
       }
     }
 
@@ -244,11 +317,9 @@ async function fillForm(page: Page, button: Locator, opts: EasyApplyOptions, rec
     await next.click();
     await pause(page);
 
-    const errors = await dialog.locator(".artdeco-inline-feedback--error, [role=alert]").allInnerTexts().catch(() => []);
-    const shown = errors.map((e) => e.trim()).filter(Boolean);
-    if (shown.length && (await next.isVisible().catch(() => false))) {
-      await shot(`step-${step}-errors`, dialog);
-      return await bail(page, dialog, result({ status: "needs_attention", reason: `LinkedIn rejected an answer: ${[...new Set(shown)].join("; ")}` }));
+    // Still on the same step with "required" / "invalid" messages: report those questions.
+    if ((await errorQuestions(dialog)).length && (await next.isVisible().catch(() => false))) {
+      return await bail(page, dialog, await flagged(step, "LinkedIn rejected an answer"));
     }
   }
   return await bail(page, dialog, result({ status: "needs_attention", reason: "Too many steps" }));
@@ -258,107 +329,30 @@ async function fillForm(page: Page, button: Locator, opts: EasyApplyOptions, rec
 async function bail(page: Page, dialog: Locator, r: EasyApplyResult): Promise<EasyApplyResult> {
   await dialog.getByRole("button", { name: RE.dismiss }).first().click().catch(() => {});
   await page.waitForTimeout(800 * pace);
-  await page.getByRole("button", { name: RE.discard }).first().click({ timeout: 3000 }).catch(() => {});
+  // The "discard this application?" confirmation.
+  const confirm = page.getByRole("alertdialog").getByRole("button", { name: RE.discard });
+  await confirm.or(page.getByRole("button", { name: RE.discard }).last()).first().click({ timeout: 3000 }).catch(() => {});
   return r;
 }
 
 /**
- * Read the visible fields of the current step. Each element gets a data-jf-key so it
- * can be found again for filling; radio and checkbox groups become one field.
+ * The visible fields of the current step. Each gets a data-jf-key so it can be found
+ * again for filling; radio and checkbox groups become one field. See page-helpers.ts.
  */
-async function readFields(dialog: Locator): Promise<FormField[]> {
-  return dialog.evaluate((root) => {
-    // Keys from an earlier step would collide with this step's.
-    for (const el of Array.from(root.querySelectorAll("[data-jf-key]"))) el.removeAttribute("data-jf-key");
-    const visible = (el: Element) => {
-      const r = (el as HTMLElement).getBoundingClientRect();
-      return r.width > 0 && r.height > 0;
-    };
-    // LinkedIn repeats label text for screen readers ("Phone\nPhone"); keep one copy.
-    const clean = (s: string | null | undefined) => {
-      const lines = (s ?? "").split("\n").map((l) => l.trim()).filter(Boolean);
-      return [...new Set(lines)].join(" ").replace(/\s*\*\s*$/, "").trim();
-    };
-    const labelOf = (el: HTMLElement) =>
-      clean((el as HTMLInputElement).labels?.[0]?.innerText) || clean(el.getAttribute("aria-label")) || clean(el.getAttribute("placeholder"));
-    const isRequired = (el: HTMLElement, label: string) =>
-      (el as HTMLInputElement).required || el.getAttribute("aria-required") === "true" || /\*\s*$/.test(label);
-
-    const fields: {
-      key: string;
-      label: string;
-      kind: string;
-      required: boolean;
-      options: string[];
-      value: string;
-    }[] = [];
-    let n = 0;
-    const groups = new Set<string>();
-
-    for (const el of Array.from(root.querySelectorAll<HTMLElement>("input, select, textarea"))) {
-      const input = el as HTMLInputElement;
-      const type = (input.type || el.tagName).toLowerCase();
-      if (["hidden", "submit", "button", "search"].includes(type)) continue;
-
-      if (type === "radio" || type === "checkbox") {
-        const fieldset = el.closest("fieldset");
-        const groupKey = fieldset ? `fs-${Array.from(root.querySelectorAll("fieldset")).indexOf(fieldset)}` : null;
-        if (groupKey) {
-          if (groups.has(groupKey) || !visible(fieldset!)) continue;
-          groups.add(groupKey);
-          const inputs = Array.from(fieldset!.querySelectorAll<HTMLInputElement>(`input[type=${type}]`));
-          const legend = fieldset!.querySelector("legend")?.innerText ?? "";
-          const key = `jf-${n++}`;
-          fieldset!.setAttribute("data-jf-key", key);
-          fields.push({
-            key,
-            label: clean(legend),
-            kind: type,
-            required: inputs.some((i) => i.required) || fieldset!.getAttribute("aria-required") === "true" || /\*/.test(legend),
-            options: inputs.map((i) => clean(i.labels?.[0]?.innerText) || i.value),
-            value: inputs.filter((i) => i.checked).map((i) => clean(i.labels?.[0]?.innerText) || i.value).join(", "),
-          });
-          continue;
-        }
-        if (type === "radio" || !visible(el.parentElement ?? el)) continue;
-        // A lone checkbox ("I agree…", "Follow company").
-        const key = `jf-${n++}`;
-        el.setAttribute("data-jf-key", key);
-        const label = labelOf(el);
-        fields.push({ key, label, kind: "checkbox", required: isRequired(el, label), options: ["Yes", "No"], value: input.checked ? "Yes" : "" });
-        continue;
-      }
-
-      // File inputs are usually visually hidden behind an "Upload" button; judge them by their container.
-      if (!visible(type === "file" ? (el.parentElement ?? el) : el)) continue;
-      const key = `jf-${n++}`;
-      el.setAttribute("data-jf-key", key);
-      const rawLabel = (el as HTMLInputElement).labels?.[0]?.innerText ?? "";
-      const label = labelOf(el);
-      if (el.tagName === "SELECT") {
-        const select = el as HTMLSelectElement;
-        const options = Array.from(select.options)
-          .filter(
-            (o) =>
-              o.value &&
-              !/^(select an option|selecciona una opcion|seleccionar|choose)/i.test(
-                o.text.trim().normalize("NFD").replace(/[̀-ͯ]/g, ""),
-              ),
-          )
-          .map((o) => o.text.trim());
-        const chosen = select.selectedOptions[0];
-        const value = chosen && chosen.value && options.includes(chosen.text.trim()) ? chosen.text.trim() : "";
-        fields.push({ key, label, kind: "select", required: isRequired(el, rawLabel), options, value });
-        continue;
-      }
-      const kind = type === "file" ? "file" : el.tagName === "TEXTAREA" ? "textarea" : el.getAttribute("role") === "combobox" ? "typeahead" : type === "number" || /numeric/.test(el.id) ? "number" : "text";
-      fields.push({ key, label, kind, required: isRequired(el, rawLabel), options: [], value: (input.value ?? "").trim() });
-    }
-    return fields;
-  }) as Promise<FormField[]>;
+function readFields(dialog: Locator): Promise<FormField[]> {
+  return dialog.evaluate((root) => (globalThis as unknown as { __jf: PageHelpers }).__jf.readFields(root)) as Promise<FormField[]>;
 }
 
-async function fill(dialog: Locator, f: FormField, value: string) {
+/** Questions next to the "required" / "invalid" messages LinkedIn shows after Next. */
+function errorQuestions(dialog: Locator): Promise<UnansweredQuestion[]> {
+  return dialog
+    .evaluate((root) => (globalThis as unknown as { __jf: PageHelpers }).__jf.errorQuestions(root))
+    .catch(() => []) as Promise<UnansweredQuestion[]>;
+}
+
+/** Fill one field; returns what ended up in it (a typeahead may pick a more precise suggestion). */
+async function fill(dialog: Locator, f: FormField, value: string): Promise<string> {
+  let picked: string | null = null;
   const el = dialog.locator(`[data-jf-key="${f.key}"]`);
   switch (f.kind as FieldKind) {
     case "select":
@@ -366,23 +360,52 @@ async function fill(dialog: Locator, f: FormField, value: string) {
       break;
     case "radio":
     case "checkbox": {
-      if (await el.evaluate((n) => n.tagName === "FIELDSET")) {
-        for (const opt of value.split(", ")) await el.getByLabel(opt, { exact: true }).check({ force: true });
+      // A group (fieldset or plain container): tick the matching options. A lone checkbox: tick it for "yes".
+      if (await el.evaluate((n) => n.tagName !== "INPUT")) {
+        for (const opt of value.split(", ")) {
+          // LinkedIn: a role="radio" element holding the option's text, next to an empty <label>.
+          const wrapper = el.locator("[role=radio], [role=checkbox]").filter({ hasText: new RegExp(`^\\s*${escapeRegExp(opt)}\\s*$`, "i") });
+          if (await wrapper.count()) await wrapper.first().click();
+          else await el.getByLabel(opt, { exact: true }).check({ force: true });
+        }
       } else if (/^(yes|si)$/i.test(value)) {
         await el.check({ force: true });
       }
       break;
     }
     case "typeahead": {
-      await el.fill(value);
-      // LinkedIn's location fields only accept a value picked from the suggestions.
+      // LinkedIn's location fields want a value picked from their suggestions, which are
+      // more precise than what you'd type. Pick the one matching the answer; if the full
+      // answer finds none, search with its first part ("Lujan" of "Lujan, Buenos Aires").
       // Suggestions only: <option> elements of selects have the "option" role too.
-      const option = dialog.page().locator("[role=listbox] [role=option]").first();
-      if (await option.waitFor({ timeout: 4000 }).then(() => true).catch(() => false)) await option.click();
+      const options = dialog.page().locator("[role=listbox] [role=option]");
+      for (const query of [...new Set([value, value.split(",")[0]!.trim()])]) {
+        await el.fill(query);
+        if (!(await options.first().waitFor({ timeout: 4000 }).then(() => true).catch(() => false))) continue;
+        const texts = (await options.allInnerTexts()).map((t) => t.trim());
+        const best = bestSuggestion(texts, value);
+        if (best) {
+          await options.nth(texts.indexOf(best)).click();
+          picked = best;
+          break;
+        }
+      }
+      if (!picked) await el.fill(value);
       break;
     }
     default:
       await el.fill(value);
   }
   await dialog.page().waitForTimeout(pace * (200 + Math.random() * 400));
+  return picked ?? value;
+}
+
+const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** Put a file into an upload: a file input directly, or a button through the file picker it opens. */
+async function uploadTo(el: Locator, file: string) {
+  if (await el.evaluate((n) => n.tagName === "INPUT")) return el.setInputFiles(file);
+  const chooser = el.page().waitForEvent("filechooser", { timeout: 10_000 });
+  await el.click();
+  await (await chooser).setFiles(file);
 }

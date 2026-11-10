@@ -5,7 +5,7 @@ import type { LlmProvider } from "@jf/core/llm";
 import { renderCvPdf } from "@jf/cv";
 import { application, cvVersion, job, profile, search, setApplySettings, type Db } from "@jf/db";
 import { and, desc, eq, gte, inArray, ne, sql } from "drizzle-orm";
-import { answerFields } from "./answer.ts";
+import { answerFields, documentFor } from "./answer.ts";
 import { clearSessionInfo, openLinkedInBrowser } from "./browser.ts";
 import { openJob, type EasyApplyOutcome } from "./easy-apply.ts";
 import { recordPendingQuestions } from "./questions.ts";
@@ -174,6 +174,7 @@ export async function applyToJob(db: Db, llm: LlmProvider, jobId: string, opts: 
         cvPath,
         dryRun: opts.dryRun,
         answer: (fields) => answerFields(fields, { profile: p.profile, llm, job: j }),
+        document: (question) => documentFor(question, p.profile),
       });
       return await finish(r.outcome, { answers: r.answers, artifacts: { screenshots: r.screenshots } });
     } finally {

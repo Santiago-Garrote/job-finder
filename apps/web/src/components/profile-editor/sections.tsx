@@ -1,12 +1,15 @@
 "use client";
 
-import { Plus } from "lucide-react";
-import { useState } from "react";
+import { Loader2, Plus, Sparkles } from "lucide-react";
+import { useState, useTransition } from "react";
+import { toast } from "sonner";
+import { DocumentUpload } from "@/components/document-upload";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { suggestSkillCategories } from "@/server/actions";
 import { AddButton, ItemControls, move, TagInput, TextAreaField, TextField } from "./fields";
 import { idMaker, type Draft } from "./model";
 
@@ -233,6 +236,43 @@ export function ProjectsSection({ draft, update }: Props) {
   );
 }
 
+/**
+ * Ask the AI for categories of the skills that have none (they'd show under "Other" on
+ * the CV). Applied to the draft only, so you review them and Save profile.
+ */
+function CategorizeSkills({ draft, update }: Props) {
+  const [running, start] = useTransition();
+  const missing = draft.skills.filter((s) => s.name.trim() && !s.category?.trim());
+  if (!missing.length) return null;
+  const existing = [...new Set(draft.skills.map((s) => s.category?.trim()).filter((c): c is string => !!c))];
+  const run = () =>
+    start(async () => {
+      const res = await suggestSkillCategories(
+        missing.map((s) => s.name.trim()),
+        existing,
+      );
+      if (!res.ok) return void toast.error(res.error);
+      const n = Object.keys(res.categories).length;
+      update((d) => {
+        for (const s of d.skills) if (!s.category?.trim() && res.categories[s.name.trim()]) s.category = res.categories[s.name.trim()];
+      });
+      if (n) toast.success(`Categorized ${n} skill${n === 1 ? "" : "s"}. Check them, then Save profile.`);
+      else toast.warning("No categories came back; try again.");
+    });
+  return (
+    <div className="flex flex-wrap items-center gap-3 rounded-lg border border-dashed p-3">
+      <Button type="button" size="sm" variant="outline" disabled={running} onClick={run}>
+        {running ? <Loader2 className="animate-spin" /> : <Sparkles />} Categorize {missing.length} skill{missing.length === 1 ? "" : "s"}
+      </Button>
+      <p className="text-xs text-muted-foreground">
+        These have no category, so the CV lists them under &ldquo;Other&rdquo;. The AI groups them, reusing your existing categories
+        {existing.length ? ` (${existing.slice(0, 5).join(", ")}${existing.length > 5 ? "…" : ""})` : ""}; only categories, never
+        levels. Nothing is saved until you Save profile.
+      </p>
+    </div>
+  );
+}
+
 export function SkillsSection({ draft, update }: Props) {
   return (
     <Card>
@@ -241,6 +281,7 @@ export function SkillsSection({ draft, update }: Props) {
           Skills you can back up. Aliases are other spellings that count as the same skill (Postgres for PostgreSQL). Order is
           the default order on the base CV.
         </p>
+        <CategorizeSkills draft={draft} update={update} />
         {draft.skills.map((s, i) => (
           <div key={s.id} className="grid items-end gap-2 sm:grid-cols-[1fr_1fr_8rem_5rem_1.5fr_auto]">
             <TextField label="Skill" value={s.name} onChange={(v) => update((d) => void (d.skills[i]!.name = v))} />
@@ -430,6 +471,8 @@ export const sameQuestion = (a: string, b: string) => a.toLowerCase().replace(/\
 /** One asked question with an answer box; "Add" puts it in the draft like any other answer. */
 function AskedRow({ q, update }: { q: AskedQuestion; update: Update }) {
   const [answer, setAnswer] = useState("");
+  // Distinct, real choices ("on" is a browser default for unlabelled options, not a choice).
+  const options = [...new Set(q.options.filter((o) => o && o !== "on"))];
   const id = `asked-${q.id}`;
   return (
     <div className="grid gap-2 rounded-lg border border-warning/40 p-3">
@@ -438,30 +481,42 @@ function AskedRow({ q, update }: { q: AskedQuestion; update: Update }) {
       </label>
       <p className="text-xs text-muted-foreground">
         Asked by {q.timesAsked} application{q.timesAsked === 1 ? "" : "s"}
+        {q.kind === "file" && " · a document to upload; it's saved right away and reused for every form that asks for it"}
       </p>
-      <div className="flex flex-wrap gap-2">
-        {q.options.length > 0 && q.options.length <= 12 ? (
-          <select id={id} className={`${selectClass} max-w-md`} value={answer} onChange={(e) => setAnswer(e.target.value)}>
-            <option value="">Choose…</option>
-            {q.options.map((o) => (
-              <option key={o}>{o}</option>
-            ))}
-          </select>
-        ) : (
-          <Input id={id} className="max-w-md" value={answer} onChange={(e) => setAnswer(e.target.value)} placeholder="Your answer" />
-        )}
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          disabled={!answer.trim()}
-          onClick={() =>
-            update((d) => void d.screeningAnswers.push({ id: idMaker(d).make(q.question.slice(0, 40)), question: q.question, answer: answer.trim(), aliases: [] }))
+      {q.kind === "file" ? (
+        // Saved immediately; also added to the draft so a later "Save profile" keeps it.
+        <DocumentUpload
+          questionId={q.id}
+          inputId={id}
+          onSaved={(saved) =>
+            update((d) => void d.screeningAnswers.push({ id: idMaker(d).make(q.question.slice(0, 40)), question: q.question, answer: saved, aliases: [] }))
           }
-        >
-          <Plus /> Add
-        </Button>
-      </div>
+        />
+      ) : (
+        <div className="flex flex-wrap gap-2">
+          {options.length > 0 && options.length <= 12 ? (
+            <select id={id} className={`${selectClass} max-w-md`} value={answer} onChange={(e) => setAnswer(e.target.value)}>
+              <option value="">Choose…</option>
+              {options.map((o) => (
+                <option key={o}>{o}</option>
+              ))}
+            </select>
+          ) : (
+            <Input id={id} className="max-w-md" value={answer} onChange={(e) => setAnswer(e.target.value)} placeholder="Your answer" />
+          )}
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={!answer.trim()}
+            onClick={() =>
+              update((d) => void d.screeningAnswers.push({ id: idMaker(d).make(q.question.slice(0, 40)), question: q.question, answer: answer.trim(), aliases: [] }))
+            }
+          >
+            <Plus /> Add
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

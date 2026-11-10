@@ -1,7 +1,10 @@
+import { existsSync } from "node:fs";
+import path from "node:path";
 import { totalYearsOfExperience, type Profile, type ScreeningAnswer } from "@jf/core";
 import type { LlmProvider } from "@jf/core/llm";
 import type { FormAnswer } from "@jf/db";
 import { z } from "zod";
+import { DOCUMENT_PREFIX, documentsDir } from "./storage.ts";
 
 export type FieldKind = "text" | "number" | "textarea" | "select" | "radio" | "checkbox" | "file" | "typeahead";
 
@@ -84,7 +87,7 @@ function contactAnswer(f: FormField, p: Profile): string | null {
   const [first, ...rest] = p.basics.name.trim().split(/\s+/);
   const link = (re: RegExp) => p.basics.links.find((x) => re.test(x.label) || re.test(x.url))?.url ?? null;
   if (/\bemail\b|correo/.test(l)) return p.basics.email;
-  if (/country code|codigo de pais/.test(l)) return null;
+  if (/country code|codigo del? pais/.test(l)) return null;
   if (/\b(mobile|phone|telefono|celular)\b/.test(l)) return p.basics.phone ?? null;
   if (/^(first name|given name|nombre)$/.test(l)) return first ?? null;
   if (/^(last name|family name|surname|apellidos?)$/.test(l)) return rest.join(" ") || null;
@@ -143,15 +146,16 @@ function facts(p: Profile): string {
     p.certifications.length ? "Certifications:" : "",
     ...p.certifications.map((c) => `- ${c.name}${c.issuer ? ` (${c.issuer})` : ""}`),
     "Saved answers to common questions:",
-    ...(p.screeningAnswers.length ? p.screeningAnswers.map((a) => `- ${a.question}: ${a.answer}`) : ["(none)"]),
+    ...(textAnswers(p).length ? textAnswers(p).map((a) => `- ${a.question}: ${a.answer}`) : ["(none)"]),
   ];
   return lines.filter(Boolean).join("\n");
 }
 
 /**
- * Answers form fields: pre-filled values are kept, then contact details, then saved
- * screening answers, then one AI call for whatever is left. Anything without a
- * truthful answer comes back with value null.
+ * Answers form fields from your profile only: contact details, then saved screening
+ * answers, then one AI call for whatever is left. What LinkedIn pre-filled (from your
+ * account or earlier applications) is ignored and overwritten, so every answer has a
+ * source in your profile. Anything without a truthful answer comes back with value null.
  */
 export async function answerFields(
   fields: FormField[],
@@ -159,10 +163,18 @@ export async function answerFields(
 ): Promise<Resolution[]> {
   const out = new Map<string, Resolution>();
   const rest: FormField[] = [];
+
+  // Phone split into a country-code dropdown ("Argentina (+54)") and the number: pick the
+  // option whose code starts the profile's phone, and give the number field the rest.
+  const phone = ctx.profile.basics.phone?.replace(/[^\d+]/g, "");
+  const codeField = fields.find((f) => /country code|c[oó]digo del? pa[ií]s/i.test(f.label) && f.options.length);
+  const code = phone?.startsWith("+") && codeField ? countryCode(codeField.options, phone) : null;
+  if (codeField && code) out.set(codeField.key, { key: codeField.key, value: code.option, source: "contact" });
+
   for (const f of fields) {
-    if (f.kind === "file") continue; // the CV upload is handled by the filler
-    if (f.value && f.kind !== "checkbox") {
-      out.set(f.key, { key: f.key, value: f.value, source: "prefilled" });
+    if (f.kind === "file" || out.has(f.key)) continue; // the CV upload is handled by the filler
+    if (code && phone && /\b(mobile|phone|telefono|teléfono|celular)\b/i.test(f.label) && !f.options.length) {
+      out.set(f.key, { key: f.key, value: phone.slice(code.digits.length + 1), source: "contact" });
       continue;
     }
     const contact = contactAnswer(f, ctx.profile);
@@ -173,7 +185,7 @@ export async function answerFields(
         continue;
       }
     }
-    const saved = matchScreening(f.label, ctx.profile.screeningAnswers);
+    const saved = matchScreening(f.label, textAnswers(ctx.profile));
     if (saved) {
       const v = f.options.length ? pickOption(f.options, saved.answer) : saved.answer;
       if (v) {
@@ -213,4 +225,43 @@ export async function answerFields(
     }
   }
   return fields.filter((f) => out.has(f.key)).map((f) => out.get(f.key)!);
+}
+
+/** The country-code option ("Argentina (+54)") whose code starts `phone` ("+549…"); the longest code wins. */
+export function countryCode(options: string[], phone: string): { option: string; digits: string } | null {
+  let best: { option: string; digits: string } | null = null;
+  for (const option of options) {
+    const digits = option.match(/\+\s?(\d{1,4})/)?.[1];
+    if (digits && phone.startsWith(`+${digits}`) && (!best || digits.length > best.digits.length)) best = { option, digits };
+  }
+  return best;
+}
+
+/** Saved answers that are text, not uploaded documents ("file:…"). */
+const textAnswers = (p: Profile) => p.screeningAnswers.filter((a) => !a.answer.startsWith(DOCUMENT_PREFIX));
+
+/** The saved document for an upload question, as a path, or null. */
+export async function documentFor(question: string, p: Profile): Promise<string | null> {
+  const saved = matchScreening(
+    question,
+    p.screeningAnswers.filter((a) => a.answer.startsWith(DOCUMENT_PREFIX)),
+  );
+  if (!saved) return null;
+  const file = path.join(await documentsDir(), path.basename(saved.answer.slice(DOCUMENT_PREFIX.length)));
+  return existsSync(file) ? file : null;
+}
+
+/**
+ * The typeahead suggestion that best matches what you'd write ("Lujan, Buenos Aires" →
+ * "Luján, Provincia de Buenos Aires, Argentina"): accent- and case-insensitive, every word
+ * of the answer must appear, and the shortest such suggestion wins (the least extra).
+ */
+export function bestSuggestion(suggestions: string[], wanted: string): string | null {
+  const w = [...words(wanted)];
+  if (!w.length) return null;
+  const fits = suggestions.filter((s) => {
+    const have = words(s);
+    return w.every((x) => have.has(x));
+  });
+  return fits.sort((a, b) => a.length - b.length)[0] ?? null;
 }

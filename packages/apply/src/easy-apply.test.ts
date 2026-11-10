@@ -6,7 +6,7 @@ import type { GenerateObjectRequest, LlmProvider } from "@jf/core/llm";
 import { chromium, type Browser, type Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { z } from "zod";
-import { answerFields, matchScreening, pickOption, similarity } from "./answer.ts";
+import { answerFields, bestSuggestion, countryCode, matchScreening, pickOption, similarity } from "./answer.ts";
 import { easyApply, openJob } from "./easy-apply.ts";
 
 const JOB_URL = "https://www.linkedin.com/jobs/view/123/";
@@ -70,7 +70,7 @@ async function open(html: string) {
   return page;
 }
 
-const run = (p: Page, llm: LlmProvider, dryRun: boolean, prof = profile) =>
+const run = (p: Page, llm: LlmProvider, dryRun: boolean, prof = profile, document?: (q: string) => Promise<string | null>) =>
   easyApply(p, {
     url: JOB_URL,
     cvPath,
@@ -79,6 +79,7 @@ const run = (p: Page, llm: LlmProvider, dryRun: boolean, prof = profile) =>
     log: () => {},
     pace: 0,
     answer: (fields) => answerFields(fields, { profile: prof, llm, job: { title: "Backend Developer", company: "Acme" } }),
+    document,
   });
 
 const events = (p: Page) => p.evaluate(() => (window as unknown as { events: string[] }).events);
@@ -90,10 +91,12 @@ describe("Easy Apply against a mock of LinkedIn's form", { timeout: 60_000 }, ()
     expect(r.outcome).toEqual({ status: "dry_run" });
     const byQ = Object.fromEntries(r.answers.map((a) => [a.question, `${a.answer} [${a.source}]`]));
     expect(byQ).toMatchObject({
-      "First name": "Ada [prefilled]",
-      "Email address": "ada@example.com [prefilled]",
+      // LinkedIn's pre-filled values are replaced with the profile's.
+      "First name": "Ada [contact]",
+      "Email address": "ada@example.com [contact]",
       "Mobile phone number": "+54 11 5555 5555 [contact]",
-      "Location (city)": "Buenos Aires [contact]",
+      // The typeahead's more precise suggestion, not the plain text typed.
+      "Location (city)": "Buenos Aires, Argentina [contact]",
       "Upload resume": "Ada Lovelace - CV.pdf [cv]",
       "How many years of work experience do you have with Node.js?": "4 [ai]",
       "Do you have experience with C#?": "No [ai]",
@@ -161,6 +164,68 @@ describe("Easy Apply against a mock of LinkedIn's form", { timeout: 60_000 }, ()
   });
 });
 
+describe("Easy Apply against the structure of a real LinkedIn step (Sezzle)", { timeout: 60_000 }, () => {
+  const SEZZLE = { "work authorization": "Yes", "Bachelor": "Yes" };
+
+  it("finds radio groups LinkedIn renders without visible wrappers, and fills them", async () => {
+    const html = (await fixture("easy-apply-linkedin-step.html")).replace(
+      '<label for="notice">What is your notice period?</label>',
+      '<label for="notice">What is your notice period?</label>',
+    );
+    const p = await open(html);
+    const r = await run(p, fakeLlm({ ...SEZZLE, "notice period": "30 days" }), true);
+    expect(r.outcome).toEqual({ status: "dry_run" });
+    const ev = await events(p);
+    // Country code from the profile phone (+54…), the number without it, replacing LinkedIn's.
+    expect(ev).toContain("contact:code=ar,phone=1155555555");
+    // No file input on the page: the CV goes in through the upload button's file picker.
+    expect(ev).toContain("uploaded:Ada Lovelace - CV.pdf");
+    expect(ev).toContain("resume:Ada Lovelace - CV.pdf");
+    expect(ev).toContain("answers:auth=Yes,bach=Yes,notice=30 days");
+    const qs = r.answers.map((a) => a.question);
+    expect(qs).toContain("Do you have an eligible work authorization to work in Argentina?");
+    expect(qs).toContain("Do you have a Bachelor's in computer science or a related field?");
+    // Each question once, even though the step is read more than once.
+    expect(new Set(qs).size).toBe(qs.length);
+  });
+
+  it("reports questions only LinkedIn's own check requires (\"Este campo es obligatorio\")", async () => {
+    const p = await open(await fixture("easy-apply-linkedin-step.html"));
+    const r = await run(p, fakeLlm(SEZZLE), true);
+    expect(r.outcome.status).toBe("needs_attention");
+    expect("questions" in r.outcome && r.outcome.questions).toEqual([{ question: "What is your notice period?", kind: "text", options: [] }]);
+    expect(await events(p)).toContain("discard");
+  });
+
+  // As in the real form: a bare "Cargar" button, no file input.
+  const withTranscripts = async () =>
+    (await fixture("easy-apply-linkedin-step.html")).replace(
+      "<!--TRANSCRIPTS-->",
+      '<div class="group" data-q="transcripts"><p>Please upload a copy of your university transcripts.*</p><p>PDF, DOC, CSV, DOCX, RTF, TXT · 95 MB</p><button type="button" id="transcripts-btn"><span><span>Cargar</span></span></button><div class="err"></div></div>',
+    );
+  const TRANSCRIPTS = "Please upload a copy of your university transcripts.";
+
+  it("asks for an upload it has no document for, as a file question, and keeps the CV out of it", async () => {
+    const p = await open(await withTranscripts());
+    const r = await run(p, fakeLlm({ ...SEZZLE, "notice period": "30 days" }), true);
+    expect(r.outcome.status).toBe("needs_attention");
+    expect("questions" in r.outcome && r.outcome.questions).toEqual([{ question: TRANSCRIPTS, kind: "file", options: [] }]);
+    // The CV went in on the resume step only, never into the transcripts upload.
+    expect(r.answers.filter((a) => a.source === "cv").map((a) => a.question)).toEqual(["Resume"]);
+  });
+
+  it("uploads a document saved for that question through the button's file picker", async () => {
+    const transcripts = path.join(dir, "Transcripts.pdf");
+    await writeFile(transcripts, "%PDF-1.4 transcripts");
+    const p = await open(await withTranscripts());
+    const r = await run(p, fakeLlm({ ...SEZZLE, "notice period": "30 days" }), true, profile, async (q) => (q === TRANSCRIPTS ? transcripts : null));
+    expect(r.outcome).toEqual({ status: "dry_run" });
+    // Once, even though the step is read again after "Revisar".
+    expect((await events(p)).filter((e) => e.startsWith("transcripts:"))).toEqual(["transcripts:Transcripts.pdf"]);
+    expect(r.answers.find((a) => a.question === TRANSCRIPTS)).toMatchObject({ answer: "Transcripts.pdf", source: "screening" });
+  });
+});
+
 describe("answer matching", () => {
   it("matches saved answers to reworded questions", () => {
     const saved = [
@@ -181,6 +246,16 @@ describe("answer matching", () => {
     );
     expect(r).toEqual([{ key: "a", value: "LinkedIn", source: "contact" }]);
     expect(llm.calls).toBe(0);
+  });
+
+  it("picks the typeahead suggestion that matches, ignoring accents", () => {
+    const suggestions = ["Lujan de Cuyo, Mendoza, Argentina", "Luján, Provincia de Buenos Aires, Argentina", "Buenos Aires, Argentina"];
+    expect(bestSuggestion(suggestions, "Lujan, Buenos Aires")).toBe("Luján, Provincia de Buenos Aires, Argentina");
+    expect(bestSuggestion(suggestions, "Rosario")).toBeNull();
+  });
+
+  it("splits a phone into the form's country code option and the rest", () => {
+    expect(countryCode(["Chile (+56)", "Argentina (+54)", "Estados Unidos (+1)"], "+5492323584669")).toEqual({ option: "Argentina (+54)", digits: "54" });
   });
 
   it("maps answers onto the field's options", () => {

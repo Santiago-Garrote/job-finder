@@ -29,3 +29,13 @@ export async function applicationDir(applicationId: string): Promise<string> {
 export function linkedInProfileDir(): string {
   return path.join(storageDir(), "browser", "linkedin");
 }
+
+/** Documents you uploaded for application questions (transcripts, certificates). */
+export async function documentsDir(): Promise<string> {
+  const dir = path.join(storageDir(), "documents");
+  await mkdir(dir, { recursive: true });
+  return dir;
+}
+
+/** Screening answers that are documents store "file:<name>" (a file in documentsDir). */
+export const DOCUMENT_PREFIX = "file:";

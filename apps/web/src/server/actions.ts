@@ -1,12 +1,13 @@
 "use server";
 
-import { addSkills, Profile, withReferencedSkills, type ProfileInput } from "@jf/core";
+import { addSkills, classifySkills, Profile, withReferencedSkills, type ProfileInput } from "@jf/core";
 import { profile } from "@jf/db";
 import { eq, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
-import { answerPendingQuestion, syncPendingQuestions } from "@jf/apply";
+import { answerPendingQuestion, answerPendingQuestionWithFile, syncPendingQuestions } from "@jf/apply";
 import { rescoreAll } from "@jf/discovery";
 import { db } from "./db";
+import { getLlm } from "./llm";
 
 export type FieldError = { path: string; message: string };
 export type SaveResult = { ok: true; version: number; saved: Profile; /** Applications restarted because their questions are now answered. */ restarted: number } | { ok: false; errors: FieldError[] };
@@ -63,6 +64,39 @@ export async function answerQuestion(id: string, answer: string): Promise<{ ok: 
     const { requeued } = await answerPendingQuestion(db, id, answer);
     revalidatePath("/", "layout");
     return { ok: true, requeued };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/** Answer an upload question with a file (FormData: id, file). */
+export async function answerQuestionWithFile(
+  formData: FormData,
+): Promise<{ ok: true; requeued: number; answer: string } | { ok: false; error: string }> {
+  const id = String(formData.get("id") ?? "");
+  const file = formData.get("file");
+  if (!(file instanceof File) || file.size === 0) return { ok: false, error: "Choose a file first." };
+  try {
+    const res = await answerPendingQuestionWithFile(db, id, { name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
+    revalidatePath("/", "layout");
+    return { ok: true, ...res };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/**
+ * Categories for skills that have none (AI, reusing the existing ones). Nothing is saved:
+ * the editor applies them to the draft for you to review.
+ */
+export async function suggestSkillCategories(
+  skills: string[],
+  existing: string[],
+): Promise<{ ok: true; categories: Record<string, string> } | { ok: false; error: string }> {
+  if (!skills.length) return { ok: true, categories: {} };
+  try {
+    const found = await classifySkills(await getLlm(), { skills: skills.slice(0, 400), existing });
+    return { ok: true, categories: Object.fromEntries(found) };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
   }

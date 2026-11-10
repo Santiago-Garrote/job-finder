@@ -1,0 +1,228 @@
+/**
+ * Code that runs inside the LinkedIn page (installed with addInitScript), shared by the
+ * field reader and the error reader. It must be self-contained: no imports, no closures
+ * over this module.
+ */
+
+export interface PageField {
+  key: string;
+  label: string;
+  kind: string;
+  required: boolean;
+  options: string[];
+  value: string;
+}
+
+export interface PageQuestion {
+  question: string;
+  kind: string;
+  options: string[];
+}
+
+export interface PageHelpers {
+  readFields(root: Element): PageField[];
+  /** Questions next to visible "required" / "invalid" messages. */
+  errorQuestions(root: Element): PageQuestion[];
+}
+
+export function installPageHelpers() {
+  // Validation messages, English and Spanish.
+  const ERROR =
+    /obligatori|\b(is |are )?required\b|requerido|invalid|no es v[aá]lid|enter a (valid|whole|decimal)|please (enter|select|make|choose) (a|an|one|your)\b|ingresa (un|una)\b|selecciona (un|una)\b/i;
+  // A question or label ends with ?, * or :; a validation message doesn't.
+  const looksLikeQuestion = (text: string) => /[?*:]\s*$/.test(text);
+  // A message is short, isn't itself a question or a label ("Please upload … transcripts*").
+  const isMessage = (el: Element, text: string) =>
+    text.length < 120 &&
+    !looksLikeQuestion(text) &&
+    !el.closest("label, legend") &&
+    (ERROR.test(text) || !!el.closest(".artdeco-inline-feedback--error, [data-test-form-element-error-messages]"));
+  // Lines around a field that aren't its question: button captions, file hints, bare choices.
+  const NOISE = /^(cargar|upload|subir|browse|examinar|yes|no|s[ií])$|^(pdf|doc|docx)\b|\b\d+ ?mb\b/i;
+
+  // Hidden means display:none / visibility:hidden on it or an ancestor. Size isn't used:
+  // LinkedIn wraps groups in zero-size (display: contents) elements and visually hides inputs.
+  const shown = (el: Element | null, stop: Element): boolean => {
+    for (let n = el; n && n !== stop.parentElement; n = n.parentElement) {
+      const s = getComputedStyle(n);
+      if (s.display === "none" || s.visibility === "hidden") return false;
+    }
+    return true;
+  };
+  // LinkedIn repeats label text for screen readers ("Phone\nPhone"); keep one copy.
+  const lines = (s: string | null | undefined) => [...new Set((s ?? "").split("\n").map((l) => l.trim()).filter(Boolean))];
+  const clean = (s: string | null | undefined) => lines(s).join(" ").replace(/\s*\*\s*$/, "").trim();
+
+  /**
+   * An option's text. LinkedIn leaves the <label> empty and puts the text ("Yes") in the
+   * surrounding role="radio" element, whose aria-label is the question, not the option.
+   * "on" is only the browser's default value for an input without one.
+   */
+  const optionText = (i: HTMLInputElement) =>
+    clean(i.labels?.[0]?.innerText) ||
+    clean((i.closest("[role=radio], [role=checkbox]") as HTMLElement | null)?.innerText) ||
+    (i.value !== "on" ? i.value : "");
+  /** Selected: the input itself, or LinkedIn's role="radio" wrapper. */
+  const optionChecked = (i: HTMLInputElement) =>
+    i.checked || i.closest("[role=radio], [role=checkbox]")?.getAttribute("aria-checked") === "true";
+  const choiceLabels = (scope: Element) => [
+    ...new Set(Array.from(scope.querySelectorAll<HTMLInputElement>("input[type=radio], input[type=checkbox]")).map(optionText).filter(Boolean)),
+  ];
+
+  /** A button that opens a file picker: "Cargar", "Upload", or LinkedIn's upload-* buttons. */
+  const isUploadButton = (btn: Element) =>
+    /^upload-/.test(btn.getAttribute("data-view-name") ?? "") ||
+    /^(cargar|upload|subir|adjuntar|attach|seleccionar archivo|choose file)\b/i.test(clean((btn as HTMLElement).innerText));
+
+  /** The question for `start`: the first meaningful line of text around it, walking outwards. */
+  const contextLabel = (start: Element, root: Element): { label: string; raw: string } => {
+    let node: Element | null = start;
+    for (let i = 0; i < 6 && node && node !== root; i++) {
+      node = node.parentElement;
+      if (!node) break;
+      const skip = new Set(choiceLabels(node));
+      const found = lines((node as HTMLElement).innerText).find(
+        (l) => !skip.has(l) && !(ERROR.test(l) && !looksLikeQuestion(l)) && !NOISE.test(l),
+      );
+      if (found) return { label: found.replace(/\s*\*\s*$/, "").trim(), raw: found };
+    }
+    return { label: "", raw: "" };
+  };
+
+  const readFields = (root: Element): PageField[] => {
+    // Keys from an earlier step would collide with this step's.
+    for (const el of Array.from(root.querySelectorAll("[data-jf-key]"))) el.removeAttribute("data-jf-key");
+    const fields: PageField[] = [];
+    let n = 0;
+    const doneGroups = new Set<string>();
+
+    for (const el of Array.from(root.querySelectorAll<HTMLElement>("input, select, textarea"))) {
+      const input = el as HTMLInputElement;
+      const type = (input.type || el.tagName).toLowerCase();
+      if (["hidden", "submit", "button", "search", "image", "reset"].includes(type)) continue;
+
+      if (type === "radio" || type === "checkbox") {
+        // Choice inputs are often visually hidden; judge the group by its container.
+        const fieldset = el.closest("fieldset");
+        const sameName = input.name
+          ? Array.from(root.querySelectorAll<HTMLInputElement>(`input[type=${type}][name="${CSS.escape(input.name)}"]`))
+          : [];
+        const isGroup = !!fieldset || type === "radio" || sameName.length > 1;
+        if (!isGroup) {
+          // A lone checkbox ("I agree…", "Follow company").
+          if (!shown(el.parentElement, root)) continue;
+          const key = `jf-${n++}`;
+          el.setAttribute("data-jf-key", key);
+          const own = clean(input.labels?.[0]?.innerText) || clean(el.getAttribute("aria-label"));
+          const ctx = own ? { label: own, raw: input.labels?.[0]?.innerText ?? "" } : contextLabel(el, root);
+          fields.push({
+            key,
+            label: ctx.label,
+            kind: "checkbox",
+            required: input.required || /\*\s*$/.test(ctx.raw.trim()),
+            options: ["Yes", "No"],
+            value: optionChecked(input) ? "Yes" : "",
+          });
+          continue;
+        }
+        // The group: its fieldset, or the smallest ancestor holding every input with this name.
+        let container: Element | null = fieldset;
+        if (!container) {
+          container = el.parentElement;
+          while (container && container !== root && !sameName.every((i) => container!.contains(i))) container = container.parentElement;
+        }
+        if (!container) continue;
+        const groupId = fieldset ? `fs:${Array.from(root.querySelectorAll("fieldset")).indexOf(fieldset)}` : `name:${input.name}`;
+        if (doneGroups.has(groupId)) continue;
+        doneGroups.add(groupId);
+        if (!shown(container, root)) continue;
+        const inputs = Array.from(container.querySelectorAll<HTMLInputElement>(`input[type=${type}]`));
+        const legend = fieldset?.querySelector("legend")?.innerText ?? "";
+        const ctx = legend.trim() ? { label: clean(legend), raw: legend } : contextLabel(container, root);
+        const key = `jf-${n++}`;
+        container.setAttribute("data-jf-key", key);
+        fields.push({
+          key,
+          label: ctx.label,
+          kind: type,
+          required: inputs.some((i) => i.required) || container.getAttribute("aria-required") === "true" || /\*/.test(ctx.raw),
+          options: choiceLabels(container),
+          value: inputs.filter(optionChecked).map(optionText).join(", "),
+        });
+        continue;
+      }
+
+      // File inputs sit visually hidden behind an "Upload" button; judge them by their container.
+      if (!shown(type === "file" ? el.parentElement : el, root)) continue;
+      if (type !== "file" && el.getBoundingClientRect().width === 0) continue;
+      const key = `jf-${n++}`;
+      el.setAttribute("data-jf-key", key);
+      const ownRaw = input.labels?.[0]?.innerText ?? "";
+      const own = clean(ownRaw) || clean(el.getAttribute("aria-label")) || clean(el.getAttribute("placeholder"));
+      // A label that's only a button caption ("Cargar") isn't the question; look around it.
+      const ctx = own && !NOISE.test(own) ? { label: own, raw: ownRaw } : contextLabel(el, root);
+      const required = input.required || el.getAttribute("aria-required") === "true" || /\*\s*$/.test(ctx.raw.trim());
+      if (el.tagName === "SELECT") {
+        const select = el as HTMLSelectElement;
+        const placeholder = /^(select an option|selecciona una opcion|seleccionar|choose)/i;
+        const options = Array.from(select.options)
+          .filter((o) => o.value && !placeholder.test(o.text.trim().normalize("NFD").replace(/[̀-ͯ]/g, "")))
+          .map((o) => o.text.trim());
+        const chosen = select.selectedOptions[0];
+        const value = chosen && chosen.value && options.includes(chosen.text.trim()) ? chosen.text.trim() : "";
+        fields.push({ key, label: ctx.label, kind: "select", required, options, value });
+        continue;
+      }
+      const kind =
+        type === "file"
+          ? "file"
+          : el.tagName === "TEXTAREA"
+            ? "textarea"
+            : el.getAttribute("role") === "combobox" || el.getAttribute("aria-autocomplete") === "list"
+              ? "typeahead"
+              : type === "number" || /numeric/.test(el.id)
+                ? "number"
+                : "text";
+      fields.push({ key, label: ctx.label, kind, required, options: [], value: type === "file" ? "" : (input.value ?? "").trim() });
+    }
+    // Uploads with no file input: LinkedIn shows a bare "Cargar" / "Upload" button that opens a
+    // file picker. The resume button is handled by the filler itself.
+    for (const btn of Array.from(root.querySelectorAll<HTMLButtonElement>("button"))) {
+      if (!isUploadButton(btn) || btn.getAttribute("data-view-name") === "upload-document-unify" || !shown(btn, root)) continue;
+      const ctx = contextLabel(btn, root);
+      if (!ctx.label) continue;
+      const key = `jf-${n++}`;
+      btn.setAttribute("data-jf-key", key);
+      fields.push({ key, label: ctx.label, kind: "file", required: /\*\s*$/.test(ctx.raw.trim()), options: [], value: "" });
+    }
+    return fields;
+  };
+
+  const errorQuestions = (root: Element): PageQuestion[] => {
+    const out = new Map<string, PageQuestion>();
+    const messages = Array.from(root.querySelectorAll<HTMLElement>("*")).filter(
+      (el) => el.children.length === 0 && shown(el, root) && isMessage(el, el.innerText.trim()),
+    );
+    for (const msg of messages) {
+      // Walk out to the field the message belongs to, then take its question.
+      let node: Element | null = msg;
+      for (let i = 0; i < 6 && node && node !== root; i++) {
+        node = node.parentElement;
+        const upload = node ? Array.from(node.querySelectorAll("button")).find(isUploadButton) : undefined;
+        const control = node?.querySelector("input, select, textarea") ?? upload;
+        if (!node || !control) continue;
+        const { label } = contextLabel(control, root);
+        if (!label) break;
+        const choices = choiceLabels(node);
+        const select = node.querySelector("select");
+        const kind = node.querySelector("input[type=file]") || control === upload ? "file" : choices.length ? "radio" : select ? "select" : "text";
+        const options = choices.length ? choices : select ? Array.from(select.options).filter((o) => o.value).map((o) => o.text.trim()) : [];
+        out.set(label, { question: label, kind, options });
+        break;
+      }
+    }
+    return [...out.values()];
+  };
+
+  (globalThis as unknown as { __jf: PageHelpers }).__jf = { readFields, errorQuestions };
+}
