@@ -64,7 +64,7 @@ If validation fails, the bad rewrite is dropped and the original bullet text is 
 - **M1 Foundation** ✅: monorepo, DB schema + migrations, LLM providers, tailoring + truth validator (tested), Typst CV (en/es), web UI: profile import (paste / PDF → LLM → review), tabbed profile editor, "tailor for this job" with requirement coverage + rewrite diff + truth-check report, PDF preview/download, dashboard
 - **AI providers** ✅: per-task routing with fallback + rate-limit cooldown; Claude Pro/Max via Claude Code CLI, OpenRouter (free), Gemini, Anthropic API, Ollama; usage/cost log; Settings page
 - **M2 Discovery** ✅: Greenhouse / Lever / Ashby board APIs, LinkedIn guest search (no account), pre-LLM filters, dedup, requirement extraction + scoring (worker and "Run now"), Searches page, Jobs inbox (shortlist/skip), job page with one-call tailoring
-- **M3 Auto-apply**: ATS form fillers, LinkedIn Easy Apply, safeguards, traces
+- **M3 Auto-apply** (LinkedIn Easy Apply ✅): logged-in browser profile (`pnpm linkedin:login`), step-by-step form filler (contact details → saved screening answers → AI from profile facts; unknown required question stops), tailored CV upload, dry run, daily cap, random gaps, kill switch that trips on a security check, screenshots and answers per application, Applications page. Next: Greenhouse / Lever / Ashby form fillers
 - **M4 Metrics + ops**: dashboard, manual and email-based status updates, deploy to the home server, Grafana export
 
 ## Layout

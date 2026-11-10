@@ -1,0 +1,31 @@
+import { existsSync } from "node:fs";
+import { mkdir } from "node:fs/promises";
+import path from "node:path";
+
+/** The repo root: the nearest directory up from cwd with pnpm-workspace.yaml (web and worker run from apps/*). */
+function repoRoot(): string {
+  let dir = process.cwd();
+  while (!existsSync(path.join(dir, "pnpm-workspace.yaml"))) {
+    const up = path.dirname(dir);
+    if (up === dir) return process.cwd();
+    dir = up;
+  }
+  return dir;
+}
+
+/** STORAGE_DIR, resolved against the repo root when relative. */
+export function storageDir(): string {
+  return path.resolve(repoRoot(), process.env.STORAGE_DIR || ".data/storage");
+}
+
+/** Where one application's CV and screenshots go. */
+export async function applicationDir(applicationId: string): Promise<string> {
+  const dir = path.join(storageDir(), "applications", applicationId);
+  await mkdir(dir, { recursive: true });
+  return dir;
+}
+
+/** Chromium profile holding the LinkedIn login. */
+export function linkedInProfileDir(): string {
+  return path.join(storageDir(), "browser", "linkedin");
+}

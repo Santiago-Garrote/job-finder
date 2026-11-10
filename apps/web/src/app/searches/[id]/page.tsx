@@ -29,6 +29,8 @@ async function Edit({ params }: { params: PageProps<"/searches/[id]">["params"] 
     source: s.source as SearchFormValue["source"],
     intervalHours: s.intervalHours,
     enabled: s.enabled,
+    autoApply: s.autoApply,
+    minScore: s.minScore,
   };
   try {
     const q = parseSearchQuery(s.source, s.query);

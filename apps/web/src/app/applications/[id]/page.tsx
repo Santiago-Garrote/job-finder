@@ -1,0 +1,144 @@
+import { ExternalLink } from "lucide-react";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { Suspense } from "react";
+import { Loading, PageHeader } from "@/components/page-header";
+import { buttonVariants } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { APPLICATION_STATUS, TONE_CLASS } from "@/lib/application-status";
+import { cn } from "@/lib/utils";
+import { loadApplication } from "@/server/queries";
+import { ApplicationActions } from "./application-actions";
+
+export default function ApplicationPage({ params }: PageProps<"/applications/[id]">) {
+  return (
+    <Suspense fallback={<Loading />}>
+      <ApplicationDetail params={params} />
+    </Suspense>
+  );
+}
+
+const SOURCE_LABEL: Record<string, string> = {
+  prefilled: "LinkedIn had it",
+  contact: "Your profile",
+  screening: "Saved answer",
+  ai: "AI, from your profile",
+  cv: "Tailored CV",
+};
+
+async function ApplicationDetail({ params }: { params: PageProps<"/applications/[id]">["params"] }) {
+  const { id } = await params;
+  if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
+  const row = await loadApplication(id);
+  if (!row) notFound();
+  const { app, job } = row;
+  const s = APPLICATION_STATUS[app.status]!;
+  const shots = app.artifacts?.screenshots ?? [];
+  const answers = app.answers ?? [];
+
+  return (
+    <>
+      <PageHeader
+        title={`${job.title} · ${job.company}`}
+        description={
+          <span className="flex flex-wrap items-center gap-2">
+            <span className={cn("rounded-md px-2 py-0.5 text-xs font-medium", TONE_CLASS[s.tone])}>{s.label}</span>
+            <span>
+              {app.attempts} attempt{app.attempts === 1 ? "" : "s"}
+              {app.lastAttemptAt && ` · last ${app.lastAttemptAt.toLocaleString()}`}
+            </span>
+          </span>
+        }
+        actions={
+          <>
+            <Link href={`/jobs/${job.id}`} className={buttonVariants({ variant: "outline", size: "sm" })}>
+              Job
+            </Link>
+            <a href={job.url} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "outline", size: "sm" })}>
+              <ExternalLink /> Posting
+            </a>
+          </>
+        }
+      />
+      <div className="grid gap-6">
+        {app.error && (
+          <Card className="border-warning/40">
+            <CardHeader>
+              <CardTitle>What stopped it</CardTitle>
+              <CardDescription className="whitespace-pre-wrap text-foreground">{app.error}</CardDescription>
+            </CardHeader>
+            <CardContent className="grid gap-3 text-sm">
+              {/no truthful answer/i.test(app.error) && (
+                <p className="text-muted-foreground">
+                  Add the answer under{" "}
+                  <Link href="/profile" className="text-primary underline-offset-4 hover:underline">
+                    Profile → Screening answers
+                  </Link>{" "}
+                  (e.g. work authorization, salary, notice period), then queue it again.
+                </p>
+              )}
+              <ApplicationActions id={app.id} status={app.status} />
+            </CardContent>
+          </Card>
+        )}
+        {!app.error && <ApplicationActions id={app.id} status={app.status} />}
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Answers ({answers.length})</CardTitle>
+            <CardDescription>
+              {app.status === "dry_run" ? "What would have been sent. " : ""}Where each answer came from, so you can spot anything wrong
+              before it reaches an employer.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            {answers.length === 0 ? (
+              <p className="text-sm text-muted-foreground">No fields were filled.</p>
+            ) : (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Question</TableHead>
+                    <TableHead>Answer</TableHead>
+                    <TableHead className="hidden md:table-cell">From</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {answers.map((a, i) => (
+                    <TableRow key={i}>
+                      <TableCell className="whitespace-normal">{a.question}</TableCell>
+                      <TableCell className="whitespace-normal font-medium">{a.answer}</TableCell>
+                      <TableCell className="hidden whitespace-normal text-xs text-muted-foreground md:table-cell">
+                        {SOURCE_LABEL[a.source] ?? a.source}
+                        {a.basis && <span className="block opacity-80">{a.basis}</span>}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            )}
+          </CardContent>
+        </Card>
+
+        {shots.length > 0 && (
+          <Card>
+            <CardHeader>
+              <CardTitle>Screenshots</CardTitle>
+              <CardDescription>Taken at each step. Click to open full size.</CardDescription>
+            </CardHeader>
+            <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {shots.map((f) => (
+                <a key={f} href={`/applications/${app.id}/files/${encodeURIComponent(f)}`} target="_blank" rel="noreferrer" className="grid gap-1">
+                  {/* eslint-disable-next-line @next/next/no-img-element -- local screenshots, no optimisation needed */}
+                  <img src={`/applications/${app.id}/files/${encodeURIComponent(f)}`} alt={f} className="rounded-lg border" loading="lazy" />
+                  <span className="text-xs text-muted-foreground">{f.replace(/^\d+-|\.png$/g, "").replace(/-/g, " ")}</span>
+                </a>
+              ))}
+            </CardContent>
+          </Card>
+        )}
+      </div>
+    </>
+  );
+}

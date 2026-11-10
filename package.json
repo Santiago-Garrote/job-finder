@@ -11,7 +11,8 @@
     "db:start": "scripts/pg.sh start",
     "db:stop": "scripts/pg.sh stop",
     "db:generate": "pnpm --filter @jf/db generate",
-    "db:migrate": "pnpm --filter @jf/db migrate"
+    "db:migrate": "pnpm --filter @jf/db migrate",
+    "linkedin:login": "pnpm --filter @jf/apply linkedin:login"
   },
   "devDependencies": {
     "typescript": "^5.9.0",

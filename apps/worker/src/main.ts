@@ -4,7 +4,8 @@
  */
 import path from "node:path";
 import { buildRouter } from "@jf/core/llm";
-import { createDb, getLlmConfig, recordLlmCall } from "@jf/db";
+import { applyToJob, attemptsToday, nextQueued, queueMatches, readSessionInfo } from "@jf/apply";
+import { createDb, getApplySettings, getLlmConfig, recordLlmCall } from "@jf/db";
 import { analyzePending, describeNext, dueSearches, runSearch } from "@jf/discovery";
 
 try {
@@ -25,6 +26,7 @@ const log = (message: string) => console.log(`${new Date().toISOString().slice(1
 let stopping = false;
 let analysisPausedUntil = 0;
 let nextDescribeAt = 0;
+let nextApplyAt = 0;
 /** Resolves the current idle sleep early (on shutdown). */
 let wake = () => {};
 
@@ -49,16 +51,55 @@ async function tick(): Promise<boolean> {
     busy ||= d.described > 0;
   }
 
+  const { config } = await getLlmConfig(db);
+  const llm = buildRouter(config, process.env, {
+    onCall: (r) => recordLlmCall(db, r).catch((e) => log(`llm_call insert failed: ${e}`)),
+  });
+
   if (!stopping && Date.now() >= analysisPausedUntil) {
-    const { config } = await getLlmConfig(db);
-    const llm = buildRouter(config, process.env, {
-      onCall: (r) => recordLlmCall(db, r).catch((e) => log(`llm_call insert failed: ${e}`)),
-    });
     const r = await analyzePending(db, llm, { limit: 10, log: (m) => log(`  ${m}`) });
     if (r.rateLimited) analysisPausedUntil = Date.now() + RATE_LIMIT_PAUSE_MS;
     busy ||= r.analyzed + r.failed > 0;
   }
+
+  if (!stopping && Date.now() >= nextApplyAt) await applyNext(llm);
   return busy;
+}
+
+/**
+ * Auto-apply: queue matches from auto-apply searches, then send one application if the
+ * kill switch is on, LinkedIn is logged in, today's cap isn't reached and the random
+ * gap since the last one has passed.
+ */
+async function applyNext(llm: ReturnType<typeof buildRouter>): Promise<void> {
+  const settings = await getApplySettings(db);
+  if (!settings.enabled) return;
+  if (!(await readSessionInfo())) {
+    nextApplyAt = Date.now() + 10 * 60_000;
+    log("auto-apply is on but LinkedIn isn't logged in; run `pnpm linkedin:login`");
+    return;
+  }
+  const queued = await queueMatches(db);
+  if (queued) log(`queued ${queued} job${queued === 1 ? "" : "s"} for auto-apply`);
+  const cap = settings.dailyCap.linkedin ?? 15;
+  if ((await attemptsToday(db)) >= cap) return;
+  const next = await nextQueued(db);
+  if (!next) return;
+
+  log(`applying to "${next.title}" at ${next.company}${settings.dryRun ? " (dry run)" : ""}`);
+  try {
+    const r = await applyToJob(db, llm, next.jobId, {
+      dryRun: settings.dryRun,
+      // A visible window needs a display; the home server has none.
+      headless: !settings.showBrowser || (!process.env.DISPLAY && !process.env.WAYLAND_DISPLAY),
+      log: (m) => log(`  ${m}`),
+    });
+    log(`  → ${r.outcome.status}${"reason" in r.outcome ? `: ${r.outcome.reason}` : ""}`);
+  } catch (e) {
+    log(`  failed: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  const gap = settings.minGapSeconds + Math.random() * Math.max(0, settings.maxGapSeconds - settings.minGapSeconds);
+  nextApplyAt = Date.now() + gap * 1000;
 }
 
 async function main() {

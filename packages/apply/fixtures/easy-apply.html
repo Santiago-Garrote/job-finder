@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Backend Developer | Acme | LinkedIn</title>
+<style>
+  [role=dialog] { border: 1px solid #ccc; padding: 16px; width: 520px; }
+  .step { display: none; }
+  .step.active { display: block; }
+  .artdeco-inline-feedback--error { color: red; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Backend Developer</h1>
+  <p>Acme · Buenos Aires, Argentina</p>
+  <button id="easy-apply" class="jobs-apply-button" aria-label="Easy Apply to Backend Developer at Acme">Easy Apply</button>
+</main>
+
+<script>
+  // Mimics LinkedIn's Easy Apply dialog: steps, required fields, inline errors, review, confirmation.
+  window.events = [];
+  const html = `
+  <div role="dialog" aria-labelledby="dlg-title">
+    <h2 id="dlg-title">Apply to Acme</h2>
+    <button aria-label="Dismiss" id="dismiss">×</button>
+
+    <div class="step active" data-step="1">
+      <h3>Contact info</h3>
+      <label for="first">First name</label><input id="first" required value="Ada" />
+      <label for="email">Email address<span class="sr-only">Email address</span></label>
+      <select id="email" required><option value="">Select an option</option><option value="a" selected>ada@example.com</option></select>
+      <label for="phone">Mobile phone number</label><input id="phone" required />
+      <label for="city">Location (city)</label><input id="city" role="combobox" aria-autocomplete="list" />
+      <div role="listbox" id="city-list"></div>
+    </div>
+
+    <div class="step" data-step="2">
+      <h3>Resume</h3>
+      <label for="resume">Upload resume</label><input type="file" id="resume" />
+    </div>
+
+    <div class="step" data-step="3">
+      <h3>Additional questions</h3>
+      <label for="years-node">How many years of work experience do you have with Node.js?</label>
+      <input id="years-node" type="text" required />
+      <fieldset aria-required="true">
+        <legend><span>Do you have experience with C#?</span></legend>
+        <input type="radio" name="csharp" id="cs-yes" value="Yes" required /><label for="cs-yes">Yes</label>
+        <input type="radio" name="csharp" id="cs-no" value="No" /><label for="cs-no">No</label>
+      </fieldset>
+      <label for="auth">Are you legally authorized to work in Argentina?</label>
+      <select id="auth" required><option value="">Select an option</option><option>Yes</option><option>No</option></select>
+      <label for="english">What is your level of proficiency in English?</label>
+      <select id="english" required><option value="">Select an option</option><option>Native or bilingual</option><option>Professional</option><option>Conversational</option><option>None</option></select>
+      <label for="salary">Expected salary (USD)</label><input id="salary" />
+    </div>
+
+    <div class="step" data-step="4">
+      <h3>Review your application</h3>
+      <input type="checkbox" id="follow-company-checkbox" checked /><label for="follow-company-checkbox">Follow Acme to stay up to date with their page.</label>
+    </div>
+
+    <div id="errors"></div>
+    <footer>
+      <button id="next" aria-label="Continue to next step">Next</button>
+      <button id="review" aria-label="Review your application" hidden>Review</button>
+      <button id="submit" aria-label="Submit application" hidden>Submit application</button>
+    </footer>
+  </div>`;
+
+  let step = 1;
+  const show = () => {
+    document.querySelectorAll(".step").forEach((s) => s.classList.toggle("active", Number(s.dataset.step) === step));
+    document.getElementById("next").hidden = step >= 3;
+    document.getElementById("review").hidden = step !== 3;
+    document.getElementById("submit").hidden = step !== 4;
+  };
+  const validate = () => {
+    const missing = [...document.querySelectorAll(`.step[data-step="${step}"] [required]`)].filter((el) =>
+      el.type === "radio" ? !document.querySelector(`input[name="${el.name}"]:checked`) : !el.value,
+    );
+    document.getElementById("errors").innerHTML = missing.length
+      ? `<div class="artdeco-inline-feedback--error" role="alert">Please enter a valid answer</div>`
+      : "";
+    return missing.length === 0;
+  };
+
+  document.getElementById("easy-apply").addEventListener("click", () => {
+    document.body.insertAdjacentHTML("beforeend", html);
+    show();
+    const city = document.getElementById("city");
+    city.addEventListener("input", () => {
+      document.getElementById("city-list").innerHTML = city.value
+        ? `<div role="option" onclick="document.getElementById('city').value='Buenos Aires, Argentina'; window.events.push('city-picked'); this.parentNode.innerHTML='';">Buenos Aires, Argentina</div>`
+        : "";
+    });
+    document.getElementById("next").onclick = document.getElementById("review").onclick = () => {
+      if (!validate()) return;
+      if (step === 2) window.events.push(`resume:${document.getElementById("resume").files[0]?.name ?? "none"}`);
+      step++;
+      show();
+    };
+    document.getElementById("submit").onclick = () => {
+      window.events.push(`submit:follow=${document.getElementById("follow-company-checkbox").checked}`);
+      document.querySelector("[role=dialog]").innerHTML = `<h2>Your application was sent to Acme</h2><button>Done</button>`;
+    };
+    document.getElementById("dismiss").onclick = () => {
+      window.events.push("dismiss");
+      document.body.insertAdjacentHTML("beforeend", `<div role="alertdialog"><p>Save this application?</p><button onclick="window.events.push('discard'); this.parentNode.remove(); document.querySelector('[role=dialog]').remove();">Discard</button></div>`);
+    };
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,44 @@
+"use server";
+
+import { application, ApplySettings, job, setApplySettings } from "@jf/db";
+import { eq } from "drizzle-orm";
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { db } from "./db";
+
+export async function saveApplySettings(input: unknown): Promise<{ ok: true } | { ok: false; error: string }> {
+  const parsed = ApplySettings.partial().safeParse(input);
+  if (!parsed.success) return { ok: false, error: z.prettifyError(parsed.error) };
+  if ((parsed.data.minGapSeconds ?? 0) > (parsed.data.maxGapSeconds ?? Infinity)) {
+    return { ok: false, error: "The shortest gap can't be longer than the longest." };
+  }
+  await setApplySettings(db, parsed.data);
+  revalidatePath("/settings");
+  revalidatePath("/applications");
+  return { ok: true };
+}
+
+/** Put an application back in the queue (after fixing what stopped it). */
+export async function retryApplication(id: string) {
+  await db.update(application).set({ status: "queued", error: null }).where(eq(application.id, id));
+  revalidatePath("/applications");
+  revalidatePath(`/applications/${id}`);
+}
+
+/** You finished it by hand (e.g. on the company site). */
+export async function markApplicationSubmitted(id: string) {
+  const [row] = await db
+    .update(application)
+    .set({ status: "submitted", submittedAt: new Date(), error: null })
+    .where(eq(application.id, id))
+    .returning({ jobId: application.jobId });
+  if (row) await db.update(job).set({ status: "applied" }).where(eq(job.id, row.jobId));
+  revalidatePath("/applications");
+  revalidatePath(`/applications/${id}`);
+}
+
+export async function cancelApplication(id: string) {
+  await db.update(application).set({ status: "cancelled" }).where(eq(application.id, id));
+  revalidatePath("/applications");
+  revalidatePath(`/applications/${id}`);
+}

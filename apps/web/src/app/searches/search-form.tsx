@@ -34,6 +34,8 @@ export interface SearchFormValue {
   source: Source;
   intervalHours: number;
   enabled: boolean;
+  autoApply: boolean;
+  minScore: number;
   linkedin: { keywords: string; location: string; remote: boolean; postedWithin: "day" | "week" | "month"; maxResults: number };
   boards: string[];
   filters: Filters;
@@ -44,6 +46,8 @@ export const EMPTY_SEARCH: SearchFormValue = {
   source: "linkedin",
   intervalHours: 6,
   enabled: true,
+  autoApply: false,
+  minScore: 60,
   linkedin: { keywords: "", location: "", remote: false, postedWithin: "week", maxResults: 50 },
   boards: [],
   filters: { titleInclude: [], titleExclude: [], locationInclude: [], remoteOnly: false },
@@ -61,7 +65,16 @@ export function SearchForm({ initial }: { initial: SearchFormValue }) {
   const submit = () =>
     start(async () => {
       const query = v.source === "linkedin" ? { ...v.linkedin, filters: v.filters } : { boards: v.boards, filters: v.filters };
-      const res = await saveSearch({ id: v.id, name: v.name, source: v.source, query, intervalHours: v.intervalHours, enabled: v.enabled });
+      const res = await saveSearch({
+        id: v.id,
+        name: v.name,
+        source: v.source,
+        query,
+        intervalHours: v.intervalHours,
+        enabled: v.enabled,
+        autoApply: v.autoApply,
+        minScore: v.minScore,
+      });
       if (res.ok) router.push("/searches");
       else setError(res.error);
     });
@@ -205,6 +218,34 @@ export function SearchForm({ initial }: { initial: SearchFormValue }) {
           </label>
         </CardContent>
       </Card>
+
+      {v.source === "linkedin" && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Auto-apply</CardTitle>
+            <CardDescription>
+              Send Easy Apply applications for this search's best matches, with a CV tailored to each. Follows the limits,
+              dry-run and on/off switch in Settings.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="grid gap-4 sm:grid-cols-2">
+            <label className="flex items-center gap-2 self-center text-sm">
+              <input type="checkbox" checked={v.autoApply} onChange={(e) => set({ autoApply: e.target.checked })} />
+              Apply automatically to matches
+            </label>
+            <TextField
+              label="Minimum match %"
+              type="number"
+              min={0}
+              max={100}
+              step={5}
+              hint="Only jobs scoring at least this much. Look at a few scores before choosing."
+              value={String(v.minScore)}
+              onChange={(n) => set({ minScore: Math.min(100, Math.max(0, Number(n) || 0)) })}
+            />
+          </CardContent>
+        </Card>
+      )}
 
       {error && (
         <p role="alert" className="text-sm whitespace-pre-wrap text-destructive">

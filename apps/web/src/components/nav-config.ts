@@ -6,6 +6,7 @@ export const LINKS = [
   { href: "/profile", label: "Profile" },
   { href: "/jobs", label: "Jobs" },
   { href: "/searches", label: "Searches" },
+  { href: "/applications", label: "Applications" },
   { href: "/tailor", label: "Tailor CV" },
   { href: "/settings", label: "Settings" },
 ] as const;

@@ -16,6 +16,8 @@ export const ApplySettings = z.object({
     ashby: 30,
     workable: 30,
   }),
+  /** Open a visible browser window while applying (local use). Off on a headless server. */
+  showBrowser: z.boolean().default(true),
   /** Random pause between applications, seconds. */
   minGapSeconds: z.number().int().nonnegative().default(90),
   maxGapSeconds: z.number().int().nonnegative().default(300),

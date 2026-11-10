@@ -12,6 +12,7 @@ pnpm db:start          # local postgres on :5433, data in .data/pg
 pnpm db:migrate
 pnpm test && pnpm typecheck
 pnpm dev              # web on http://localhost:3000 + the worker
+pnpm linkedin:login   # once: log in to LinkedIn for Easy Apply (opens a browser window)
 ```
 
 ## Packages
@@ -22,5 +23,6 @@ pnpm dev              # web on http://localhost:3000 + the worker
 | `packages/db` | Drizzle schema, migrations, apply safeguards settings |
 | `packages/cv` | Typst templates → PDF |
 | `packages/discovery` | Job sources (LinkedIn guest search, Greenhouse, Lever, Ashby), filters, search pipeline, requirement analysis |
+| `packages/apply` | LinkedIn Easy Apply: browser session, form filler, answer resolution, application queue and caps |
 | `apps/web` | Next.js UI: profile, searches, jobs inbox, tailoring, CV preview, settings, dashboard |
-| `apps/worker` | Runs due searches and reads new job offers in the background |
+| `apps/worker` | Runs due searches, fetches and reads new job offers, sends queued applications within the caps |

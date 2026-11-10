@@ -105,9 +105,20 @@ export const applicationStatus = pgEnum("application_status", [
   "dry_run",
   /** Stopped on a captcha, checkpoint or unknown required question; needs a human. */
   "needs_attention",
+  /** No Easy Apply: the posting sends you to the company's own site. */
+  "external",
   "failed",
   "cancelled",
 ]);
+
+/** One answered form field. `source` says where the answer came from, for review. */
+export interface FormAnswer {
+  question: string;
+  answer: string;
+  source: "contact" | "screening" | "ai" | "prefilled" | "cv";
+  /** Why the AI chose it (AI answers only). */
+  basis?: string;
+}
 
 export const application = pgTable(
   "application",
@@ -120,11 +131,15 @@ export const application = pgTable(
     status: applicationStatus("status").notNull().default("queued"),
     attempts: integer("attempts").notNull().default(0),
     error: text("error"),
-    /** Form answers that were submitted, question → answer. */
-    answers: jsonb("answers").$type<Record<string, string>>(),
+    /** Every form field filled, in order. */
+    answers: jsonb("answers").$type<FormAnswer[]>(),
     /** Paths under STORAGE_DIR: Playwright trace, screenshots. */
     artifacts: jsonb("artifacts").$type<{ trace?: string; screenshots?: string[] }>(),
     submittedAt: timestamp("submitted_at", { withTimezone: true }),
+    /** When the last attempt (dry run or real) finished. Daily caps count these. */
+    lastAttemptAt: timestamp("last_attempt_at", { withTimezone: true }),
+    /** Dry run or real submission, for the last attempt. */
+    dryRun: boolean("dry_run").notNull().default(false),
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex("application_job").on(t.jobId), index("application_status_idx").on(t.status)],

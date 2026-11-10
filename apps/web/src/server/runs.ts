@@ -1,8 +1,9 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { extractRequirements, importProfile, requirementCoverage, tailorCv, type JobPosting, type JobRequirements } from "@jf/core";
+import { applyToJob, readSessionInfo, type EasyApplyOutcome } from "@jf/apply";
 import { analyzePending, awaitingDescription, describeJob, pausedUntil, runSearch } from "@jf/discovery";
-import { cvVersion, job } from "@jf/db";
+import { cvVersion, getApplySettings, job } from "@jf/db";
 import { asc, eq, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { extractText } from "unpdf";
@@ -224,4 +225,35 @@ export async function runDescribeAll(formData: FormData, emit: Emit) {
   revalidatePath("/jobs");
   emit({ type: "info", label: `Fetched ${fetched} of ${waiting.length}` });
   emit({ type: "done" });
+}
+
+/** Apply to one LinkedIn job now with Easy Apply, following the dry-run setting. */
+export async function runApply(formData: FormData, emit: Emit) {
+  const jobId = String(formData.get("jobId") ?? "");
+  if (!(await readSessionInfo())) {
+    return emit({ type: "error", message: "LinkedIn isn't connected. In a terminal, run `nix develop -c pnpm linkedin:login` and log in." });
+  }
+  const settings = await getApplySettings(db);
+  emit({ type: "step", label: settings.dryRun ? "Applying (dry run: nothing will be sent)" : "Applying" });
+  const llm = await getLlm({ override: overrideFrom(formData), emit });
+  const r = await applyToJob(db, llm, jobId, {
+    dryRun: settings.dryRun,
+    headless: !settings.showBrowser,
+    log: (label) => emit({ type: "info", label }),
+  });
+  revalidatePath("/applications");
+  revalidatePath(`/jobs/${jobId}`);
+  const o = r.outcome;
+  const message: Record<EasyApplyOutcome["status"], string> = {
+    submitted: "Application sent.",
+    dry_run: "Dry run finished: every field was filled and the application was discarded before sending. Check the answers.",
+    external: "This posting has no Easy Apply; it applies on the company's site.",
+    cancelled: "reason" in o ? o.reason : "Cancelled",
+    needs_attention: "reason" in o ? o.reason : "Needs a look",
+    logged_out: "Your LinkedIn login expired. Run `nix develop -c pnpm linkedin:login` again.",
+    blocked: "LinkedIn showed a security check. Automatic applying is now off; open LinkedIn in your browser and resolve it.",
+  };
+  if (o.status === "submitted" || o.status === "dry_run") emit({ type: "info", label: message[o.status] });
+  else return emit({ type: "error", message: `${message[o.status]} Details: /applications/${r.applicationId}` });
+  emit({ type: "done", redirect: `/applications/${r.applicationId}` });
 }

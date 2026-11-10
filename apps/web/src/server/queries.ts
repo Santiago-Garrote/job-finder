@@ -1,8 +1,9 @@
 import "server-only";
 import { Profile, type ProfileInput } from "@jf/core";
-import { application, cvVersion, getApplySettings, getLlmConfig, job, llmCall, profile, search } from "@jf/db";
+import { application, cvVersion, getApplySettings, getLlmConfig, job, llmCall, profile, search, type applicationStatus } from "@jf/db";
+import { attemptsToday, readSessionInfo } from "@jf/apply";
 import { awaitingDescription, pausedSources } from "@jf/discovery";
-import { count, desc, eq, getTableColumns, gte, sql } from "drizzle-orm";
+import { count, desc, eq, getTableColumns, gte, inArray, sql } from "drizzle-orm";
 import { connection } from "next/server";
 import { db } from "./db";
 
@@ -174,5 +175,67 @@ export async function loadJob(id: string) {
     .from(cvVersion)
     .where(eq(cvVersion.jobId, id))
     .orderBy(desc(cvVersion.createdAt));
-  return { job: row, cvs };
+  const [app] = await db.select().from(application).where(eq(application.jobId, id));
+  return { job: row, cvs, application: app ?? null };
+}
+
+/** Apply settings, the LinkedIn login state and today's usage of the daily cap. */
+export async function loadApplyState() {
+  await connection();
+  const [settings, session, today] = await Promise.all([getApplySettings(db), readSessionInfo(), attemptsToday(db)]);
+  return { settings, session, today };
+}
+
+export const APPLICATION_TABS = ["attention", "queued", "submitted", "dry_run", "all"] as const;
+export type ApplicationTab = (typeof APPLICATION_TABS)[number];
+type AppStatus = (typeof applicationStatus.enumValues)[number];
+const TAB_STATUSES: Record<Exclude<ApplicationTab, "all">, AppStatus[]> = {
+  attention: ["needs_attention", "failed", "external"],
+  queued: ["queued", "in_progress"],
+  submitted: ["submitted"],
+  dry_run: ["dry_run"],
+};
+
+export async function loadApplications(tab: ApplicationTab) {
+  await connection();
+  const rows = await db
+    .select({
+      id: application.id,
+      status: application.status,
+      error: application.error,
+      dryRun: application.dryRun,
+      attempts: application.attempts,
+      lastAttemptAt: application.lastAttemptAt,
+      submittedAt: application.submittedAt,
+      createdAt: application.createdAt,
+      jobId: job.id,
+      title: job.title,
+      company: job.company,
+      matchScore: job.matchScore,
+      url: job.url,
+    })
+    .from(application)
+    .innerJoin(job, eq(application.jobId, job.id))
+    .where(tab === "all" ? undefined : inArray(application.status, TAB_STATUSES[tab]))
+    .orderBy(desc(sql`coalesce(${application.lastAttemptAt}, ${application.createdAt})`))
+    .limit(300);
+  const counts = await db.select({ status: application.status, n: count() }).from(application).groupBy(application.status);
+  const byStatus = Object.fromEntries(counts.map((c) => [c.status, c.n])) as Partial<Record<AppStatus, number>>;
+  const tabCounts = Object.fromEntries(
+    APPLICATION_TABS.map((t) => [
+      t,
+      t === "all" ? counts.reduce((a, c) => a + c.n, 0) : TAB_STATUSES[t].reduce((a, s) => a + (byStatus[s] ?? 0), 0),
+    ]),
+  ) as Record<ApplicationTab, number>;
+  return { rows, counts: tabCounts };
+}
+
+export async function loadApplication(id: string) {
+  await connection();
+  const [row] = await db
+    .select({ app: application, job: { id: job.id, title: job.title, company: job.company, url: job.url, matchScore: job.matchScore } })
+    .from(application)
+    .innerJoin(job, eq(application.jobId, job.id))
+    .where(eq(application.id, id));
+  return row ?? null;
 }

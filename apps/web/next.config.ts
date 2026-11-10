@@ -11,7 +11,9 @@ try {
 const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
-  transpilePackages: ["@jf/core", "@jf/db", "@jf/cv", "@jf/discovery"],
+  transpilePackages: ["@jf/core", "@jf/db", "@jf/cv", "@jf/discovery", "@jf/apply"],
+  // Playwright launches browsers from node_modules paths; it must not be bundled.
+  serverExternalPackages: ["playwright", "playwright-core"],
   experimental: {
     // CV imports send PDFs through a server action.
     serverActions: { bodySizeLimit: "10mb" },

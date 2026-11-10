@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@jf/apply": "workspace:*",
     "@jf/core": "workspace:*",
     "@jf/db": "workspace:*",
     "@jf/discovery": "workspace:*",

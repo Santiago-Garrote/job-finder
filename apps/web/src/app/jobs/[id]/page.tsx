@@ -10,8 +10,11 @@ import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ago } from "@/lib/format";
 import { loadLlmChoices } from "@/server/llm";
-import { loadJob, loadValidProfile } from "@/server/queries";
+import { APPLICATION_STATUS, TONE_CLASS } from "@/lib/application-status";
+import { cn } from "@/lib/utils";
+import { loadApplyState, loadJob, loadValidProfile } from "@/server/queries";
 import { JobActions } from "../job-actions";
+import { ApplyOnLinkedIn } from "./apply-on-linkedin";
 import { FetchDescription } from "./fetch-description";
 import { TailorFromJob } from "./tailor-from-job";
 
@@ -26,9 +29,9 @@ export default function JobPage({ params }: PageProps<"/jobs/[id]">) {
 async function JobDetail({ params }: { params: PageProps<"/jobs/[id]">["params"] }) {
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
-  const [data, stored, llm] = await Promise.all([loadJob(id), loadValidProfile(), loadLlmChoices()]);
+  const [data, stored, llm, apply] = await Promise.all([loadJob(id), loadValidProfile(), loadLlmChoices(), loadApplyState()]);
   if (!data) notFound();
-  const { job, cvs } = data;
+  const { job, cvs, application } = data;
   const coverage = job.requirements && stored ? requirementCoverage(stored.profile, job.requirements) : null;
 
   return (
@@ -95,6 +98,42 @@ async function JobDetail({ params }: { params: PageProps<"/jobs/[id]">["params"]
               )}
             </CardContent>
           </Card>
+          {job.source === "linkedin" && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center justify-between gap-2">
+                  Apply on LinkedIn
+                  {application && (
+                    <Link
+                      href={`/applications/${application.id}`}
+                      className={cn("rounded-md px-2 py-0.5 text-xs font-medium", TONE_CLASS[APPLICATION_STATUS[application.status]!.tone])}
+                    >
+                      {APPLICATION_STATUS[application.status]!.label}
+                    </Link>
+                  )}
+                </CardTitle>
+                <CardDescription>
+                  {apply.settings.dryRun
+                    ? "Dry run is on: fills in every step with a tailored CV, then discards instead of sending. Turn it off in Settings once the answers look right."
+                    : "Sends a real application with a CV tailored to this job."}
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                {!apply.session ? (
+                  <p className="text-sm text-muted-foreground">
+                    Connect LinkedIn first: in a terminal, run <code className="font-mono text-xs">nix develop -c pnpm linkedin:login</code>{" "}
+                    and log in.
+                  </p>
+                ) : !job.description || !stored ? (
+                  <p className="text-sm text-muted-foreground">Needs the job description and your profile.</p>
+                ) : application?.status === "submitted" ? (
+                  <p className="text-sm text-muted-foreground">Already applied.</p>
+                ) : (
+                  <ApplyOnLinkedIn jobId={job.id} dryRun={apply.settings.dryRun} choices={llm.choices} automatic={llm.routes.answer ?? []} />
+                )}
+              </CardContent>
+            </Card>
+          )}
           {cvs.length > 0 && (
             <Card>
               <CardHeader>

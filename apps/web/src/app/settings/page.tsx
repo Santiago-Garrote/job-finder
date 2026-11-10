@@ -4,7 +4,8 @@ import { Suspense } from "react";
 import { Loading, PageHeader } from "@/components/page-header";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { loadLlmSettings, loadLlmUsage } from "@/server/queries";
+import { loadApplyState, loadLlmSettings, loadLlmUsage } from "@/server/queries";
+import { ApplySettingsForm } from "./apply-settings-form";
 import { LlmSettingsForm } from "./llm-settings-form";
 
 export const metadata: Metadata = { title: "Settings" };
@@ -14,9 +15,12 @@ export default function SettingsPage() {
     <>
       <PageHeader
         title="Settings"
-        description="Which AI providers job-finder uses for each task. When one fails or hits its limit, the next one in the list takes over."
+        description="How applications are sent, and which AI providers job-finder uses for each task."
       />
       <div className="grid gap-6">
+        <Suspense fallback={<Loading />}>
+          <ApplySection />
+        </Suspense>
         <Suspense fallback={<Loading />}>
           <LlmSection />
         </Suspense>
@@ -26,6 +30,11 @@ export default function SettingsPage() {
       </div>
     </>
   );
+}
+
+async function ApplySection() {
+  const { settings, session, today } = await loadApplyState();
+  return <ApplySettingsForm initial={settings} session={session} today={today} />;
 }
 
 async function LlmSection() {

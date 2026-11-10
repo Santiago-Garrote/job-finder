@@ -1,0 +1,246 @@
+import { writeFile } from "node:fs/promises";
+import path from "node:path";
+import { Profile, requirementCoverage, tailorCv, type JobPosting } from "@jf/core";
+import type { LlmProvider } from "@jf/core/llm";
+import { renderCvPdf } from "@jf/cv";
+import { application, cvVersion, job, profile, search, setApplySettings, type Db } from "@jf/db";
+import { and, desc, eq, gte, inArray, ne, sql } from "drizzle-orm";
+import { answerFields } from "./answer.ts";
+import { clearSessionInfo, openLinkedInBrowser } from "./browser.ts";
+import { easyApply, type EasyApplyOutcome } from "./easy-apply.ts";
+import { applicationDir } from "./storage.ts";
+
+export interface ApplyOptions {
+  dryRun: boolean;
+  headless: boolean;
+  log?: (message: string) => void;
+}
+
+export interface ApplyResult {
+  applicationId: string;
+  outcome: EasyApplyOutcome;
+}
+
+/** A run that hasn't finished within this long is considered crashed, not running. */
+const STALE_MS = 15 * 60_000;
+
+/** Rough language guess for the CV headings: Spanish postings get Spanish headings. */
+export function guessLang(text: string): "en" | "es" {
+  const es = text.match(/\b(de|la|el|que|para|con|los|las|experiencia|conocimientos|requisitos|empresa)\b/gi)?.length ?? 0;
+  const en = text.match(/\b(the|and|with|for|you|your|experience|requirements|team|our)\b/gi)?.length ?? 0;
+  return es > en ? "es" : "en";
+}
+
+async function loadProfile(db: Db) {
+  const [row] = await db.select().from(profile).where(eq(profile.id, 1));
+  const parsed = Profile.safeParse(row?.data);
+  return parsed.success && row ? { profile: parsed.data, version: row.version } : null;
+}
+
+/** The newest tailored CV for this job and profile version, or a new one. */
+async function ensureCv(db: Db, llm: LlmProvider, j: typeof job.$inferSelect, p: { profile: Profile; version: number }, log: (m: string) => void) {
+  const [existing] = await db
+    .select()
+    .from(cvVersion)
+    .where(and(eq(cvVersion.jobId, j.id), eq(cvVersion.kind, "tailored"), eq(cvVersion.profileVersion, p.version)))
+    .orderBy(desc(cvVersion.createdAt))
+    .limit(1);
+  if (existing) {
+    log("Using the CV already tailored for this job");
+    return existing;
+  }
+  log("Tailoring your CV for this job");
+  const posting: JobPosting = {
+    source: j.source,
+    externalId: j.externalId,
+    url: j.url,
+    company: j.company,
+    title: j.title,
+    location: j.location ?? undefined,
+    description: j.description!,
+  };
+  const result = await tailorCv(llm, p.profile, posting, j.requirements ?? undefined);
+  if (!j.requirements) {
+    await db
+      .update(job)
+      .set({ requirements: result.requirements, matchScore: requirementCoverage(p.profile, result.requirements).score, analyzedAt: new Date() })
+      .where(eq(job.id, j.id));
+  }
+  const [cv] = await db
+    .insert(cvVersion)
+    .values({
+      kind: "tailored",
+      jobId: j.id,
+      profileVersion: p.version,
+      lang: guessLang(j.description!),
+      document: result.document,
+      plan: result.plan,
+      issues: result.issues,
+      provider: result.provider,
+      model: result.model,
+    })
+    .returning();
+  return cv!;
+}
+
+/** Whether another application is being filled right now (the browser profile allows one at a time). */
+export async function applicationRunning(db: Db, exceptId?: string): Promise<boolean> {
+  const since = new Date(Date.now() - STALE_MS).toISOString();
+  const [row] = await db
+    .select({ id: application.id })
+    .from(application)
+    .where(
+      and(
+        eq(application.status, "in_progress"),
+        sql`${application.lastAttemptAt} > ${since}::timestamptz`,
+        exceptId ? ne(application.id, exceptId) : undefined,
+      ),
+    )
+    .limit(1);
+  return !!row;
+}
+
+/**
+ * Apply to one LinkedIn job with Easy Apply: tailor the CV (or reuse one), render it,
+ * fill the form, and record what happened. With `dryRun` everything is filled in but
+ * the application isn't sent.
+ */
+export async function applyToJob(db: Db, llm: LlmProvider, jobId: string, opts: ApplyOptions): Promise<ApplyResult> {
+  const log = opts.log ?? (() => {});
+  const [j] = await db.select().from(job).where(eq(job.id, jobId));
+  if (!j) throw new Error("That job no longer exists.");
+  if (j.source !== "linkedin") throw new Error("Only LinkedIn jobs can be applied to automatically for now.");
+  if (!j.description) throw new Error("Fetch this job's description first.");
+  const p = await loadProfile(db);
+  if (!p) throw new Error("Save your profile first.");
+
+  const [existing] = await db.select().from(application).where(eq(application.jobId, jobId));
+  if (existing?.status === "submitted") throw new Error("Already applied to this job.");
+  if (await applicationRunning(db, existing?.id)) throw new Error("Another application is being filled right now; try again in a minute.");
+
+  const now = new Date();
+  const [app] = existing
+    ? await db
+        .update(application)
+        .set({ status: "in_progress", attempts: sql`${application.attempts} + 1`, error: null, lastAttemptAt: now, dryRun: opts.dryRun })
+        .where(eq(application.id, existing.id))
+        .returning()
+    : await db.insert(application).values({ jobId, status: "in_progress", attempts: 1, lastAttemptAt: now, dryRun: opts.dryRun }).returning();
+  const appId = app!.id;
+
+  const finish = async (outcome: EasyApplyOutcome, extra: Partial<typeof application.$inferInsert> = {}) => {
+    const reason = "reason" in outcome ? outcome.reason : null;
+    const status =
+      outcome.status === "logged_out"
+        ? "queued"
+        : outcome.status === "blocked"
+          ? "needs_attention"
+          : outcome.status;
+    await db
+      .update(application)
+      .set({
+        status,
+        error: outcome.status === "logged_out" ? "Your LinkedIn login expired. Run `pnpm linkedin:login`, then retry." : reason,
+        lastAttemptAt: new Date(),
+        submittedAt: outcome.status === "submitted" ? new Date() : undefined,
+        ...extra,
+      })
+      .where(eq(application.id, appId));
+    if (outcome.status === "submitted" || (outcome.status === "cancelled" && /already applied/i.test(outcome.reason))) {
+      await db.update(job).set({ status: "applied" }).where(eq(job.id, jobId));
+    }
+    if (outcome.status === "cancelled" && /no longer accepts/i.test(outcome.reason)) {
+      await db.update(job).set({ status: "closed" }).where(eq(job.id, jobId));
+    }
+    if (outcome.status === "logged_out") await clearSessionInfo();
+    // A security check means LinkedIn is suspicious: stop all automatic applying until you look.
+    if (outcome.status === "blocked") await setApplySettings(db, { enabled: false });
+    return { applicationId: appId, outcome };
+  };
+
+  try {
+    const cv = await ensureCv(db, llm, j, p, log);
+    const dir = await applicationDir(appId);
+    const cvPath = path.join(dir, `${p.profile.basics.name} - CV.pdf`);
+    await writeFile(cvPath, await renderCvPdf(cv.document, { lang: cv.lang }));
+    await db.update(application).set({ cvVersionId: cv.id }).where(eq(application.id, appId));
+
+    const context = await openLinkedInBrowser({ headless: opts.headless });
+    try {
+      const page = context.pages()[0] ?? (await context.newPage());
+      const r = await easyApply(page, {
+        url: j.url,
+        cvPath,
+        dryRun: opts.dryRun,
+        dir,
+        log,
+        answer: (fields) => answerFields(fields, { profile: p.profile, llm, job: j }),
+      });
+      return await finish(r.outcome, { answers: r.answers, artifacts: { screenshots: r.screenshots } });
+    } finally {
+      await context.close().catch(() => {});
+    }
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    await db.update(application).set({ status: "failed", error: message.slice(0, 2000), lastAttemptAt: new Date() }).where(eq(application.id, appId));
+    throw e;
+  }
+}
+
+/** Local midnight, for "today" in daily caps. */
+const startOfToday = () => {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  return d;
+};
+
+/** Attempts (real or dry run) started today; the daily cap counts every one, since each opens LinkedIn. */
+export async function attemptsToday(db: Db): Promise<number> {
+  const [row] = await db
+    .select({ n: sql<number>`count(*)`.mapWith(Number) })
+    .from(application)
+    .where(and(gte(application.lastAttemptAt, startOfToday()), ne(application.status, "queued")));
+  return row?.n ?? 0;
+}
+
+/**
+ * Queue LinkedIn jobs from auto-apply searches that score at least the search's
+ * minimum and haven't been applied to, skipped or queued already.
+ */
+export async function queueMatches(db: Db): Promise<number> {
+  const rows = await db
+    .select({ id: job.id })
+    .from(job)
+    .innerJoin(search, eq(job.searchId, search.id))
+    .where(
+      and(
+        eq(search.autoApply, true),
+        eq(job.source, "linkedin"),
+        inArray(job.status, ["new", "shortlisted"]),
+        sql`${job.description} <> ''`,
+        sql`${job.matchScore} >= ${search.minScore}`,
+        // A posting that names no requirements scores 100% without saying anything; don't auto-apply on that.
+        sql`jsonb_array_length(coalesce(${job.requirements}->'mustHave', '[]'::jsonb)) + jsonb_array_length(coalesce(${job.requirements}->'niceToHave', '[]'::jsonb)) > 0`,
+        sql`not exists (select 1 from ${application} where ${application.jobId} = ${job.id})`,
+      ),
+    );
+  if (!rows.length) return 0;
+  const inserted = await db
+    .insert(application)
+    .values(rows.map((r) => ({ jobId: r.id })))
+    .onConflictDoNothing()
+    .returning({ id: application.id });
+  return inserted.length;
+}
+
+/** The queued application to try next: best match first. */
+export async function nextQueued(db: Db) {
+  const [row] = await db
+    .select({ id: application.id, jobId: application.jobId, title: job.title, company: job.company })
+    .from(application)
+    .innerJoin(job, eq(application.jobId, job.id))
+    .where(and(eq(application.status, "queued"), eq(job.source, "linkedin")))
+    .orderBy(sql`${job.matchScore} desc nulls last`, application.createdAt)
+    .limit(1);
+  return row ?? null;
+}

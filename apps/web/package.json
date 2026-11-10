@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
+    "@jf/apply": "workspace:*",
     "@jf/core": "workspace:*",
     "@jf/cv": "workspace:*",
     "@jf/db": "workspace:*",

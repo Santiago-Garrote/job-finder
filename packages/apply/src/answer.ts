@@ -1,0 +1,212 @@
+import { totalYearsOfExperience, type Profile, type ScreeningAnswer } from "@jf/core";
+import type { LlmProvider } from "@jf/core/llm";
+import type { FormAnswer } from "@jf/db";
+import { z } from "zod";
+
+export type FieldKind = "text" | "number" | "textarea" | "select" | "radio" | "checkbox" | "file" | "typeahead";
+
+/** A form field as read from the page. */
+export interface FormField {
+  /** Stable within one form step; used to find the element again. */
+  key: string;
+  label: string;
+  kind: FieldKind;
+  required: boolean;
+  /** Choices for select / radio / checkbox groups. */
+  options: string[];
+  /** What's already filled in (LinkedIn pre-fills contact details). */
+  value: string;
+}
+
+export type Resolution =
+  | { key: string; value: string; source: FormAnswer["source"]; basis?: string }
+  /** No truthful answer; a required field with this stops the application. */
+  | { key: string; value: null; reason: string };
+
+const norm = (s: string) =>
+  s
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/[^a-z0-9+#. ]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+const STOPWORDS = new Set(
+  "a an the of in on at to for with and or do does you your are is have has be will would how many what which this that please our from de del la el en los las y o tu su con para que cual cuantos".split(" "),
+);
+const words = (s: string) => new Set(norm(s).split(" ").filter((w) => w && !STOPWORDS.has(w)));
+
+/** Word overlap between two questions, 0–1 (Jaccard on content words). */
+export function similarity(a: string, b: string): number {
+  const A = words(a);
+  const B = words(b);
+  if (!A.size || !B.size) return 0;
+  let shared = 0;
+  for (const w of A) if (B.has(w)) shared++;
+  return shared / (A.size + B.size - shared);
+}
+
+/** The saved screening answer for a question, if one clearly matches. */
+export function matchScreening(label: string, answers: ScreeningAnswer[]): ScreeningAnswer | null {
+  let best: { a: ScreeningAnswer; score: number } | null = null;
+  for (const a of answers) {
+    const score = Math.max(...[a.question, ...a.aliases].map((q) => (norm(q) === norm(label) ? 1 : similarity(q, label))));
+    if (!best || score > best.score) best = { a, score };
+  }
+  return best && best.score >= 0.6 ? best.a : null;
+}
+
+/** The option that best matches a desired answer ("Yes" → "Yes", "3" → "3-5 years"…). */
+export function pickOption(options: string[], wanted: string): string | null {
+  const w = norm(wanted);
+  const exact = options.find((o) => norm(o) === w);
+  if (exact) return exact;
+  const yes = /^(yes|si|true)$/.test(w);
+  const no = /^(no|false)$/.test(w);
+  if (yes || no) return options.find((o) => (yes ? /^(yes|si)\b/ : /^no\b/).test(norm(o))) ?? null;
+  const n = Number(w);
+  if (Number.isFinite(n)) {
+    // Ranges like "3-5", "1 to 2 years", "10+".
+    for (const o of options) {
+      const nums = norm(o).match(/\d+(\.\d+)?/g)?.map(Number) ?? [];
+      if (nums.length >= 2 && n >= nums[0]! && n <= nums[1]!) return o;
+      if (nums.length === 1 && /\+|or more|more than|mas de/.test(norm(o)) && n >= nums[0]!) return o;
+      if (nums.length === 1 && nums[0] === n) return o;
+    }
+  }
+  return options.find((o) => norm(o).includes(w) || w.includes(norm(o))) ?? null;
+}
+
+/** Contact and profile-link fields answered straight from the profile. */
+function contactAnswer(f: FormField, p: Profile): string | null {
+  const l = norm(f.label);
+  const [first, ...rest] = p.basics.name.trim().split(/\s+/);
+  const link = (re: RegExp) => p.basics.links.find((x) => re.test(x.label) || re.test(x.url))?.url ?? null;
+  if (/\bemail\b|correo/.test(l)) return p.basics.email;
+  if (/country code|codigo de pais/.test(l)) return null;
+  if (/\b(mobile|phone|telefono|celular)\b/.test(l)) return p.basics.phone ?? null;
+  if (/^(first name|given name|nombre)$/.test(l)) return first ?? null;
+  if (/^(last name|family name|surname|apellidos?)$/.test(l)) return rest.join(" ") || null;
+  if (/^(full name|name|nombre completo)$/.test(l)) return p.basics.name;
+  if (/\b(city|location|ciudad|ubicacion)\b/.test(l) && !/relocat/.test(l)) return p.basics.location ?? null;
+  if (/linkedin/.test(l) && /(url|profile|perfil)/.test(l)) return link(/linkedin/i);
+  if (/github/.test(l)) return link(/github/i);
+  if (/(portfolio|website|personal site|sitio web)/.test(l)) return link(/portfolio|website|site|web/i) ?? link(/github/i);
+  return null;
+}
+
+const AiAnswers = z.object({
+  answers: z.array(
+    z.object({
+      key: z.string(),
+      /** Exact option text for choice fields; digits only for number fields; null when the facts don't say. */
+      value: z.string().nullable(),
+      basis: z.string().describe("Which fact the answer rests on, or why it's unknown"),
+    }),
+  ),
+});
+
+const ANSWER_SYSTEM = `You fill in job application forms for a candidate, using ONLY the facts provided.
+Rules:
+- Never invent experience, skills, certifications, legal status, salary or availability. Wrong answers are visible to employers.
+- Work authorization, visa/sponsorship, relocation, salary, notice period, start date, security clearance, disability, gender, ethnicity, veteran status: answer only from the candidate's saved answers; otherwise value = null.
+- "How many years of experience with X": add up the candidate's dated experiences that use X (rounded down to whole years). If X appears nowhere in the facts, answer "0".
+- Language proficiency: use the languages listed.
+- For choice fields, value must be exactly one of the options given. For number fields, digits only.
+- Yes/no about having a skill or degree: "Yes" only if the facts show it.
+- If unsure, value = null. Leaving a field for the candidate is always acceptable; a false answer is not.`;
+
+function facts(p: Profile): string {
+  const lines = [
+    `Name: ${p.basics.name}`,
+    p.basics.location && `Location: ${p.basics.location}`,
+    `Headline: ${p.basics.headline}`,
+    `Total professional experience: ${totalYearsOfExperience(p)} years`,
+    "Experience:",
+    ...p.experiences.map((e) => {
+      const skills = [...new Set(e.bullets.flatMap((b) => b.skills))];
+      return `- ${e.title} at ${e.company}, ${e.start} to ${e.end ?? "present"}${skills.length ? `; used: ${skills.join(", ")}` : ""}\n${e.bullets.map((b) => `  • ${b.text}`).join("\n")}`;
+    }),
+    p.projects.length ? "Projects:" : "",
+    ...p.projects.map((x) => `- ${x.name}: ${x.description}${x.skills.length ? ` (${x.skills.join(", ")})` : ""}`),
+    "Skills:",
+    ...p.skills.map((s) => `- ${s.name}${s.level ? ` (${s.level})` : ""}${s.years != null ? `, ${s.years} years` : ""}`),
+    "Education:",
+    ...p.education.map((e) => `- ${e.degree}${e.field ? `, ${e.field}` : ""} — ${e.institution}${e.end ? ` (${e.end})` : ""}`),
+    "Languages:",
+    ...p.languages.map((l) => `- ${l.name}: ${l.level}`),
+    p.certifications.length ? "Certifications:" : "",
+    ...p.certifications.map((c) => `- ${c.name}${c.issuer ? ` (${c.issuer})` : ""}`),
+    "Saved answers to common questions:",
+    ...(p.screeningAnswers.length ? p.screeningAnswers.map((a) => `- ${a.question}: ${a.answer}`) : ["(none)"]),
+  ];
+  return lines.filter(Boolean).join("\n");
+}
+
+/**
+ * Answers form fields: pre-filled values are kept, then contact details, then saved
+ * screening answers, then one AI call for whatever is left. Anything without a
+ * truthful answer comes back with value null.
+ */
+export async function answerFields(
+  fields: FormField[],
+  ctx: { profile: Profile; llm: LlmProvider; job: { title: string; company: string } },
+): Promise<Resolution[]> {
+  const out = new Map<string, Resolution>();
+  const rest: FormField[] = [];
+  for (const f of fields) {
+    if (f.kind === "file") continue; // the CV upload is handled by the filler
+    if (f.value && f.kind !== "checkbox") {
+      out.set(f.key, { key: f.key, value: f.value, source: "prefilled" });
+      continue;
+    }
+    const contact = contactAnswer(f, ctx.profile);
+    if (contact) {
+      const v = f.options.length ? pickOption(f.options, contact) : contact;
+      if (v) {
+        out.set(f.key, { key: f.key, value: v, source: "contact" });
+        continue;
+      }
+    }
+    const saved = matchScreening(f.label, ctx.profile.screeningAnswers);
+    if (saved) {
+      const v = f.options.length ? pickOption(f.options, saved.answer) : saved.answer;
+      if (v) {
+        out.set(f.key, { key: f.key, value: v, source: "screening", basis: saved.question });
+        continue;
+      }
+    }
+    rest.push(f);
+  }
+
+  if (rest.length) {
+    const res = await ctx.llm.generateObject({
+      task: "answer",
+      system: ANSWER_SYSTEM,
+      prompt: [
+        `Job: ${ctx.job.title} at ${ctx.job.company}`,
+        "",
+        "Candidate facts:",
+        facts(ctx.profile),
+        "",
+        "Fields to fill (JSON):",
+        JSON.stringify(rest.map((f) => ({ key: f.key, question: f.label, type: f.kind, options: f.options.length ? f.options : undefined }))),
+      ].join("\n"),
+      schema: AiAnswers,
+      schemaName: "form_answers",
+      maxTokens: 2000,
+    });
+    for (const f of rest) {
+      const a = res.object.answers.find((x) => x.key === f.key);
+      if (!a?.value) {
+        out.set(f.key, { key: f.key, value: null, reason: a?.basis || "no answer in your profile" });
+        continue;
+      }
+      // Hold the model to the field's shape: real options, real numbers.
+      const value = f.options.length ? pickOption(f.options, a.value) : f.kind === "number" ? (a.value.match(/\d+(\.\d+)?/)?.[0] ?? null) : a.value;
+      out.set(f.key, value ? { key: f.key, value, source: "ai", basis: a.basis } : { key: f.key, value: null, reason: `answer "${a.value}" doesn't fit the field` });
+    }
+  }
+  return fields.filter((f) => out.has(f.key)).map((f) => out.get(f.key)!);
+}
