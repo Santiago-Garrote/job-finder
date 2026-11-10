@@ -2,7 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { extractRequirements, importProfile, requirementCoverage, tailorCv, type JobPosting, type JobRequirements } from "@jf/core";
 import { applyToJob, readSessionInfo, type EasyApplyOutcome } from "@jf/apply";
-import { analyzePending, awaitingDescription, describeJob, pausedUntil, runSearch } from "@jf/discovery";
+import { analyzePending, awaitingApplyCheck, awaitingDescription, describeJob, pausedUntil, runSearch } from "@jf/discovery";
 import { cvVersion, getApplySettings, job } from "@jf/db";
 import { asc, eq, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
@@ -173,26 +173,40 @@ export async function runDescribe(formData: FormData, emit: Emit) {
   emit({ type: "done" });
 }
 
-/** Extra gap between jobs in "Fetch all", on top of the fetch's own pause and the AI call. */
-const FETCH_ALL_GAP_MS = () => 5000 + Math.random() * 5000;
+/**
+ * Extra gap between jobs in "Fetch all" / "Check all", on top of the fetch's own 3–7s
+ * pause. LinkedIn refuses about 8 requests in a minute or two however they're spread,
+ * so bulk runs go at roughly one job per 40–60s.
+ */
+const FETCH_ALL_GAP_MS = () => 35_000 + Math.random() * 18_000;
+
+const FETCH_KIND = {
+  descriptions: { where: awaitingDescription, noun: "descriptions", none: "No jobs are waiting for a description." },
+  checks: { where: awaitingApplyCheck, noun: "Easy Apply checks", none: "Every job has been checked for Easy Apply." },
+} as const;
 
 /**
- * Fetch every waiting LinkedIn description, shortlisted jobs first, reading and scoring
- * each as it arrives. Paced to stay under LinkedIn's burst limit; stops at a refusal.
+ * Fetch the LinkedIn page of every waiting job, shortlisted first, one at a time and
+ * paced to stay under LinkedIn's burst limit; stops at a refusal. "descriptions" also
+ * reads and scores each new offer; "checks" only records Easy Apply vs company site.
  */
-export async function runDescribeAll(formData: FormData, emit: Emit) {
+export async function runFetchAll(formData: FormData, emit: Emit, kind: keyof typeof FETCH_KIND) {
+  const k = FETCH_KIND[kind];
   const waiting = await db
     .select({ id: job.id, title: job.title, company: job.company })
     .from(job)
-    .where(awaitingDescription())
+    .where(k.where())
     .orderBy(sql`${job.status} = 'shortlisted' desc`, asc(job.discoveredAt));
-  if (!waiting.length) return emit({ type: "error", message: "No jobs are waiting for a description." });
+  if (!waiting.length) return emit({ type: "error", message: k.none });
 
-  emit({ type: "info", label: `${waiting.length} jobs, about 15 seconds each. You can leave this page; it keeps going.` });
+  emit({
+    type: "info",
+    label: `${waiting.length} jobs, about a minute each (LinkedIn refuses faster bursts), so roughly ${Math.ceil(waiting.length * 0.85)} minutes. You can leave this page; it keeps going.`,
+  });
   if (await pausedUntil(db, "linkedin")) emit({ type: "info", label: "LinkedIn refused recently; trying anyway" });
-  const llm = await getLlm({ override: overrideFrom(formData), emit });
+  const llm = kind === "descriptions" ? await getLlm({ override: overrideFrom(formData), emit }) : null;
   let fetched = 0;
-  let readOffers = true;
+  const methods = { easy_apply: 0, offsite: 0, unknown: 0 };
   for (const [i, j] of waiting.entries()) {
     if (i > 0) await new Promise((r) => setTimeout(r, FETCH_ALL_GAP_MS()));
     emit({ type: "step", label: `${i + 1}/${waiting.length}: ${j.title} · ${j.company}` });
@@ -202,7 +216,7 @@ export async function runDescribeAll(formData: FormData, emit: Emit) {
       revalidatePath("/jobs");
       return emit({
         type: "error",
-        message: `LinkedIn refused after ${fetched} descriptions. The worker continues with the other ${waiting.length - i} after ${at}.`,
+        message: `LinkedIn refused after ${fetched} ${k.noun}. The worker continues with the other ${waiting.length - i} after ${at}.`,
       });
     }
     if (r.status === "gone") {
@@ -214,16 +228,20 @@ export async function runDescribeAll(formData: FormData, emit: Emit) {
       continue;
     }
     fetched++;
-    if (readOffers) {
+    const [row] = await db.select({ applyMethod: job.applyMethod }).from(job).where(eq(job.id, j.id));
+    const method = row?.applyMethod ?? "unknown";
+    methods[method]++;
+    emit({ type: "info", label: method === "easy_apply" ? "Easy Apply" : method === "offsite" ? "Applies on the company site" : "Couldn't tell how it's applied to" });
+    if (llm) {
       const a = await analyzePending(db, llm, { jobId: j.id, log: (label) => emit({ type: "info", label }) });
-      if (a.rateLimited) {
-        readOffers = false;
-        emit({ type: "info", label: "Every AI provider is at its limit; still fetching, the worker reads them later." });
-      }
+      if (a.rateLimited) emit({ type: "info", label: "Every AI provider is at its limit; the worker reads the rest later." });
     }
   }
   revalidatePath("/jobs");
-  emit({ type: "info", label: `Fetched ${fetched} of ${waiting.length}` });
+  emit({
+    type: "info",
+    label: `Done: ${fetched} of ${waiting.length} · ${methods.easy_apply} Easy Apply, ${methods.offsite} company site${methods.unknown ? `, ${methods.unknown} unclear` : ""}`,
+  });
   emit({ type: "done" });
 }
 

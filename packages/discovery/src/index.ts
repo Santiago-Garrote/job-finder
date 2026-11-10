@@ -6,6 +6,6 @@ export * from "./query.ts";
 export { parseAshby } from "./sources/ashby.ts";
 export { parseGreenhouse } from "./sources/greenhouse.ts";
 export { parseLever } from "./sources/lever.ts";
-export { parseLinkedInJob, parseLinkedInSearch, searchUrl } from "./sources/linkedin.ts";
+export { parseApplyMethod, parseLinkedInJob, parseLinkedInSearch, searchUrl, type ApplyMethod } from "./sources/linkedin.ts";
 export type { Listing } from "./sources/types.ts";
 export * from "./backoff.ts";

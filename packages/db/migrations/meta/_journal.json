@@ -43,6 +43,13 @@
       "when": 1794324455679,
       "tag": "0005_cute_brood",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1794327665551,
+      "tag": "0006_modern_korg",
+      "breakpoints": true
     }
   ]
 }

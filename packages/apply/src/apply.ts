@@ -155,6 +155,9 @@ export async function applyToJob(db: Db, llm: LlmProvider, jobId: string, opts: 
       const page = context.pages()[0] ?? (await context.newPage());
       // Check for Easy Apply first, so a posting that can't be applied to costs no AI call.
       const opened = await openJob(page, { url: j.url, dir, log });
+      // What the logged-in page shows is authoritative; correct the label from the public page.
+      const seen = opened.done ? (opened.done.outcome.status === "external" ? "offsite" : null) : "easy_apply";
+      if (seen && seen !== j.applyMethod) await db.update(job).set({ applyMethod: seen }).where(eq(job.id, jobId));
       if (opened.done) {
         return await finish(opened.done.outcome, { answers: opened.done.answers, artifacts: { screenshots: opened.done.screenshots } });
       }
@@ -210,6 +213,8 @@ export async function queueMatches(db: Db): Promise<number> {
         eq(search.autoApply, true),
         eq(job.source, "linkedin"),
         inArray(job.status, ["new", "shortlisted"]),
+        // Company-site postings would only use up the daily cap.
+        sql`${job.applyMethod} is distinct from 'offsite'`,
         sql`${job.description} <> ''`,
         sql`${job.matchScore} >= ${search.minScore}`,
         // A posting that names no requirements scores 100% without saying anything; don't auto-apply on that.

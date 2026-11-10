@@ -6,7 +6,7 @@ import { LinkedInQuery, SearchFilters } from "./query.ts";
 import { parseAshby } from "./sources/ashby.ts";
 import { parseGreenhouse } from "./sources/greenhouse.ts";
 import { parseLever } from "./sources/lever.ts";
-import { listLinkedIn, parseLinkedInJob, parseLinkedInSearch, searchUrl } from "./sources/linkedin.ts";
+import { listLinkedIn, parseApplyMethod, parseLinkedInJob, parseLinkedInSearch, searchUrl } from "./sources/linkedin.ts";
 import { SourceError } from "./sources/types.ts";
 
 // Real responses captured 2026-11-10 (trimmed), so parsers are tested against what the sites send.
@@ -54,6 +54,13 @@ describe("parsers", () => {
     const description = parseLinkedInJob(fixture("linkedin-job.html"));
     expect(description.length).toBeGreaterThan(300);
     expect(description).toMatch(/Seniority level: /);
+  });
+
+  it("LinkedIn: tells Easy Apply from company-site postings on the public page", () => {
+    expect(parseApplyMethod(fixture("linkedin-job.html"))).toBe("offsite");
+    const easy = '<button class="top-card-layout__cta top-card-layout__cta--primary btn-md btn-primary">Apply</button>';
+    expect(parseApplyMethod(easy)).toBe("easy_apply");
+    expect(parseApplyMethod("<main>No longer accepting applications</main>")).toBe("unknown");
   });
 
   it("LinkedIn: builds the guest search URL", () => {

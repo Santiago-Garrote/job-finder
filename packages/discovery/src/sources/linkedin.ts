@@ -45,6 +45,19 @@ export function parseLinkedInSearch(html: string, remoteSearch = false): Listing
     .filter((l) => l.title && l.company);
 }
 
+export type ApplyMethod = "easy_apply" | "offsite" | "unknown";
+
+/**
+ * Whether the posting uses Easy Apply or sends you to the company's site. The public
+ * page marks offsite applies on its Apply button; any other Apply button is Easy Apply.
+ * A wrong guess is corrected the first time an application opens the job.
+ */
+export function parseApplyMethod(html: string): ApplyMethod {
+  if (/offsite-apply-icon|apply-link-offsite/.test(html)) return "offsite";
+  if (/top-card-layout__cta--primary|easy apply|solicitud sencilla/i.test(html)) return "easy_apply";
+  return "unknown";
+}
+
 /** Description plus the "Seniority level / Employment type" criteria list. */
 export function parseLinkedInJob(html: string): string {
   const $ = cheerio.load(html);
@@ -104,8 +117,9 @@ export async function listLinkedIn(q: LinkedInQuery, ctx: SourceContext): Promis
   return { listings: [...seen.values()].slice(0, q.maxResults), throttled };
 }
 
-export async function describeLinkedIn(externalId: string, ctx: SourceContext): Promise<string> {
+/** The job page: its description and how it's applied to. */
+export async function describeLinkedIn(externalId: string, ctx: SourceContext): Promise<{ description: string; applyMethod: ApplyMethod }> {
   await pause(ctx);
   const { html } = await getHtml(ctx, `${BASE}/jobPosting/${externalId}`);
-  return parseLinkedInJob(html);
+  return { description: parseLinkedInJob(html), applyMethod: parseApplyMethod(html) };
 }

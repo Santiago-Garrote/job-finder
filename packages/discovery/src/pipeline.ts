@@ -166,6 +166,13 @@ export const awaitingDescription = (searchId?: string | typeof search.id) =>
     searchId ? eq(job.searchId, searchId) : undefined,
   );
 
+/**
+ * LinkedIn jobs with a description but not yet checked for Easy Apply (fetched before
+ * the check existed). Fetching the page again fills it in.
+ */
+export const awaitingApplyCheck = () =>
+  and(eq(job.source, "linkedin"), sql`${job.description} <> ''`, isNull(job.applyMethod), notInArray(job.status, ["closed", "skipped"]));
+
 async function waitingCount(db: Db, searchId?: string) {
   const [w] = await db.select({ n: sql<number>`count(*)`.mapWith(Number) }).from(job).where(awaitingDescription(searchId));
   return w?.n ?? 0;
@@ -178,11 +185,11 @@ async function describeMissing(db: Db, ctx: SourceContext, opts: { where: SQL | 
   for (const j of missing) {
     ctx.log(`Reading ${j.title} · ${j.company}`);
     try {
-      const description = await describeLinkedIn(j.externalId, ctx);
+      const { description, applyMethod } = await describeLinkedIn(j.externalId, ctx);
       // An empty page means the posting was taken down.
       await db
         .update(job)
-        .set(description ? { description } : { description: "", status: "closed" })
+        .set(description ? { description, applyMethod } : { description: "", status: "closed" })
         .where(eq(job.id, j.id));
       if (description) out.described++;
     } catch (e) {
@@ -207,7 +214,7 @@ export async function describeNext(db: Db, opts: RunOptions = {}): Promise<{ des
     sleep: opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms))),
   };
   if (await pausedUntil(db, "linkedin")) return { described: 0, waiting: await waitingCount(db) };
-  const d = await describeMissing(db, ctx, { where: awaitingDescription(), limit: 1 });
+  const d = await describeMissing(db, ctx, { where: or(awaitingDescription(), awaitingApplyCheck()), limit: 1 });
   if (d.throttled) ctx.log(`LinkedIn is throttling requests; paused until ${time(await recordThrottle(db, "linkedin"))}`);
   else if (d.described) await clearThrottle(db, "linkedin");
   for (const e of d.errors) ctx.log(e);
@@ -228,7 +235,7 @@ export async function describeJob(db: Db, jobId: string, opts: RunOptions = {}):
     sleep: opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms))),
   };
   // Asked for explicitly, so fetch it whatever its status.
-  const d = await describeMissing(db, ctx, { where: and(eq(job.id, jobId), eq(job.source, "linkedin"), isNull(job.description)), limit: 1 });
+  const d = await describeMissing(db, ctx, { where: and(eq(job.id, jobId), eq(job.source, "linkedin"), or(isNull(job.description), isNull(job.applyMethod))), limit: 1 });
   if (d.throttled) return { status: "throttled", until: await recordThrottle(db, "linkedin") };
   if (d.errors[0]) return { status: "failed", error: d.errors[0] };
   if (!d.described) return { status: "gone" };

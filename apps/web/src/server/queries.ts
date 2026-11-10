@@ -2,7 +2,7 @@ import "server-only";
 import { Profile, type ProfileInput } from "@jf/core";
 import { application, cvVersion, getApplySettings, getLlmConfig, job, llmCall, profile, search, type applicationStatus } from "@jf/db";
 import { attemptsToday, readSessionInfo } from "@jf/apply";
-import { awaitingDescription, pausedSources } from "@jf/discovery";
+import { awaitingApplyCheck, awaitingDescription, pausedSources } from "@jf/discovery";
 import { count, desc, eq, getTableColumns, gte, inArray, sql } from "drizzle-orm";
 import { connection } from "next/server";
 import { db } from "./db";
@@ -131,7 +131,7 @@ export async function loadSearch(id: string) {
   return row ?? null;
 }
 
-export const JOB_TABS = ["new", "unfetched", "shortlisted", "applied", "skipped", "all"] as const;
+export const JOB_TABS = ["new", "unfetched", "unchecked", "shortlisted", "applied", "skipped", "all"] as const;
 export type JobTab = (typeof JOB_TABS)[number];
 
 export async function loadJobs(tab: JobTab) {
@@ -147,6 +147,7 @@ export async function loadJobs(tab: JobTab) {
       url: job.url,
       status: job.status,
       matchScore: job.matchScore,
+      applyMethod: job.applyMethod,
       analyzed: sql<boolean>`${job.requirements} is not null`,
       analyzeAttempts: job.analyzeAttempts,
       postedAt: job.postedAt,
@@ -154,15 +155,19 @@ export async function loadJobs(tab: JobTab) {
       cvs: sql<number>`(select count(*) from ${cvVersion} where ${cvVersion.jobId} = ${job.id})`.mapWith(Number),
     })
     .from(job)
-    .where(tab === "all" ? undefined : tab === "unfetched" ? awaitingDescription() : eq(job.status, tab))
+    .where(
+      tab === "all" ? undefined : tab === "unfetched" ? awaitingDescription() : tab === "unchecked" ? awaitingApplyCheck() : eq(job.status, tab),
+    )
     .orderBy(sql`${job.matchScore} desc nulls last`, desc(job.discoveredAt))
     .limit(300);
   const counts = await db.select({ status: job.status, n: count() }).from(job).groupBy(job.status);
   const [unfetched] = await db.select({ n: count() }).from(job).where(awaitingDescription());
+  const [unchecked] = await db.select({ n: count() }).from(job).where(awaitingApplyCheck());
   return {
     rows,
-    counts: Object.fromEntries(counts.map((c) => [c.status, c.n])) as Partial<Record<Exclude<JobTab, "unfetched">, number>>,
+    counts: Object.fromEntries(counts.map((c) => [c.status, c.n])) as Partial<Record<Exclude<JobTab, "unfetched" | "unchecked">, number>>,
     unfetched: unfetched?.n ?? 0,
+    unchecked: unchecked?.n ?? 0,
   };
 }
 

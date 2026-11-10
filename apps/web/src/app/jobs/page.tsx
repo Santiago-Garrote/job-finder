@@ -9,6 +9,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { ago } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { JOB_TABS, loadJobs, type JobTab } from "@/server/queries";
+import { ApplyMethodBadge } from "./apply-method";
 import { FetchAll } from "./fetch-all";
 import { JobActions } from "./job-actions";
 import { Score } from "./score";
@@ -18,6 +19,7 @@ export const metadata: Metadata = { title: "Jobs" };
 const TAB_LABEL: Record<JobTab, string> = {
   new: "New",
   unfetched: "Unfetched",
+  unchecked: "Unchecked",
   shortlisted: "Shortlisted",
   applied: "Applied",
   skipped: "Skipped",
@@ -38,7 +40,7 @@ export default function JobsPage({ searchParams }: PageProps<"/jobs">) {
 async function JobList({ searchParams }: { searchParams: PageProps<"/jobs">["searchParams"] }) {
   const { status } = await searchParams;
   const tab: JobTab = JOB_TABS.includes(status as JobTab) ? (status as JobTab) : "new";
-  const { rows, counts, unfetched } = await loadJobs(tab);
+  const { rows, counts, unfetched, unchecked } = await loadJobs(tab);
   const total = Object.values(counts).reduce((a, b) => a + (b ?? 0), 0);
 
   return (
@@ -53,11 +55,12 @@ async function JobList({ searchParams }: { searchParams: PageProps<"/jobs">["sea
               t === tab && "bg-muted text-foreground",
             )}
           >
-            {TAB_LABEL[t]} <span className="tabular-nums opacity-70">{t === "all" ? total : t === "unfetched" ? unfetched : (counts[t] ?? 0)}</span>
+            {TAB_LABEL[t]} <span className="tabular-nums opacity-70">{t === "all" ? total : t === "unfetched" ? unfetched : t === "unchecked" ? unchecked : (counts[t] ?? 0)}</span>
           </Link>
         ))}
       </nav>
-      {tab === "unfetched" && <FetchAll count={unfetched} />}
+      {tab === "unfetched" && <FetchAll kind="descriptions" count={unfetched} />}
+      {tab === "unchecked" && <FetchAll kind="checks" count={unchecked} />}
       <Card>
         <CardContent>
           {rows.length === 0 ? (
@@ -94,6 +97,7 @@ async function JobList({ searchParams }: { searchParams: PageProps<"/jobs">["sea
                       <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
                         <span>{j.company}</span>
                         <span>· {j.source}</span>
+                        <ApplyMethodBadge method={j.applyMethod} />
                         {j.cvs > 0 && <Badge variant="secondary">{j.cvs} CV{j.cvs > 1 ? "s" : ""}</Badge>}
                       </div>
                     </TableCell>

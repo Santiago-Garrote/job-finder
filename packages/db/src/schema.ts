@@ -48,6 +48,9 @@ export const search = pgTable("search", {
   createdAt: createdAt(),
 });
 
+/** How a LinkedIn job is applied to: in LinkedIn (Easy Apply) or on the company's site. Null = not checked yet. */
+export const applyMethod = pgEnum("apply_method", ["easy_apply", "offsite", "unknown"]);
+
 export const jobStatus = pgEnum("job_status", ["new", "shortlisted", "skipped", "applied", "closed"]);
 
 export const job = pgTable(
@@ -62,6 +65,7 @@ export const job = pgTable(
     title: text("title").notNull(),
     location: text("location"),
     remote: boolean("remote"),
+    applyMethod: applyMethod("apply_method"),
     /** Null until fetched (LinkedIn lists postings without it); "" when the posting was gone. */
     description: text("description"),
     postedAt: timestamp("posted_at", { withTimezone: true }),

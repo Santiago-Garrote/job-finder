@@ -14,6 +14,7 @@ import { APPLICATION_STATUS, TONE_CLASS } from "@/lib/application-status";
 import { cn } from "@/lib/utils";
 import { loadApplyState, loadJob, loadValidProfile } from "@/server/queries";
 import { JobActions } from "../job-actions";
+import { ApplyMethodBadge } from "../apply-method";
 import { ApplyOnLinkedIn } from "./apply-on-linkedin";
 import { FetchDescription } from "./fetch-description";
 import { TailorFromJob } from "./tailor-from-job";
@@ -41,6 +42,7 @@ async function JobDetail({ params }: { params: PageProps<"/jobs/[id]">["params"]
         description={
           <span className="flex flex-wrap items-center gap-2">
             {job.remote && <Badge variant="outline">Remote</Badge>}
+            <ApplyMethodBadge method={job.applyMethod} />
             {job.location && <span>{job.location}</span>}
             <span>· {job.source} · posted {ago(job.postedAt ?? job.discoveredAt).replace(/^(?=[A-Z])/, "in ")}</span>
           </span>
@@ -128,6 +130,11 @@ async function JobDetail({ params }: { params: PageProps<"/jobs/[id]">["params"]
                   <p className="text-sm text-muted-foreground">Needs the job description and your profile.</p>
                 ) : application?.status === "submitted" ? (
                   <p className="text-sm text-muted-foreground">Already applied.</p>
+                ) : job.applyMethod === "offsite" ? (
+                  <p className="text-sm text-muted-foreground">
+                    This posting applies on the company's own site, not with Easy Apply. Use <span className="font-medium">Posting</span>{" "}
+                    above and apply there with a tailored CV.
+                  </p>
                 ) : (
                   <ApplyOnLinkedIn jobId={job.id} dryRun={apply.settings.dryRun} choices={llm.choices} automatic={llm.routes.answer ?? []} />
                 )}
