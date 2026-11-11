@@ -1,5 +1,5 @@
 import "server-only";
-import { Profile, type ProfileInput } from "@jf/core";
+import { computeMetrics, Profile, type ProfileInput } from "@jf/core";
 import {
   application,
   applicationEvent,
@@ -85,6 +85,30 @@ export async function loadOverview() {
     submitted: apps?.n ?? 0,
     settings,
   };
+}
+
+/** The funnel and rates for the dashboard: every job, application and event, computed in memory. */
+export async function loadMetrics() {
+  await connection();
+  const [jobs, applications, events, settings] = await Promise.all([
+    db
+      .select({
+        id: job.id,
+        source: job.source,
+        applyMethod: job.applyMethod,
+        matchScore: job.matchScore,
+        minScore: sql<number>`coalesce(${search.minScore}, 60)`.mapWith(Number),
+      })
+      .from(job)
+      .leftJoin(search, eq(search.id, job.searchId)),
+    db
+      .select({ id: application.id, jobId: application.jobId, status: application.status, submittedAt: application.submittedAt, cv: cvVersion.kind })
+      .from(application)
+      .leftJoin(cvVersion, eq(cvVersion.id, application.cvVersionId)),
+    db.select({ applicationId: applicationEvent.applicationId, type: applicationEvent.type, at: applicationEvent.at }).from(applicationEvent),
+    getApplySettings(db),
+  ]);
+  return { metrics: computeMetrics({ jobs, applications, events }), cap: settings.dailyCap.linkedin ?? 0 };
 }
 
 export async function loadLlmSettings() {

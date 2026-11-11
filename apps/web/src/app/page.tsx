@@ -6,12 +6,13 @@ import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { loadOverview, loadProfile, loadRecentCvs } from "@/server/queries";
+import { loadMetrics, loadOverview, loadProfile, loadRecentCvs } from "@/server/queries";
+import { MetricsSection } from "./metrics";
 
 export default function DashboardPage() {
   return (
     <>
-      <PageHeader title="Dashboard" description="Where the search stands. Full funnel metrics arrive with auto-apply." />
+      <PageHeader title="Dashboard" description="Where the search stands: what's found, what's sent, and what comes back." />
       <Suspense fallback={<Loading />}>
         <Overview />
       </Suspense>
@@ -20,7 +21,7 @@ export default function DashboardPage() {
 }
 
 async function Overview() {
-  const [stored, overview, recent] = await Promise.all([loadProfile(), loadOverview(), loadRecentCvs()]);
+  const [stored, overview, recent, { metrics, cap }] = await Promise.all([loadProfile(), loadOverview(), loadRecentCvs(), loadMetrics()]);
 
   if (!stored) {
     return (
@@ -52,12 +53,11 @@ async function Overview() {
       href: "/jobs",
     },
     { label: "Tailored CVs", value: overview.tailored },
-    { label: "Applications sent", value: overview.submitted },
   ];
 
   return (
     <div className="grid gap-6">
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-3">
         {stats.map((s) => (
           <Card key={s.label} size="sm">
             <CardHeader>
@@ -91,6 +91,8 @@ async function Overview() {
           </CardHeader>
         </Card>
       </div>
+
+      <MetricsSection metrics={metrics} cap={cap} />
 
       <Card>
         <CardHeader className="flex flex-row items-center justify-between">
