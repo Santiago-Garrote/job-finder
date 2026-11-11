@@ -29,6 +29,7 @@ const HANDOFF_TITLE: Record<Handoff["kind"], string> = {
   questions: "Your turn: questions only you can answer",
   finish: "Your turn: finish it on the site",
   manual: "Apply yourself",
+  confirm: "Did it go through?",
 };
 
 const HANDOFF_HELP: Record<Exclude<Handoff["kind"], "questions">, string> = {
@@ -37,6 +38,8 @@ const HANDOFF_HELP: Record<Exclude<Handoff["kind"], "questions">, string> = {
     "A window opens on the site's sign-in page. Sign in (or sign up) and close the window: the session is kept, and this application runs again by itself, signed in.",
   finish: "A window opens with the form filled in as far as the bot got. Finish the rest and submit; it notices the confirmation and marks it sent.",
   manual: "A window opens on the page. If you apply there, it notices the confirmation and marks it sent; or use “I applied myself”.",
+  confirm:
+    "Submit was pressed, but the page never showed a confirmation. If the company's email arrives it's marked sent by itself; if you can tell sooner (their email, or your account on their site), say so here. Run it again only if it really wasn't sent, or they'll get it twice.",
 };
 
 const SOURCE_LABEL: Record<string, string> = {

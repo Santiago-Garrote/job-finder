@@ -3,7 +3,7 @@ import path from "node:path";
 import { Profile } from "@jf/core";
 import type { LlmProvider } from "@jf/core/llm";
 import { renderCvPdf } from "@jf/cv";
-import { application, job, profile, search, setApplySettings, type Db, type Handoff } from "@jf/db";
+import { application, confirmSubmitted, job, mailMessage, profile, search, setApplySettings, type Db, type Handoff } from "@jf/db";
 import { and, desc, eq, gte, inArray, ne, sql } from "drizzle-orm";
 import type { Page } from "playwright";
 import { answerFields, documentFor } from "./answer.ts";
@@ -11,7 +11,7 @@ import { clearSessionInfo, loadSiteSessions, openLinkedInBrowser } from "./brows
 import { openCompanySite, resolveCompanySite } from "./company.ts";
 import { cvForJob } from "./cv.ts";
 import { openJob, type EasyApplyOutcome, type EasyApplyResult } from "./easy-apply.ts";
-import { handoffFor } from "./handoff.ts";
+import { handoffFor, UNCONFIRMED } from "./handoff.ts";
 import { recordPendingQuestions } from "./questions.ts";
 import { dbRuleStore } from "./rules.ts";
 import { applicationDir } from "./storage.ts";
@@ -108,6 +108,15 @@ export async function applyToJob(db: Db, llm: LlmProvider, jobId: string, opts: 
       await db.update(job).set({ status: "closed" }).where(eq(job.id, jobId));
     }
     if (outcome.status === "needs_attention" && outcome.questions?.length) await recordPendingQuestions(db, outcome.questions, jobId);
+    // The company's email can beat the page: one matched to this application since this attempt began settles it now.
+    if (outcome.status === "needs_attention" && UNCONFIRMED.test(outcome.reason)) {
+      const [mail] = await db
+        .select({ id: mailMessage.id })
+        .from(mailMessage)
+        .where(and(eq(mailMessage.applicationId, appId), gte(mailMessage.receivedAt, now)))
+        .limit(1);
+      if (mail && (await confirmSubmitted(db, appId, "email"))) log("  → the company's email already confirmed it: sent");
+    }
     if (outcome.status === "logged_out") await clearSessionInfo();
     // A security check means LinkedIn is suspicious: stop all automatic applying until you look.
     if (outcome.status === "blocked") await setApplySettings(db, { enabled: false });

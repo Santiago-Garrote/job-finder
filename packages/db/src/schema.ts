@@ -159,13 +159,17 @@ export interface FormAnswer {
  * state: waiting → requested (you asked for the browser) → open (window up) → done.
  */
 export interface Handoff {
-  kind: "captcha" | "account" | "questions" | "finish" | "manual";
+  /** confirm: submit was pressed but the site never confirmed it; an email from the company (or you) settles it. */
+  kind: "captcha" | "account" | "questions" | "finish" | "manual" | "confirm";
   /** Where to do it: the company's page, or null for questions (answered in the app). */
   url: string | null;
   note: string;
   state: "waiting" | "requested" | "open" | "done";
   at: string;
   notifiedAt?: string;
+  /** confirm: who settled it once it's done, and when you were told an email did. */
+  settledBy?: "email" | "you";
+  settledNotifiedAt?: string;
 }
 
 export const application = pgTable(

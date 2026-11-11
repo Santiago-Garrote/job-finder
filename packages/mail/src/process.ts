@@ -1,17 +1,29 @@
 import type { LlmProvider } from "@jf/core/llm";
-import { application, applicationEvent, job, mailMessage, type Db } from "@jf/db";
-import { and, eq, inArray, isNotNull, lt, notExists, sql } from "drizzle-orm";
+import { application, applicationEvent, confirmSubmitted, job, mailMessage, unconfirmedSubmit, type Db } from "@jf/db";
+import { and, eq, inArray, isNotNull, lt, notExists, or, sql } from "drizzle-orm";
 import { classifyMail, type MailText } from "./classify.ts";
 import { matchApplication, type ApplicationRef } from "./match.ts";
 
-/** Applications that can get replies: sent by the app, or marked "I applied myself". */
+/**
+ * Applications an email can be about: sent ones, ones whose submit the site never
+ * confirmed (the email settles them), and ones being sent right now (the company's
+ * "we got it" can arrive before the page says anything).
+ */
 export async function applicationRefs(db: Db): Promise<ApplicationRef[]> {
   const rows = await db
-    .select({ id: application.id, company: job.company, title: job.title, applyUrl: job.applyUrl, submittedAt: application.submittedAt, createdAt: application.createdAt })
+    .select({
+      id: application.id,
+      company: job.company,
+      title: job.title,
+      applyUrl: job.applyUrl,
+      submittedAt: application.submittedAt,
+      lastAttemptAt: application.lastAttemptAt,
+      createdAt: application.createdAt,
+    })
     .from(application)
     .innerJoin(job, eq(application.jobId, job.id))
-    .where(eq(application.status, "submitted"));
-  return rows.map((r) => ({ id: r.id, company: r.company, title: r.title, applyUrl: r.applyUrl, appliedAt: r.submittedAt ?? r.createdAt }));
+    .where(or(eq(application.status, "submitted"), eq(application.status, "in_progress"), unconfirmedSubmit()));
+  return rows.map((r) => ({ id: r.id, company: r.company, title: r.title, applyUrl: r.applyUrl, appliedAt: r.submittedAt ?? r.lastAttemptAt ?? r.createdAt }));
 }
 
 export interface IncomingMail extends MailText {
@@ -22,7 +34,7 @@ export interface IncomingMail extends MailText {
 
 export type MailOutcome =
   | { state: "duplicate" }
-  | { state: "matched"; applicationId: string; kind: string; event: boolean }
+  | { state: "matched"; applicationId: string; kind: string; event: boolean; /** It settled a submit the site never confirmed. */ confirmed: boolean }
   | { state: "unmatched" | "ignored"; kind: string };
 
 const excerptOf = (text: string) => text.replace(/\s+/g, " ").trim().slice(0, 1000);
@@ -63,7 +75,9 @@ export async function processMail(db: Db, mail: IncomingMail, opts: { llm: LlmPr
   if (!match) return { state: kind === "other" ? "ignored" : "unmatched", kind };
   const event = kind !== "other";
   if (event) await addEmailEvent(db, row.id, match.id, kind, mail.subject, mail.receivedAt);
-  return { state: "matched", applicationId: match.id, kind, event };
+  // The company wrote about it, so it reached them: an unconfirmed submit counts as sent.
+  const confirmed = await confirmSubmitted(db, match.id, "email");
+  return { state: "matched", applicationId: match.id, kind, event, confirmed };
 }
 
 /** The event for an email (one per email). */

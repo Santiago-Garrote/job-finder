@@ -166,7 +166,7 @@ async function syncNew(db: Db, c: ImapFlow, uidValidity: string, opts: WatcherOp
         );
         if (out.state !== "duplicate") {
           state.recorded++;
-          opts.log(`mail: "${parsed.subject ?? ""}" → ${out.state}${"kind" in out ? ` (${out.kind})` : ""}`);
+          opts.log(`mail: "${parsed.subject ?? ""}" → ${out.state}${"kind" in out ? ` (${out.kind})` : ""}${out.state === "matched" && out.confirmed ? "; it went through, marked sent" : ""}`);
         }
       }
     }

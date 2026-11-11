@@ -55,6 +55,12 @@ function handoffMessage(h: Handoff, j: { title: string; company: string }, missi
       return { title: `${j.company}: finish this one`, message: `${j.title}: ${h.note}`.slice(0, 900), priority: "high" };
     case "manual":
       return { title: `${j.company}: apply yourself`, message: `${j.title}: ${h.note}`.slice(0, 900) };
+    case "confirm":
+      return {
+        title: `${j.company}: did it go through?`,
+        message: `${j.title}: submit was pressed but ${host || "the site"} never confirmed it. Look for their email: if one arrives it's marked sent by itself; otherwise say whether it went through.`,
+        priority: "high",
+      };
   }
 }
 
@@ -80,6 +86,24 @@ export function createWorkerNotifier(db: Db, log: (m: string) => void) {
         const h = a.handoff!;
         await send({ event: "handoff", url: link(a.id), ...handoffMessage(h, a, a.missing) });
         await db.update(application).set({ handoff: { ...h, notifiedAt: new Date().toISOString() } }).where(eq(application.id, a.id));
+      }
+
+      /** "Did it go through?" answered by the company's email. */
+      const settled = await db
+        .select({ id: application.id, handoff: application.handoff, title: job.title, company: job.company })
+        .from(application)
+        .innerJoin(job, eq(application.jobId, job.id))
+        .where(
+          sql`${application.handoff}->>'kind' = 'confirm' and ${application.handoff}->>'settledBy' = 'email' and ${application.handoff}->>'settledNotifiedAt' is null`,
+        );
+      for (const a of settled) {
+        await send({
+          event: "reply",
+          title: `${a.company}: it went through`,
+          message: `${a.title}: their email confirmed the application, so it's marked sent.`,
+          url: link(a.id),
+        });
+        await db.update(application).set({ handoff: { ...a.handoff!, settledNotifiedAt: new Date().toISOString() } }).where(eq(application.id, a.id));
       }
 
       const events = await db

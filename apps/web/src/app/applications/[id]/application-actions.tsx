@@ -1,7 +1,7 @@
 "use client";
 
 import type { Handoff } from "@jf/db";
-import { AppWindow, Check, Monitor, RotateCcw, X } from "lucide-react";
+import { AppWindow, Check, ExternalLink, Monitor, RotateCcw, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useTransition } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -13,6 +13,7 @@ const OPEN_LABEL: Record<Handoff["kind"], string> = {
   finish: "Open it to finish",
   manual: "Open it",
   questions: "",
+  confirm: "",
 };
 
 /**
@@ -42,6 +43,24 @@ export function ApplicationActions({
   }, [busy, router]);
   const canRetry = ["needs_attention", "failed", "dry_run", "cancelled"].includes(status);
   const open = status !== "submitted" && status !== "cancelled";
+  // Unconfirmed submit: no window to open; you just say how it ended.
+  if (handoff?.kind === "confirm" && status === "needs_attention") {
+    return (
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" disabled={pending} onClick={() => start(() => markApplicationSubmitted(id))}>
+          <Check /> It went through
+        </Button>
+        <Button size="sm" variant="outline" disabled={pending} onClick={() => start(() => retryApplication(id))}>
+          <RotateCcw /> It wasn&apos;t sent: run again
+        </Button>
+        {handoff.url && (
+          <a href={handoff.url} target="_blank" rel="noreferrer" className={buttonVariants({ size: "sm", variant: "ghost" })}>
+            <ExternalLink /> Their page
+          </a>
+        )}
+      </div>
+    );
+  }
   return (
     <div className="flex flex-wrap items-center gap-2">
       {handoff?.url && handoff.state !== "done" && (

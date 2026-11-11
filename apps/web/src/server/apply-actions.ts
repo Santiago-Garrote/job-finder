@@ -1,6 +1,6 @@
 "use server";
 
-import { application, ApplySettings, job, setApplySettings } from "@jf/db";
+import { application, ApplySettings, confirmSubmitted, job, setApplySettings } from "@jf/db";
 import { and, eq, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -25,8 +25,13 @@ export async function retryApplication(id: string) {
   revalidatePath(`/applications/${id}`);
 }
 
-/** You finished it by hand (e.g. on the company site). */
+/** You finished it by hand (e.g. on the company site), or said an unconfirmed submit went through. */
 export async function markApplicationSubmitted(id: string) {
+  if (await confirmSubmitted(db, id, "you")) {
+    revalidatePath("/applications");
+    revalidatePath(`/applications/${id}`);
+    return;
+  }
   const [row] = await db
     .update(application)
     .set({ status: "submitted", submittedAt: new Date(), error: null, handoff: null })

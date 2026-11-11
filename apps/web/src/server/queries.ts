@@ -14,6 +14,7 @@ import {
   profile,
   search,
   type applicationStatus,
+  unconfirmedSubmit,
 } from "@jf/db";
 import { attemptsToday, readSessionInfo } from "@jf/apply";
 import { awaitingApplyCheck, awaitingDescription, pausedSources } from "@jf/discovery";
@@ -407,11 +408,12 @@ export async function loadUnmatchedMail() {
   const [mails, apps] = await Promise.all([
     db.select().from(mailMessage).where(eq(mailMessage.state, "unmatched")).orderBy(desc(mailMessage.receivedAt)).limit(50),
     db
-      .select({ id: application.id, company: job.company, title: job.title })
+      .select({ id: application.id, company: job.company, title: job.title, unconfirmed: sql<boolean>`${unconfirmedSubmit()}` })
       .from(application)
       .innerJoin(job, eq(application.jobId, job.id))
-      .where(eq(application.status, "submitted"))
-      .orderBy(desc(application.submittedAt)),
+      .where(or(eq(application.status, "submitted"), unconfirmedSubmit()))
+      // Unconfirmed first: an unplaced "we got your application" is most likely about one of them.
+      .orderBy(sql`${unconfirmedSubmit()} desc`, sql`coalesce(${application.submittedAt}, ${application.lastAttemptAt}) desc`),
   ]);
   return { mails, apps };
 }

@@ -1,6 +1,6 @@
 "use server";
 
-import { applicationEvent, applicationEventType, mailMessage } from "@jf/db";
+import { applicationEvent, applicationEventType, confirmSubmitted, mailMessage } from "@jf/db";
 import { addEmailEvent } from "@jf/mail";
 import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
@@ -24,7 +24,10 @@ export async function deleteEvent(id: string) {
   revalidatePath("/applications", "layout");
 }
 
-/** An email the watcher couldn't place: you say which application it's about (and what it says). */
+/**
+ * An email the watcher couldn't place: you say which application it's about (and what it
+ * says). An application whose submit was never confirmed counts as sent from then on.
+ */
 export async function assignMail(input: { mailId: string; applicationId: string; kind: string }) {
   const kind = EventType.parse(input.kind);
   const [mail] = await db
@@ -32,7 +35,9 @@ export async function assignMail(input: { mailId: string; applicationId: string;
     .set({ applicationId: input.applicationId, kind, state: "matched", classifiedBy: "manual" })
     .where(eq(mailMessage.id, input.mailId))
     .returning();
-  if (mail) await addEmailEvent(db, mail.id, input.applicationId, kind, mail.subject, mail.receivedAt);
+  if (!mail) return;
+  await addEmailEvent(db, mail.id, input.applicationId, kind, mail.subject, mail.receivedAt);
+  await confirmSubmitted(db, input.applicationId, "you");
   revalidatePath("/applications", "layout");
 }
 

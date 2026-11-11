@@ -20,7 +20,9 @@ export interface UnmatchedMail {
 const selectClass =
   "h-8 rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30";
 
-function MailRow({ mail, apps }: { mail: UnmatchedMail; apps: { id: string; company: string; title: string }[] }) {
+type AppChoice = { id: string; company: string; title: string; unconfirmed: boolean };
+
+function MailRow({ mail, apps }: { mail: UnmatchedMail; apps: AppChoice[] }) {
   const [applicationId, setApplicationId] = useState("");
   const [kind, setKind] = useState(mail.kind in EVENT_TYPE ? mail.kind : "response");
   const [pending, start] = useTransition();
@@ -37,6 +39,7 @@ function MailRow({ mail, apps }: { mail: UnmatchedMail; apps: { id: string; comp
           {apps.map((a) => (
             <option key={a.id} value={a.id}>
               {a.company} · {a.title}
+              {a.unconfirmed ? " (not confirmed: marks it sent)" : ""}
             </option>
           ))}
         </select>
@@ -59,7 +62,7 @@ function MailRow({ mail, apps }: { mail: UnmatchedMail; apps: { id: string; comp
 }
 
 /** Job emails the inbox watcher couldn't place on an application. */
-export function UnmatchedMailCard({ mails, apps }: { mails: UnmatchedMail[]; apps: { id: string; company: string; title: string }[] }) {
+export function UnmatchedMailCard({ mails, apps }: { mails: UnmatchedMail[]; apps: AppChoice[] }) {
   if (!mails.length) return null;
   return (
     <Card>
@@ -67,7 +70,8 @@ export function UnmatchedMailCard({ mails, apps }: { mails: UnmatchedMail[]; app
         <CardTitle>Emails to sort ({mails.length})</CardTitle>
         <CardDescription>
           Replies that look like they&apos;re about an application but don&apos;t clearly name which. Pick it, and it goes on that
-          application&apos;s timeline.
+          application&apos;s timeline. Applications whose submit the site never confirmed are listed first; picking one marks it
+          sent.
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-3">
