@@ -1,0 +1,226 @@
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { Profile } from "@jf/core";
+import type { GenerateObjectRequest, LlmProvider } from "@jf/core/llm";
+import { chromium, type Browser, type Page } from "playwright";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { z } from "zod";
+import { answerFields } from "./answer.ts";
+import { openCompanySite, resolveCompanySite } from "./company.ts";
+import { installHelpers } from "./easy-apply.ts";
+import { memoryRuleStore, type RuleStore } from "./rules.ts";
+import { detectSystem, sameSite } from "./systems.ts";
+
+const fixture = (name: string) => readFile(new URL(`../fixtures/sites/${name}`, import.meta.url), "utf8");
+
+const profile = Profile.parse({
+  basics: { name: "Ada Lovelace", email: "ada@example.com", phone: "+54 11 5555 5555", location: "Buenos Aires" },
+  experiences: [{ id: "x", company: "X", title: "Backend Developer", start: "2021-01", bullets: [{ id: "x-1", text: "Built Node.js services", skills: ["Node.js"] }] }],
+  screeningAnswers: [{ id: "auth", question: "Are you legally authorized to work in Argentina?", answer: "Yes" }],
+});
+
+type Navigate = (snapshot: string) => { action: "fill" | "click" | "submit" | "stop"; ref: string | null; reason: string };
+
+/** Answers form questions by substring, and navigates with a script; counts both kinds of calls. */
+function fakeLlm(answers: Record<string, string | null>, navigate?: Navigate) {
+  const calls = { answer: 0, navigate: 0 };
+  const llm: LlmProvider = {
+    name: "fake",
+    model: "fake",
+    async generateObject<T extends z.ZodType>(req: GenerateObjectRequest<T>) {
+      let object: unknown;
+      if (req.schemaName === "navigation_step") {
+        calls.navigate++;
+        if (!navigate) throw new Error("no navigation expected");
+        object = navigate(req.prompt);
+      } else {
+        calls.answer++;
+        const fields = JSON.parse(req.prompt.split("Fields to fill (JSON):\n")[1]!) as { key: string; question: string }[];
+        object = {
+          answers: fields.map((f) => {
+            const hit = Object.entries(answers).find(([q]) => f.question.includes(q));
+            return { key: f.key, value: hit ? hit[1] : null, basis: hit ? "from the facts" : "not in the facts" };
+          }),
+        };
+      }
+      return { object: object as z.infer<T>, provider: "fake", model: "fake", usage: {} };
+    },
+  };
+  return { llm, calls };
+}
+
+let browser: Browser;
+let dir: string;
+let cvPath: string;
+beforeAll(async () => {
+  browser = await chromium.launch();
+  dir = await mkdtemp(path.join(tmpdir(), "jf-company-test-"));
+  cvPath = path.join(dir, "Ada Lovelace - CV.pdf");
+  await writeFile(cvPath, "%PDF-1.4 test");
+});
+afterAll(() => browser?.close());
+
+/** A browser that can reach only these local pages (everything else is blocked). */
+async function sites(routes: Record<string, string>): Promise<Page> {
+  const context = await browser.newContext();
+  await context.route("**/*", (route) => route.abort());
+  for (const [url, body] of Object.entries(routes)) {
+    await context.route(url, (route) => route.fulfill({ contentType: "text/html; charset=utf-8", body }));
+  }
+  await installHelpers(context);
+  return context.newPage();
+}
+
+const events = (p: Page) => p.evaluate(() => (window as unknown as { events?: string[] }).events ?? []);
+
+async function apply(page: Page, url: string, opts: { dryRun: boolean; llm: LlmProvider; store?: RuleStore }) {
+  const opened = await openCompanySite(page, { url, dir, log: () => {}, store: opts.store ?? memoryRuleStore(), pace: 0 });
+  if (opened.done) return { system: opened.system, ...opened.done };
+  const r = await opened.fill({
+    cvPath,
+    dryRun: opts.dryRun,
+    llm: opts.llm,
+    answer: (fields) => answerFields(fields, { profile, llm: opts.llm, job: { title: "Backend Developer", company: "Acme" } }),
+  });
+  return { system: opened.system, ...r };
+}
+
+const GREENHOUSE = "https://boards.greenhouse.io/acme/jobs/123";
+const CUSTOM = "https://careers.acme-corp.com/jobs/42";
+const ODDBALL = "https://jobs.oddball.io/role/7";
+
+describe("company sites", { timeout: 60_000 }, () => {
+  it("follows LinkedIn's Apply button through externalApply to the company's page", async () => {
+    const page = await sites({
+      "https://www.linkedin.com/jobs/view/1/": await fixture("linkedin-offsite.html"),
+      "https://www.linkedin.com/jobs/view/externalApply/**": await fixture("external-apply-redirect.html"),
+      [GREENHOUSE]: await fixture("greenhouse.html"),
+    });
+    await page.goto("https://www.linkedin.com/jobs/view/1/");
+    const site = await resolveCompanySite(page, () => {});
+    expect(site?.url).toBe(GREENHOUSE);
+    expect(detectSystem(site!.url)).toBe("greenhouse");
+  });
+
+  it("Greenhouse: the built-in rule fills the one-page form, no navigation AI; dry run stops before submit", async () => {
+    const page = await sites({ [GREENHOUSE]: await fixture("greenhouse.html") });
+    const { llm, calls } = fakeLlm({});
+    const r = await apply(page, GREENHOUSE, { dryRun: true, llm });
+    expect(r.system).toBe("greenhouse");
+    expect(r.outcome).toEqual({ status: "dry_run" });
+    expect(calls.navigate).toBe(0);
+    const byQ = Object.fromEntries(r.answers.map((a) => [a.question, `${a.answer} [${a.source}]`]));
+    expect(byQ).toMatchObject({
+      "First Name": "Ada [contact]",
+      Email: "ada@example.com [contact]",
+      "Resume/CV": "Ada Lovelace - CV.pdf [cv]",
+      "Are you legally authorized to work in Argentina?": "Yes [screening]",
+    });
+    expect((await events(page)).some((e) => e.startsWith("submitted"))).toBe(false);
+  });
+
+  it("Greenhouse: a real run submits and sees the confirmation", async () => {
+    const page = await sites({ [GREENHOUSE]: await fixture("greenhouse.html") });
+    const r = await apply(page, GREENHOUSE, { dryRun: false, llm: fakeLlm({}).llm });
+    expect(r.outcome).toEqual({ status: "submitted" });
+    expect(await events(page)).toContain("submitted:Ada,ada@example.com,Ada Lovelace - CV.pdf,Yes");
+  });
+
+  it("a company's own two-step site in Spanish goes through the generic flow without AI navigation", async () => {
+    const page = await sites({ [CUSTOM]: await fixture("custom-two-step.html") });
+    const { llm, calls } = fakeLlm({ "autorización para trabajar": "Sí", "experiencia con Node.js": "4" });
+    const r = await apply(page, CUSTOM, { dryRun: false, llm });
+    expect(r.outcome).toEqual({ status: "submitted" });
+    expect(calls.navigate).toBe(0);
+    const ev = await events(page);
+    expect(ev).toContain("cookies");
+    expect(ev).toContain("submitted:Ada,Ada Lovelace - CV.pdf,Sí,4");
+  });
+
+  it("the same two-step site: a dry run stops at 'Enviar postulación' without sending", async () => {
+    const page = await sites({ [CUSTOM]: await fixture("custom-two-step.html") });
+    const r = await apply(page, CUSTOM, { dryRun: true, llm: fakeLlm({ "autorización para trabajar": "Sí", "experiencia con Node.js": "4" }).llm });
+    expect(r.outcome).toEqual({ status: "dry_run" });
+    expect(r.answers.find((a) => a.question === "Currículum (CV)")).toMatchObject({ answer: "Ada Lovelace - CV.pdf", source: "cv" });
+  });
+
+  it("stops before anything costly on systems that need an account (Workday)", async () => {
+    const url = "https://acme.wd5.myworkdayjobs.com/en-US/careers/job/Backend_123";
+    const page = await sites({ [url]: "<h1>Backend Developer</h1><button>Apply</button>" });
+    const r = await apply(page, url, { dryRun: true, llm: fakeLlm({}).llm });
+    expect(r.system).toBe("workday");
+    expect(r.outcome.status).toBe("external");
+    expect("reason" in r.outcome && r.outcome.reason).toContain("needs an account");
+  });
+
+  it("stops on a captcha", async () => {
+    const url = "https://careers.captcha-co.com/apply";
+    const page = await sites({ [url]: await fixture("captcha.html") });
+    const r = await apply(page, url, { dryRun: true, llm: fakeLlm({}).llm });
+    expect(r.outcome.status).toBe("needs_attention");
+    expect("reason" in r.outcome && r.outcome.reason).toContain("captcha");
+  });
+
+  it("AI fallback: navigates a site the rules can't read, learns a rule, and the rule replays with zero AI calls", async () => {
+    const store = memoryRuleStore();
+    // The model only picks refs; it never sees or writes values.
+    const navigate: Navigate = (snapshot) => {
+      const ref = (name: string) => snapshot.match(new RegExp(`(c\\d+) button "${name}`))?.[1] ?? null;
+      if (snapshot.includes("Form fields:\n(none)")) return { action: "click", ref: ref("Let's do this"), reason: "opens the form" };
+      if (/ empty$/m.test(snapshot)) return { action: "fill", ref: null, reason: "fields are empty" };
+      return { action: "submit", ref: ref("Ship it"), reason: "form is complete" };
+    };
+
+    const first = fakeLlm({}, navigate);
+    let page = await sites({ [ODDBALL]: await fixture("oddball.html") });
+    const learned = await apply(page, ODDBALL, { dryRun: true, llm: first.llm, store });
+    expect(learned.outcome).toEqual({ status: "dry_run" });
+    expect(first.calls.navigate).toBe(3);
+    expect(store.rules).toHaveLength(1);
+    expect(store.rules[0]).toMatchObject({ domain: "jobs.oddball.io", status: "draft", source: "ai" });
+
+    // Replayed in a dry run: no AI, and the draft becomes active.
+    const second = fakeLlm({});
+    page = await sites({ [ODDBALL]: await fixture("oddball.html") });
+    expect((await apply(page, ODDBALL, { dryRun: true, llm: second.llm, store })).outcome).toEqual({ status: "dry_run" });
+    expect(second.calls.navigate).toBe(0);
+    expect(store.rules[0]!.status).toBe("active");
+
+    // And for real.
+    const third = fakeLlm({});
+    page = await sites({ [ODDBALL]: await fixture("oddball.html") });
+    expect((await apply(page, ODDBALL, { dryRun: false, llm: third.llm, store })).outcome).toEqual({ status: "submitted" });
+    expect(third.calls.navigate).toBe(0);
+    expect(await events(page)).toContain("submitted:Ada,Ada Lovelace - CV.pdf");
+  });
+
+  it("assisted: when neither rules, the generic flow nor the AI get through, the form is left open for you", async () => {
+    const page = await sites({ [ODDBALL]: await fixture("oddball.html") });
+    const r = await apply(page, ODDBALL, { dryRun: true, llm: fakeLlm({}, () => ({ action: "stop", ref: null, reason: "unclear" })).llm });
+    expect(r.outcome).toMatchObject({ status: "needs_attention", keepOpen: true });
+  });
+
+  it("a learned rule that stops fitting is disabled after 3 failures in a row, and the built-in one takes over", async () => {
+    const store = memoryRuleStore([
+      { id: "broken", domain: "boards.greenhouse.io", system: "greenhouse", status: "active", source: "ai", steps: [{ action: "click", target: { name: "^Nope$" } }] },
+    ]);
+    for (let i = 0; i < 3; i++) {
+      const page = await sites({ [GREENHOUSE]: await fixture("greenhouse.html") });
+      expect((await apply(page, GREENHOUSE, { dryRun: true, llm: fakeLlm({}).llm, store })).outcome).toEqual({ status: "dry_run" });
+    }
+    expect(store.rules[0]!.status).toBe("disabled");
+  });
+});
+
+describe("hiring systems", () => {
+  it("detects the system from the URL or the embedding page", () => {
+    expect(detectSystem("https://jobs.lever.co/acme/1/apply")).toBe("lever");
+    expect(detectSystem("https://jobs.ashbyhq.com/acme/1")).toBe("ashby");
+    expect(detectSystem("https://acme.wd3.myworkdayjobs.com/x")).toBe("workday");
+    expect(detectSystem("https://careers.acme.com/job/1", '<iframe src="https://boards.greenhouse.io/embed/job_app?for=acme">')).toBe("greenhouse");
+    expect(detectSystem("https://careers.acme.com/job/1")).toBe("other");
+    expect(sameSite("jobs.acme.com", "careers.acme.com")).toBe(true);
+    expect(sameSite("jobs.acme.com", "evil.example")).toBe(false);
+  });
+});

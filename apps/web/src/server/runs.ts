@@ -1,7 +1,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { extractRequirements, importProfile, requirementCoverage, tailorCv, type JobPosting, type JobRequirements } from "@jf/core";
-import { applyToJob, readSessionInfo, type EasyApplyOutcome } from "@jf/apply";
+import { applyToJob, cvFingerprint, readSessionInfo, type EasyApplyOutcome } from "@jf/apply";
 import { analyzePending, awaitingApplyCheck, awaitingDescription, describeJob, pausedUntil, runSearch } from "@jf/discovery";
 import { cvVersion, getApplySettings, job } from "@jf/db";
 import { asc, eq, sql } from "drizzle-orm";
@@ -69,6 +69,7 @@ export async function runTailor(formData: FormData, emit: Emit) {
       kind: "tailored",
       jobId: jobRow!.id,
       profileVersion: stored.version,
+      profileHash: cvFingerprint(stored.profile),
       lang,
       document: result.document,
       plan: result.plan,
@@ -256,7 +257,8 @@ export async function runApply(formData: FormData, emit: Emit) {
   const llm = await getLlm({ override: overrideFrom(formData), emit });
   const r = await applyToJob(db, llm, jobId, {
     dryRun: settings.dryRun,
-    headless: !settings.showBrowser,
+    // A visible window needs a screen; a server has none.
+    headless: !settings.showBrowser || (!process.env.DISPLAY && !process.env.WAYLAND_DISPLAY),
     log: (label) => emit({ type: "info", label }),
   });
   revalidatePath("/applications");
@@ -264,10 +266,10 @@ export async function runApply(formData: FormData, emit: Emit) {
   const o = r.outcome;
   const message: Record<EasyApplyOutcome["status"], string> = {
     submitted: "Application sent.",
-    dry_run: "Dry run finished: every field was filled and the application was discarded before sending. Check the answers.",
-    external: "This posting has no Easy Apply; it applies on the company's site.",
-    cancelled: "reason" in o ? o.reason : "Cancelled",
-    needs_attention: "reason" in o ? o.reason : "Needs a look",
+    dry_run: "Dry run finished: every field was filled and it stopped before sending. Check the answers.",
+    external: ("reason" in o && o.reason) || "This one applies on the company's site, and it couldn't be done automatically.",
+    cancelled: ("reason" in o && o.reason) || "Cancelled",
+    needs_attention: ("reason" in o && o.reason) || "Needs a look",
     logged_out: "Your LinkedIn login expired. Run `nix develop -c pnpm linkedin:login` again.",
     blocked: "LinkedIn showed a security check. Automatic applying is now off; open LinkedIn in your browser and resolve it.",
   };

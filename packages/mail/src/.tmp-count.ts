@@ -1,0 +1,16 @@
+import path from "node:path";
+import { ImapFlow } from "imapflow";
+process.loadEnvFile(path.join(import.meta.dirname, "../../../.env"));
+const c = new ImapFlow({ host: "imap.gmail.com", port: 993, secure: true, auth: { user: process.env.GMAIL_USER!, pass: process.env.GMAIL_APP_PASSWORD!.replace(/\s+/g, "") }, logger: false });
+await c.connect();
+await c.mailboxOpen("INBOX", { readOnly: true });
+const q = (raw: string) => c.search({ gmraw: raw }, { uid: true }).then((r) => r || []);
+const linkedin = await q('from:jobs-noreply@linkedin.com (subject:"application was sent" OR subject:"se ha enviado tu solicitud")');
+const thanks = await q('-from:linkedin.com (subject:"thank you for applying" OR subject:"thanks for applying" OR subject:"gracias por postularte" OR subject:"application received" OR subject:"recibimos tu postulación")');
+const viewed = await q('from:jobs-noreply@linkedin.com (subject:"was viewed" OR subject:"vio tu solicitud")');
+console.log({ linkedinSent: linkedin.length, companyConfirmations: thanks.length, linkedinViewed: viewed.length });
+const dates: Date[] = [];
+if (linkedin.length) for await (const m of c.fetch(linkedin.join(","), { envelope: true }, { uid: true })) if (m.envelope?.date) dates.push(m.envelope.date);
+dates.sort((a, b) => +a - +b);
+console.log("LinkedIn confirmations from", dates[0]?.toISOString().slice(0, 10), "to", dates.at(-1)?.toISOString().slice(0, 10));
+await c.logout();

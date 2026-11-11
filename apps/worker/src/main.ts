@@ -7,6 +7,7 @@ import { buildRouter } from "@jf/core/llm";
 import { applyToJob, attemptsToday, nextQueued, queueMatches, readSessionInfo } from "@jf/apply";
 import { createDb, getApplySettings, getLlmConfig, recordLlmCall } from "@jf/db";
 import { analyzePending, describeNext, dueSearches, runSearch } from "@jf/discovery";
+import { markGhosted, watchInbox } from "@jf/mail";
 
 try {
   process.loadEnvFile(path.join(import.meta.dirname, "../../../.env"));
@@ -29,6 +30,7 @@ let nextDescribeAt = 0;
 /** Next automatic application (random gap); next application of any kind (at least a minute apart). */
 let nextApplyAt = 0;
 let nextAnyApplyAt = 0;
+let nextGhostCheck = 0;
 /** Resolves the current idle sleep early (on shutdown). */
 let wake = () => {};
 
@@ -65,6 +67,13 @@ async function tick(): Promise<boolean> {
   }
 
   if (!stopping) await applyNext(llm);
+
+  // Applications with no reply in 30 days become "ghosted" (checked a few times a day).
+  if (!stopping && Date.now() >= nextGhostCheck) {
+    nextGhostCheck = Date.now() + 6 * 3_600_000;
+    const n = await markGhosted(db);
+    if (n) log(`marked ${n} application${n === 1 ? "" : "s"} as ghosted (no reply in 30 days)`);
+  }
   return busy;
 }
 
@@ -117,6 +126,7 @@ async function applyNext(llm: ReturnType<typeof buildRouter>): Promise<void> {
 
 async function main() {
   log("worker started");
+  startMail();
   while (!stopping) {
     let busy = false;
     try {
@@ -132,8 +142,26 @@ async function main() {
       };
     });
   }
+  await stopMail();
   log("worker stopped");
   process.exit(0);
+}
+
+// Replies to applications: Gmail tells us the moment one arrives (IMAP IDLE), no polling.
+let stopMail = async () => {};
+function startMail() {
+  const user = process.env.GMAIL_USER;
+  const pass = process.env.GMAIL_APP_PASSWORD?.replace(/\s+/g, "");
+  if (!user || !pass) return log("mail: GMAIL_USER / GMAIL_APP_PASSWORD not set; not watching the inbox");
+  stopMail = watchInbox(db, {
+    user,
+    pass,
+    llm: async () => {
+      const { config } = await getLlmConfig(db);
+      return buildRouter(config, process.env, { onCall: (r) => recordLlmCall(db, r).catch(() => {}) });
+    },
+    log,
+  });
 }
 
 for (const sig of ["SIGINT", "SIGTERM"] as const) {

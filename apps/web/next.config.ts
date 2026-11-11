@@ -11,9 +11,10 @@ try {
 const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
-  transpilePackages: ["@jf/core", "@jf/db", "@jf/cv", "@jf/discovery", "@jf/apply"],
-  // Playwright launches browsers from node_modules paths; it must not be bundled.
-  serverExternalPackages: ["playwright", "playwright-core"],
+  transpilePackages: ["@jf/core", "@jf/db", "@jf/cv", "@jf/discovery", "@jf/apply", "@jf/mail"],
+  // Playwright launches browsers from node_modules paths, and the IMAP client and mail parser
+  // pull Node-only dependencies; none of them should be bundled.
+  serverExternalPackages: ["playwright", "playwright-core", "imapflow", "mailparser"],
   experimental: {
     // CV imports send PDFs through a server action.
     serverActions: { bodySizeLimit: "10mb" },

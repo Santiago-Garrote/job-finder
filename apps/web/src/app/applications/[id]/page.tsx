@@ -1,3 +1,4 @@
+import { SYSTEM_LABEL, type ApplySystem } from "@jf/apply";
 import { ExternalLink } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -9,8 +10,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { APPLICATION_STATUS, TONE_CLASS } from "@/lib/application-status";
 import { cn } from "@/lib/utils";
 import { PendingQuestions } from "@/components/pending-questions";
-import { loadApplication, loadPendingQuestions } from "@/server/queries";
+import { loadApplication, loadPendingQuestions, loadTimeline } from "@/server/queries";
 import { ApplicationActions } from "./application-actions";
+import { Timeline } from "./timeline";
 
 export default function ApplicationPage({ params }: PageProps<"/applications/[id]">) {
   return (
@@ -34,6 +36,7 @@ async function ApplicationDetail({ params }: { params: PageProps<"/applications/
   const row = await loadApplication(id);
   if (!row) notFound();
   const { app, job } = row;
+  const timeline = app.status === "submitted" ? await loadTimeline(app.id) : [];
   const s = APPLICATION_STATUS[app.status]!;
   const shots = app.artifacts?.screenshots ?? [];
   const answers = app.answers ?? [];
@@ -60,6 +63,11 @@ async function ApplicationDetail({ params }: { params: PageProps<"/applications/
             <a href={job.url} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "outline", size: "sm" })}>
               <ExternalLink /> Posting
             </a>
+            {job.applyUrl && (
+              <a href={job.applyUrl} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "outline", size: "sm" })}>
+                <ExternalLink /> {job.applySystem ? (SYSTEM_LABEL[job.applySystem as ApplySystem] ?? "Company site") : "Company site"}
+              </a>
+            )}
           </>
         }
       />
@@ -86,6 +94,8 @@ async function ApplicationDetail({ params }: { params: PageProps<"/applications/
         )}
         {!app.error && <ApplicationActions id={app.id} status={app.status} />}
         <PendingQuestions questions={questions} title="Answer these to continue" />
+
+        {app.status === "submitted" && <Timeline applicationId={app.id} appliedAt={app.submittedAt} events={timeline} />}
 
         <Card>
           <CardHeader>

@@ -58,13 +58,22 @@ export function installPageHelpers() {
    * surrounding role="radio" element, whose aria-label is the question, not the option.
    * "on" is only the browser's default value for an input without one.
    */
-  const optionText = (i: HTMLInputElement) =>
-    clean(i.labels?.[0]?.innerText) ||
-    clean((i.closest("[role=radio], [role=checkbox]") as HTMLElement | null)?.innerText) ||
-    (i.value !== "on" ? i.value : "");
+  const optionText = (i: HTMLInputElement) => {
+    const own = clean(i.labels?.[0]?.innerText) || clean((i.closest("[role=radio], [role=checkbox]") as HTMLElement | null)?.innerText);
+    if (own) return own;
+    // No usable label (LinkedIn also renders an empty <label> with the text in a sibling
+    // <p>): the text of the nearest ancestor that holds only this one choice.
+    let n = i.parentElement;
+    for (let k = 0; k < 4 && n; k++, n = n.parentElement) {
+      if (n.querySelectorAll("input[type=radio], input[type=checkbox]").length > 1) break;
+      const text = clean((n as HTMLElement).innerText);
+      if (text) return text;
+    }
+    return i.value !== "on" ? i.value : "";
+  };
   /** Selected: the input itself, or LinkedIn's role="radio" wrapper. */
   const optionChecked = (i: HTMLInputElement) =>
-    i.checked || i.closest("[role=radio], [role=checkbox]")?.getAttribute("aria-checked") === "true";
+    i.checked || i.getAttribute("aria-checked") === "true" || i.closest("[role=radio], [role=checkbox]")?.getAttribute("aria-checked") === "true";
   const choiceLabels = (scope: Element) => [
     ...new Set(Array.from(scope.querySelectorAll<HTMLInputElement>("input[type=radio], input[type=checkbox]")).map(optionText).filter(Boolean)),
   ];
@@ -92,6 +101,7 @@ export function installPageHelpers() {
   const readFields = (root: Element): PageField[] => {
     // Keys from an earlier step would collide with this step's.
     for (const el of Array.from(root.querySelectorAll("[data-jf-key]"))) el.removeAttribute("data-jf-key");
+    for (const el of Array.from(root.querySelectorAll("[data-jf-option]"))) el.removeAttribute("data-jf-option");
     const fields: PageField[] = [];
     let n = 0;
     const doneGroups = new Set<string>();
@@ -146,7 +156,18 @@ export function installPageHelpers() {
           label: ctx.label,
           kind: type,
           required: inputs.some((i) => i.required) || container.getAttribute("aria-required") === "true" || /\*/.test(ctx.raw),
-          options: choiceLabels(container),
+          // Each option input is marked with its text, so filling clicks it whatever the markup.
+          options: [
+            ...new Set(
+              inputs
+                .map((i) => {
+                  const text = optionText(i);
+                  if (text) i.setAttribute("data-jf-option", text);
+                  return text;
+                })
+                .filter(Boolean),
+            ),
+          ],
           value: inputs.filter(optionChecked).map(optionText).join(", "),
         });
         continue;

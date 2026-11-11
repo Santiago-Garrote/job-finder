@@ -181,6 +181,8 @@ describe("Easy Apply against the structure of a real LinkedIn step (Sezzle)", { 
     // No file input on the page: the CV goes in through the upload button's file picker.
     expect(ev).toContain("uploaded:Ada Lovelace - CV.pdf");
     expect(ev).toContain("resume:Ada Lovelace - CV.pdf");
+    // Picking "Yes" re-rendered the group (marks gone) and the selection still held.
+    expect(ev).toContain("rerendered:bach-y");
     expect(ev).toContain("answers:auth=Yes,bach=Yes,notice=30 days");
     const qs = r.answers.map((a) => a.question);
     expect(qs).toContain("Do you have an eligible work authorization to work in Argentina?");

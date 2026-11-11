@@ -12,6 +12,9 @@
   .page { display: none; }
   .page.active { display: block; }
   [role=radio][aria-checked=true] { outline: 2px solid green; }
+  /* The third markup: the input sits outside the viewport and its empty label is the visible circle. */
+  input[id^="bach-"] { left: -10000px; }
+  label[for^="bach-"] { display: inline-block; width: 16px; height: 16px; border: 1px solid #333; border-radius: 50%; }
 </style>
 </head>
 <body>
@@ -71,8 +74,9 @@
       <div class="group" data-q="bach">
         <span>Do you have a Bachelor's in computer science or a related field?*</span>
         <div role="radiogroup">
-          <div><input type="radio" name="bach" id="bach-y" value="Yes" /><label for="bach-y">Yes</label></div>
-          <div><input type="radio" name="bach" id="bach-n" value="No" /><label for="bach-n">No</label></div>
+          <!-- A third markup LinkedIn uses: the input is labelled with the question, its <label> is empty and the option text is a sibling <p>; no role="radio" wrapper. -->
+          <div><div><div><input type="radio" name="bach" id="bach-y" value="Yes" aria-label="Do you have a Bachelor's in computer science or a related field?" /><label for="bach-y"></label></div><div><p>Yes</p></div></div></div>
+          <div><div><div><input type="radio" name="bach" id="bach-n" value="No" aria-label="Do you have a Bachelor's in computer science or a related field?" /><label for="bach-n"></label></div><div><p>No</p></div></div></div>
         </div>
         <div class="err"></div>
       </div>
@@ -115,11 +119,30 @@
     }
     return ok;
   };
-  const selectedResume = () => document.querySelector("[data-resume][aria-checked=true]")?.dataset.resume;
+  // The selected resume: a checked input (labelled with its file name) or a checked role="radio" card.
+  const selectedResume = () =>
+    document.querySelector('input[name="radio-group-resume"]:checked')?.getAttribute("aria-label") ??
+    document.querySelector("[data-resume][aria-checked=true]")?.dataset.resume;
 
   document.querySelector("main button").addEventListener("click", () => {
     document.body.insertAdjacentHTML("beforeend", dialog);
     show();
+    // Like LinkedIn (React): choosing an option re-renders the group, dropping attributes it
+    // doesn't know about (the filler's marks) and remounting with new ids; the selection holds.
+    document.querySelector("[role=dialog]").addEventListener("change", (e) => {
+      if (e.target.name !== "bach") return;
+      const group = e.target.closest("[role=radiogroup]");
+      const chosen = e.target.id;
+      setTimeout(() => {
+        // Remounted: fresh ids (React useId) and no foreign attributes; the selection survives.
+        const n = (window.renders = (window.renders ?? 0) + 1);
+        group.innerHTML = group.innerHTML
+          .replace(/ data-jf-option="[^"]*"/g, "")
+          .replace(/(id|for)="bach-(y|n)(-r\d+)?"/g, `$1="bach-$2-r${n}"`);
+        group.querySelector(`#${chosen.replace(/(-r\d+)?$/, `-r${n}`)}`).checked = true;
+        window.events.push(`rerendered:${chosen.replace(/(-r\d+)?$/, "")}`);
+      });
+    });
     // LinkedIn's radios: clicking the wrapper selects it (the input isn't what you click).
     document.querySelector("[role=dialog]").addEventListener("click", (e) => {
       // An upload with no file input (like LinkedIn's "Cargar"): the button opens a picker.
@@ -141,7 +164,8 @@
       input.onchange = () => {
         const name = input.files[0].name;
         document.querySelectorAll("[data-resume]").forEach((c) => c.setAttribute("aria-checked", "false"));
-        document.querySelector('[role=radiogroup]').insertAdjacentHTML("beforeend", `<div role="radio" tabindex="0" aria-label="${name}" aria-checked="true" data-resume="${name}"><p>${name}</p></div>`);
+        // As LinkedIn now renders it: no role="radio" wrapper, a radio input labelled with the file name.
+        document.querySelector('[role=radiogroup]').insertAdjacentHTML("beforeend", `<div aria-label="${name}" data-resume="${name}"><input type="radio" name="radio-group-resume" aria-label="${name}" checked /><p><span>${name}</span></p></div>`);
         window.events.push(`uploaded:${name}`);
       };
       input.click();

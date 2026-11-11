@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="es">
+<head><meta charset="utf-8" /><title>Desarrollador Backend | Acme Corp</title>
+<style>.step { display: none; } .step.active { display: block; } #cookies { position: fixed; bottom: 0; }</style></head>
+<body>
+<!-- A company's own career site: cookie banner, a "Postularme" button, two steps, Spanish. -->
+<div id="cookies" role="dialog" aria-label="Cookies">
+  <p>Usamos cookies para mejorar tu experiencia.</p>
+  <button id="accept-cookies">Aceptar todas</button>
+</div>
+<main>
+  <h1>Desarrollador Backend</h1>
+  <p>Buscamos una persona con experiencia en Node.js para nuestro equipo de pagos.</p>
+  <button id="open">Postularme</button>
+  <form id="form" onsubmit="return false" hidden>
+    <div class="step active" data-step="1">
+      <h2>Tus datos</h2>
+      <label for="nombre">Nombre *</label><input id="nombre" required />
+      <label for="apellido">Apellido *</label><input id="apellido" required />
+      <label for="mail">Email *</label><input id="mail" type="email" required />
+      <label for="cv">Currículum (CV) *</label><input id="cv" type="file" required />
+      <button type="button" id="next">Siguiente</button>
+    </div>
+    <div class="step" data-step="2">
+      <h2>Preguntas</h2>
+      <fieldset>
+        <legend>¿Tenés autorización para trabajar en Argentina? *</legend>
+        <input type="radio" name="auth" id="auth-si" value="Sí" required /><label for="auth-si">Sí</label>
+        <input type="radio" name="auth" id="auth-no" value="No" /><label for="auth-no">No</label>
+      </fieldset>
+      <label for="anios">Años de experiencia con Node.js *</label><input id="anios" required />
+      <button type="button" id="send">Enviar postulación</button>
+    </div>
+    <div id="errors"></div>
+  </form>
+</main>
+<script>
+  window.events = [];
+  const $ = (id) => document.getElementById(id);
+  $("accept-cookies").onclick = () => { $("cookies").remove(); window.events.push("cookies"); };
+  $("open").onclick = () => { $("open").hidden = true; $("form").hidden = false; };
+  const missing = (step) =>
+    [...document.querySelectorAll(`.step[data-step="${step}"] [required]`)].filter((el) =>
+      el.type === "file" ? !el.files.length : el.type === "radio" ? !document.querySelector(`input[name="${el.name}"]:checked`) : !el.value);
+  $("next").onclick = () => {
+    if (missing(1).length) { $("errors").innerHTML = '<span class="error">Este campo es obligatorio</span>'; return; }
+    $("errors").innerHTML = "";
+    document.querySelectorAll(".step").forEach((s) => s.classList.toggle("active", s.dataset.step === "2"));
+  };
+  $("send").onclick = () => {
+    if (missing(2).length) { $("errors").innerHTML = '<span class="error">Este campo es obligatorio</span>'; return; }
+    const auth = document.querySelector('input[name="auth"]:checked').value;
+    window.events.push(`submitted:${$("nombre").value},${$("cv").files[0].name},${auth},${$("anios").value}`);
+    document.querySelector("main").innerHTML = "<h1>¡Gracias por postularte!</h1><p>Tu postulación fue enviada.</p>";
+  };
+</script>
+</body>
+</html>

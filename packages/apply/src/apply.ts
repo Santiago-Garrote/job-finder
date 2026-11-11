@@ -1,14 +1,18 @@
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
-import { Profile, requirementCoverage, tailorCv, type JobPosting } from "@jf/core";
+import { Profile } from "@jf/core";
 import type { LlmProvider } from "@jf/core/llm";
 import { renderCvPdf } from "@jf/cv";
-import { application, cvVersion, job, profile, search, setApplySettings, type Db } from "@jf/db";
+import { application, job, profile, search, setApplySettings, type Db } from "@jf/db";
 import { and, desc, eq, gte, inArray, ne, sql } from "drizzle-orm";
+import type { Page } from "playwright";
 import { answerFields, documentFor } from "./answer.ts";
 import { clearSessionInfo, openLinkedInBrowser } from "./browser.ts";
-import { openJob, type EasyApplyOutcome } from "./easy-apply.ts";
+import { openCompanySite, resolveCompanySite } from "./company.ts";
+import { cvForJob } from "./cv.ts";
+import { openJob, type EasyApplyOutcome, type EasyApplyResult } from "./easy-apply.ts";
 import { recordPendingQuestions } from "./questions.ts";
+import { dbRuleStore } from "./rules.ts";
 import { applicationDir } from "./storage.ts";
 
 export interface ApplyOptions {
@@ -25,53 +29,10 @@ export interface ApplyResult {
 /** A run that hasn't finished within this long is considered crashed, not running. */
 const STALE_MS = 15 * 60_000;
 
-/** Rough language guess for the CV headings: Spanish postings get Spanish headings. */
-export function guessLang(text: string): "en" | "es" {
-  const es = text.match(/\b(de|la|el|que|para|con|los|las|experiencia|conocimientos|requisitos|empresa)\b/gi)?.length ?? 0;
-  const en = text.match(/\b(the|and|with|for|you|your|experience|requirements|team|our)\b/gi)?.length ?? 0;
-  return es > en ? "es" : "en";
-}
-
 async function loadProfile(db: Db) {
   const [row] = await db.select().from(profile).where(eq(profile.id, 1));
   const parsed = Profile.safeParse(row?.data);
   return parsed.success && row ? { profile: parsed.data, version: row.version } : null;
-}
-
-/** A freshly tailored CV for this job. Every application gets its own, never a reused one. */
-async function tailorForApplication(db: Db, llm: LlmProvider, j: typeof job.$inferSelect, p: { profile: Profile; version: number }, log: (m: string) => void) {
-  log("Tailoring your CV for this job");
-  const posting: JobPosting = {
-    source: j.source,
-    externalId: j.externalId,
-    url: j.url,
-    company: j.company,
-    title: j.title,
-    location: j.location ?? undefined,
-    description: j.description!,
-  };
-  const result = await tailorCv(llm, p.profile, posting, j.requirements ?? undefined);
-  if (!j.requirements) {
-    await db
-      .update(job)
-      .set({ requirements: result.requirements, matchScore: requirementCoverage(p.profile, result.requirements).score, analyzedAt: new Date() })
-      .where(eq(job.id, j.id));
-  }
-  const [cv] = await db
-    .insert(cvVersion)
-    .values({
-      kind: "tailored",
-      jobId: j.id,
-      profileVersion: p.version,
-      lang: guessLang(j.description!),
-      document: result.document,
-      plan: result.plan,
-      issues: result.issues,
-      provider: result.provider,
-      model: result.model,
-    })
-    .returning();
-  return cv!;
 }
 
 /** Whether another application is being filled right now (the browser profile allows one at a time). */
@@ -151,6 +112,8 @@ export async function applyToJob(db: Db, llm: LlmProvider, jobId: string, opts: 
     return { applicationId: appId, outcome };
   };
 
+  // Assisted mode leaves the browser open on the half-filled form (only when it's visible).
+  let keepOpen = false;
   try {
     const dir = await applicationDir(appId);
     const context = await openLinkedInBrowser({ headless: opts.headless });
@@ -161,11 +124,18 @@ export async function applyToJob(db: Db, llm: LlmProvider, jobId: string, opts: 
       // What the logged-in page shows is authoritative; correct the label from the public page.
       const seen = opened.done ? (opened.done.outcome.status === "external" ? "offsite" : null) : "easy_apply";
       if (seen && seen !== j.applyMethod) await db.update(job).set({ applyMethod: seen }).where(eq(job.id, jobId));
+
+      if (opened.done?.outcome.status === "external") {
+        const r = await applyOnCompanySite(db, llm, page, { job: j, profile: p, appId, dir, dryRun: opts.dryRun, log });
+        const shots = [...opened.done.screenshots, ...r.screenshots];
+        keepOpen = r.outcome.status === "needs_attention" && !!r.outcome.keepOpen && !opts.headless;
+        return await finish(r.outcome, { answers: r.answers, artifacts: { screenshots: shots } });
+      }
       if (opened.done) {
         return await finish(opened.done.outcome, { answers: opened.done.answers, artifacts: { screenshots: opened.done.screenshots } });
       }
 
-      const cv = await tailorForApplication(db, llm, j, p, log);
+      const cv = await cvForJob(db, llm, j, p, log);
       const cvPath = path.join(dir, `${p.profile.basics.name} - CV.pdf`);
       await writeFile(cvPath, await renderCvPdf(cv.document, { lang: cv.lang }));
       await db.update(application).set({ cvVersionId: cv.id }).where(eq(application.id, appId));
@@ -178,7 +148,9 @@ export async function applyToJob(db: Db, llm: LlmProvider, jobId: string, opts: 
       });
       return await finish(r.outcome, { answers: r.answers, artifacts: { screenshots: r.screenshots } });
     } finally {
-      await context.close().catch(() => {});
+      // Assisted: you finish the form in the open window (close it when done; the next
+      // application waits for the browser profile to be free).
+      if (!keepOpen) await context.close().catch(() => {});
     }
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
@@ -217,8 +189,8 @@ export async function queueMatches(db: Db): Promise<number> {
         eq(search.autoApply, true),
         eq(job.source, "linkedin"),
         inArray(job.status, ["new", "shortlisted"]),
-        // Company-site postings would only use up the daily cap.
-        sql`${job.applyMethod} is distinct from 'offsite'`,
+        // Company sites are applied to too, except systems that need an account per company.
+        sql`coalesce(${job.applySystem}, '') not in ('workday', 'taleo', 'successfactors', 'icims')`,
         sql`${job.description} <> ''`,
         sql`${job.matchScore} >= ${search.minScore}`,
         // A posting that names no requirements scores 100% without saying anything; don't auto-apply on that.
@@ -248,4 +220,42 @@ export async function nextQueued(db: Db, opts: { retryOnly?: boolean } = {}) {
     .orderBy(desc(application.retryNow), sql`${job.matchScore} desc nulls last`, application.createdAt)
     .limit(1);
   return row ?? null;
+}
+
+/**
+ * A LinkedIn posting that applies on the company's site: follow LinkedIn's Apply button,
+ * record where it leads and which hiring system that is, stop before any AI cost if it
+ * needs an account or shows a captcha, then go through the site (learned/built-in rules,
+ * the generic flow, the AI navigator) with the tailored CV.
+ */
+async function applyOnCompanySite(
+  db: Db,
+  llm: LlmProvider,
+  page: Page,
+  ctx: { job: typeof job.$inferSelect; profile: { profile: Profile; version: number }; appId: string; dir: string; dryRun: boolean; log: (m: string) => void },
+): Promise<EasyApplyResult> {
+  const { job: j, profile: p, log } = ctx;
+  const site = await resolveCompanySite(page, log);
+  if (!site) {
+    return {
+      outcome: { status: "external", reason: "Couldn't follow LinkedIn's Apply button to the company's site; apply from the posting yourself." },
+      answers: [],
+      screenshots: [],
+    };
+  }
+  const opened = await openCompanySite(site.page, { url: site.url, dir: ctx.dir, log, store: dbRuleStore(db) });
+  await db.update(job).set({ applyMethod: "offsite", applyUrl: site.url, applySystem: opened.system }).where(eq(job.id, j.id));
+  if (opened.done) return opened.done;
+
+  const cv = await cvForJob(db, llm, j, p, log);
+  const cvPath = path.join(ctx.dir, `${p.profile.basics.name} - CV.pdf`);
+  await writeFile(cvPath, await renderCvPdf(cv.document, { lang: cv.lang }));
+  await db.update(application).set({ cvVersionId: cv.id }).where(eq(application.id, ctx.appId));
+  return opened.fill({
+    cvPath,
+    dryRun: ctx.dryRun,
+    llm,
+    answer: (fields) => answerFields(fields, { profile: p.profile, llm, job: j }),
+    document: (question) => documentFor(question, p.profile),
+  });
 }

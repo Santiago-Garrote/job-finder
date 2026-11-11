@@ -12,7 +12,10 @@
     "db:stop": "scripts/pg.sh stop",
     "db:generate": "pnpm --filter @jf/db generate",
     "db:migrate": "pnpm --filter @jf/db migrate",
-    "linkedin:login": "pnpm --filter @jf/apply linkedin:login"
+    "linkedin:login": "pnpm --filter @jf/apply linkedin:login",
+    "data:backup": "scripts/data.sh backup",
+    "data:restore": "scripts/data.sh restore",
+    "migrate": "scripts/data.sh migrate"
   },
   "devDependencies": {
     "typescript": "^5.9.0",

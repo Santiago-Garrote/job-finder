@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="es">
+<head><meta charset="utf-8" /><title>Backend Developer | Acme | LinkedIn</title></head>
+<body>
+<main>
+  <h1>Backend Developer</h1>
+  <p>Acme · Buenos Aires, Argentina</p>
+  <!-- A company-site posting: "Solicitar" opens a new tab through LinkedIn's externalApply redirect. -->
+  <button id="apply" aria-label="Solicitar en el sitio web de la empresa">Solicitar</button>
+</main>
+<script>
+  document.getElementById("apply").onclick = () => {
+    window.open("https://www.linkedin.com/jobs/view/externalApply/1?url=" + encodeURIComponent("https://boards.greenhouse.io/acme/jobs/123"), "_blank");
+  };
+</script>
+</body>
+</html>

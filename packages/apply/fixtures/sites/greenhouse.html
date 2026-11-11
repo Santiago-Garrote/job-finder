@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8" /><title>Job Application for Backend Developer at Acme</title></head>
+<body>
+<!-- Like a Greenhouse job board page: the description and the whole application on one page. -->
+<h1>Backend Developer</h1>
+<div class="location">Buenos Aires</div>
+<form id="application_form" onsubmit="return false">
+  <h2>Apply for this Job</h2>
+  <label for="first_name">First Name *</label><input id="first_name" required />
+  <label for="last_name">Last Name *</label><input id="last_name" required />
+  <label for="email">Email *</label><input id="email" type="email" required />
+  <label for="phone">Phone</label><input id="phone" />
+  <label for="resume">Resume/CV *</label><input id="resume" type="file" required />
+  <label for="auth">Are you legally authorized to work in Argentina? *</label>
+  <select id="auth" required><option value="">Please select</option><option>Yes</option><option>No</option></select>
+  <label for="linkedin">LinkedIn Profile</label><input id="linkedin" />
+  <div id="errors"></div>
+  <input type="submit" id="submit_app" value="Submit Application" />
+</form>
+<script>
+  window.events = [];
+  document.getElementById("submit_app").onclick = () => {
+    const missing = [...document.querySelectorAll("[required]")].filter((el) => (el.type === "file" ? !el.files.length : !el.value));
+    document.getElementById("errors").innerHTML = missing.length ? '<span class="error">This field is required.</span>' : "";
+    if (missing.length) return;
+    window.events.push(`submitted:${document.getElementById("first_name").value},${document.getElementById("email").value},${document.getElementById("resume").files[0].name},${document.getElementById("auth").value}`);
+    document.body.innerHTML = "<h1>Thank you for applying.</h1><p>Your application has been received.</p>";
+  };
+</script>
+</body>
+</html>

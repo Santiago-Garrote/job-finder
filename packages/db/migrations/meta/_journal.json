@@ -64,6 +64,27 @@
       "when": 1794329732451,
       "tag": "0008_uneven_madame_masque",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1794346192443,
+      "tag": "0009_empty_annihilus",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1794351305027,
+      "tag": "0010_aspiring_master_mold",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1794352072237,
+      "tag": "0011_perfect_ultimo",
+      "breakpoints": true
     }
   ]
 }

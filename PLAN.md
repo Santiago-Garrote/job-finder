@@ -65,7 +65,7 @@ If validation fails, the bad rewrite is dropped and the original bullet text is 
 - **AI providers** ✅: per-task routing with fallback + rate-limit cooldown; Claude Pro/Max via Claude Code CLI, OpenRouter (free), Gemini, Anthropic API, Ollama; usage/cost log; Settings page
 - **M2 Discovery** ✅: Greenhouse / Lever / Ashby board APIs, LinkedIn guest search (no account), pre-LLM filters, dedup, requirement extraction + scoring (worker and "Run now"), Searches page, Jobs inbox (shortlist/skip), job page with one-call tailoring
 - **M3 Auto-apply** (LinkedIn Easy Apply ✅): logged-in browser profile (`pnpm linkedin:login`), step-by-step form filler (contact details → saved screening answers → AI from profile facts; unknown required question stops), tailored CV upload, dry run, daily cap, random gaps, kill switch that trips on a security check, screenshots and answers per application, Applications page. Next: Greenhouse / Lever / Ashby form fillers
-- **M4 Metrics + ops**: dashboard, manual and email-based status updates, deploy to the home server, Grafana export
+- **M4 Metrics + ops**: email-based status updates ✅ (Gmail IMAP IDLE watcher, matching, en/es classification with AI fallback, timeline + manual events, emails to sort, ghosted after 30 days); next: dashboard funnel metrics, deploy to the home server, Grafana export
 
 ## Layout
 

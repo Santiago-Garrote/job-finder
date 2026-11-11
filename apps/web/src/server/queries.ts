@@ -1,8 +1,22 @@
 import "server-only";
 import { Profile, type ProfileInput } from "@jf/core";
-import { application, cvVersion, getApplySettings, getLlmConfig, job, llmCall, pendingQuestion, profile, search, type applicationStatus } from "@jf/db";
+import {
+  application,
+  applicationEvent,
+  cvVersion,
+  getApplySettings,
+  getLlmConfig,
+  job,
+  llmCall,
+  mailMessage,
+  pendingQuestion,
+  profile,
+  search,
+  type applicationStatus,
+} from "@jf/db";
 import { attemptsToday, readSessionInfo } from "@jf/apply";
 import { awaitingApplyCheck, awaitingDescription, pausedSources } from "@jf/discovery";
+import { getMailSync } from "@jf/mail";
 import { count, desc, eq, getTableColumns, gte, inArray, sql } from "drizzle-orm";
 import { connection } from "next/server";
 import { db } from "./db";
@@ -218,6 +232,9 @@ export async function loadApplications(tab: ApplicationTab) {
       company: job.company,
       matchScore: job.matchScore,
       url: job.url,
+      applySystem: job.applySystem,
+      /** The latest thing that happened after applying (received, interview, rejected…). */
+      stage: sql<string | null>`(select ${applicationEvent.type}::text from ${applicationEvent} where ${applicationEvent.applicationId} = ${application.id} and ${applicationEvent.type} <> 'note' order by ${applicationEvent.at} desc limit 1)`,
     })
     .from(application)
     .innerJoin(job, eq(application.jobId, job.id))
@@ -238,7 +255,10 @@ export async function loadApplications(tab: ApplicationTab) {
 export async function loadApplication(id: string) {
   await connection();
   const [row] = await db
-    .select({ app: application, job: { id: job.id, title: job.title, company: job.company, url: job.url, matchScore: job.matchScore } })
+    .select({
+      app: application,
+      job: { id: job.id, title: job.title, company: job.company, url: job.url, matchScore: job.matchScore, applyUrl: job.applyUrl, applySystem: job.applySystem },
+    })
     .from(application)
     .innerJoin(job, eq(application.jobId, job.id))
     .where(eq(application.id, id));
@@ -264,4 +284,54 @@ export async function loadPendingQuestions(only?: string[]) {
   if (!only) return rows;
   const wanted = new Set(only.map((q) => q.toLowerCase().replace(/\s+/g, " ").trim()));
   return rows.filter((r) => wanted.has(r.question.toLowerCase().replace(/\s+/g, " ").trim()));
+}
+
+/** Everything that happened to an application, oldest first, with the email each came from. */
+export async function loadTimeline(applicationId: string) {
+  await connection();
+  return db
+    .select({
+      id: applicationEvent.id,
+      type: applicationEvent.type,
+      note: applicationEvent.note,
+      at: applicationEvent.at,
+      source: applicationEvent.source,
+      fromName: mailMessage.fromName,
+      fromAddress: mailMessage.fromAddress,
+      excerpt: mailMessage.excerpt,
+    })
+    .from(applicationEvent)
+    .leftJoin(mailMessage, eq(applicationEvent.mailId, mailMessage.id))
+    .where(eq(applicationEvent.applicationId, applicationId))
+    .orderBy(applicationEvent.at);
+}
+
+/** Job emails that couldn't be matched to an application, plus the applications to pick from. */
+export async function loadUnmatchedMail() {
+  await connection();
+  const [mails, apps] = await Promise.all([
+    db.select().from(mailMessage).where(eq(mailMessage.state, "unmatched")).orderBy(desc(mailMessage.receivedAt)).limit(50),
+    db
+      .select({ id: application.id, company: job.company, title: job.title })
+      .from(application)
+      .innerJoin(job, eq(application.jobId, job.id))
+      .where(eq(application.status, "submitted"))
+      .orderBy(desc(application.submittedAt)),
+  ]);
+  return { mails, apps };
+}
+
+/** Whether the inbox is being watched, and what it has found. */
+export async function loadMailStatus() {
+  await connection();
+  const [sync, counts] = await Promise.all([
+    getMailSync(db),
+    db.select({ state: mailMessage.state, n: count() }).from(mailMessage).groupBy(mailMessage.state),
+  ]);
+  return {
+    configured: !!process.env.GMAIL_USER && !!process.env.GMAIL_APP_PASSWORD,
+    user: process.env.GMAIL_USER ?? null,
+    sync,
+    counts: Object.fromEntries(counts.map((c) => [c.state, c.n])) as Partial<Record<"matched" | "unmatched" | "ignored", number>>,
+  };
 }

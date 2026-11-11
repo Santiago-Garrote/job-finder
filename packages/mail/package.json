@@ -1,0 +1,22 @@
+{
+  "name": "@jf/mail",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@jf/core": "workspace:*",
+    "@jf/db": "workspace:*",
+    "drizzle-orm": "^0.44.0",
+    "imapflow": "^1.0.0",
+    "mailparser": "^3.7.0",
+    "zod": "^4.1.0"
+  },
+  "devDependencies": {
+    "@types/mailparser": "^3.4.0"
+  }
+}

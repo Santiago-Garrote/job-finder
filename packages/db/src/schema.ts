@@ -66,6 +66,9 @@ export const job = pgTable(
     location: text("location"),
     remote: boolean("remote"),
     applyMethod: applyMethod("apply_method"),
+    /** Where a company-site posting applies (resolved by clicking LinkedIn's Apply), and the hiring system there. */
+    applyUrl: text("apply_url"),
+    applySystem: text("apply_system"),
     /** Null until fetched (LinkedIn lists postings without it); "" when the posting was gone. */
     description: text("description"),
     postedAt: timestamp("posted_at", { withTimezone: true }),
@@ -90,6 +93,11 @@ export const cvVersion = pgTable("cv_version", {
   kind: cvKind("kind").notNull(),
   jobId: uuid("job_id").references(() => job.id, { onDelete: "cascade" }),
   profileVersion: integer("profile_version").notNull(),
+  /**
+   * Fingerprint of the parts of the profile that can appear on a CV (not form answers).
+   * Equal fingerprint + same job requirements + same language = this CV is still current.
+   */
+  profileHash: text("profile_hash"),
   /** Language of the rendered CV headings ("en", "es"). */
   lang: text("lang").notNull().default("en"),
   document: jsonb("document").$type<CvDocument>().notNull(),
@@ -158,8 +166,12 @@ export const application = pgTable(
 
 /** What happened after submitting. Drives the funnel metrics. */
 export const applicationEventType = pgEnum("application_event_type", [
+  /** The company confirmed it got the application. */
+  "received",
   "viewed",
   "response",
+  /** A test, take-home or coding challenge. */
+  "assessment",
   "interview",
   "offer",
   "rejected",
@@ -167,6 +179,36 @@ export const applicationEventType = pgEnum("application_event_type", [
   "withdrawn",
   "note",
 ]);
+
+export const eventSource = pgEnum("event_source", ["email", "manual", "system"]);
+
+/**
+ * An email from your inbox that looks job-related: kept as a short record (sender,
+ * subject, excerpt), never the whole message. Matched ones become application events.
+ */
+export const mailMessage = pgTable(
+  "mail_message",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** RFC 822 Message-ID: the same email is never processed twice. */
+    messageId: text("message_id").notNull().unique(),
+    uid: integer("uid").notNull(),
+    fromAddress: text("from_address").notNull(),
+    fromName: text("from_name"),
+    subject: text("subject").notNull().default(""),
+    /** First part of the text, enough to recognise and classify it. */
+    excerpt: text("excerpt").notNull().default(""),
+    receivedAt: timestamp("received_at", { withTimezone: true }).notNull(),
+    /** What it says: an event type, or "other" for job emails that change nothing. */
+    kind: text("kind").notNull(),
+    classifiedBy: text("classified_by").notNull(),
+    applicationId: uuid("application_id").references(() => application.id, { onDelete: "set null" }),
+    /** matched: an event was recorded; unmatched: you pick the application; ignored: not about an application. */
+    state: text("state").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("mail_message_state").on(t.state)],
+);
 
 export const applicationEvent = pgTable(
   "application_event",
@@ -178,6 +220,11 @@ export const applicationEvent = pgTable(
     type: applicationEventType("type").notNull(),
     note: text("note"),
     at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+    source: eventSource("source").notNull().default("manual"),
+    /** The email it came from, when source = email. One event per email. */
+    mailId: uuid("mail_id")
+      .unique()
+      .references(() => mailMessage.id, { onDelete: "set null" }),
   },
   (t) => [index("application_event_app").on(t.applicationId)],
 );
@@ -229,3 +276,33 @@ export const pendingQuestion = pgTable("pending_question", {
   firstSeenAt: createdAt(),
   lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+export const applyRuleStatus = pgEnum("apply_rule_status", ["draft", "active", "disabled"]);
+
+/**
+ * A learned way through a company's application site: steps from a fixed vocabulary
+ * (click, fill, upload, submit, expect; see @jf/apply rules.ts), replayed without AI.
+ * Learned by the AI fallback as a draft; active after a successful dry run; disabled
+ * after 3 failures in a row.
+ */
+export const applyRule = pgTable(
+  "apply_rule",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** Host it applies to ("careers.acme.com"); null for a rule matched by system only. */
+    domain: text("domain"),
+    /** Hiring system it applies to ("greenhouse"); null for a domain-specific rule. */
+    system: text("system"),
+    steps: jsonb("steps").$type<unknown[]>().notNull(),
+    status: applyRuleStatus("status").notNull().default("draft"),
+    source: text("source").notNull().default("ai"),
+    worked: integer("worked").notNull().default(0),
+    failed: integer("failed").notNull().default(0),
+    /** Failures since the last success; 3 disables the rule. */
+    failedInARow: integer("failed_in_a_row").notNull().default(0),
+    lastError: text("last_error"),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    learnedAt: createdAt(),
+  },
+  (t) => [index("apply_rule_domain").on(t.domain), index("apply_rule_system").on(t.system)],
+);

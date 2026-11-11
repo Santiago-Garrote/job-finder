@@ -1,14 +1,16 @@
+import { SYSTEM_LABEL, type ApplySystem } from "@jf/apply";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { Loading, PageHeader } from "@/components/page-header";
 import { Card, CardContent } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { APPLICATION_STATUS, TONE_CLASS } from "@/lib/application-status";
+import { APPLICATION_STATUS, EVENT_TYPE, TONE_CLASS } from "@/lib/application-status";
 import { ago } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { PendingQuestions } from "@/components/pending-questions";
-import { APPLICATION_TABS, loadApplications, loadPendingQuestions, type ApplicationTab } from "@/server/queries";
+import { APPLICATION_TABS, loadApplications, loadPendingQuestions, loadUnmatchedMail, type ApplicationTab } from "@/server/queries";
+import { UnmatchedMailCard } from "./unmatched-mail";
 
 export const metadata: Metadata = { title: "Applications" };
 
@@ -37,11 +39,12 @@ export default function ApplicationsPage({ searchParams }: PageProps<"/applicati
 async function ApplicationList({ searchParams }: { searchParams: PageProps<"/applications">["searchParams"] }) {
   const { tab: raw } = await searchParams;
   const tab: ApplicationTab = APPLICATION_TABS.includes(raw as ApplicationTab) ? (raw as ApplicationTab) : "all";
-  const [{ rows, counts }, questions] = await Promise.all([loadApplications(tab), loadPendingQuestions()]);
+  const [{ rows, counts }, questions, unmatched] = await Promise.all([loadApplications(tab), loadPendingQuestions(), loadUnmatchedMail()]);
 
   return (
     <div className="grid gap-4">
       <PendingQuestions questions={questions} />
+      <UnmatchedMailCard mails={unmatched.mails} apps={unmatched.apps} />
       <nav className="flex flex-wrap gap-1 text-sm" aria-label="Application status">
         {APPLICATION_TABS.map((t) => (
           <Link
@@ -78,10 +81,17 @@ async function ApplicationList({ searchParams }: { searchParams: PageProps<"/app
               <TableBody>
                 {rows.map((a) => {
                   const s = APPLICATION_STATUS[a.status]!;
+                  // The latest reply or step after applying (from the inbox or added by hand).
+                  const stage = a.stage ? EVENT_TYPE[a.stage] : undefined;
                   return (
                     <TableRow key={a.id}>
                       <TableCell>
                         <span className={cn("rounded-md px-2 py-0.5 text-xs font-medium", TONE_CLASS[s.tone])}>{s.label}</span>
+                        {stage && (
+                          <span className={cn("mt-1 block w-fit rounded-md px-2 py-0.5 text-xs", TONE_CLASS[stage.tone])}>
+                            {stage.label}
+                          </span>
+                        )}
                       </TableCell>
                       <TableCell className="min-w-56 whitespace-normal">
                         <Link href={`/applications/${a.id}`} className="font-medium hover:underline">
@@ -90,6 +100,7 @@ async function ApplicationList({ searchParams }: { searchParams: PageProps<"/app
                         <div className="text-xs text-muted-foreground">
                           {a.company}
                           {a.matchScore != null && ` · ${Math.round(a.matchScore)}% match`}
+                          {a.applySystem && ` · ${SYSTEM_LABEL[a.applySystem as ApplySystem] ?? a.applySystem}`}
                         </div>
                       </TableCell>
                       <TableCell className="hidden max-w-80 truncate text-xs text-muted-foreground md:table-cell" title={a.error ?? ""}>

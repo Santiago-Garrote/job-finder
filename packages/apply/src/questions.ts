@@ -92,7 +92,8 @@ export async function answerPendingQuestionWithFile(
   // Keep the original name (employers see it), minus anything path-like.
   const name = path.basename(file.name).replace(/[^\w .()-]+/g, "_").slice(0, 120) || "document";
   if (!/\.(pdf|docx?|rtf|txt|csv|png|jpe?g)$/i.test(name)) throw new Error("Upload a PDF, Word, RTF, TXT or CSV document (or an image).");
-  await writeFile(path.join(await documentsDir(), name), file.bytes);
+  // A runtime data folder (STORAGE_DIR), not something to bundle.
+  await writeFile(path.join(/*turbopackIgnore: true*/ await documentsDir(), name), file.bytes);
   const answer = `${DOCUMENT_PREFIX}${name}`;
   const { requeued } = await answerPendingQuestion(db, id, answer);
   return { requeued, answer };

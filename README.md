@@ -13,6 +13,9 @@ pnpm db:migrate
 pnpm test && pnpm typecheck
 pnpm dev              # web on http://localhost:3000 + the worker
 pnpm linkedin:login   # once: log in to LinkedIn for Easy Apply (opens a browser window)
+pnpm data:backup      # database + documents + screenshots + .env → .data/backups/*.tar.gz
+pnpm data:restore F   # load a backup here (asks before replacing)
+pnpm migrate user@host[:dir] [--linkedin]   # code + data to another machine, installed and restored there
 ```
 
 ## Packages
@@ -24,5 +27,6 @@ pnpm linkedin:login   # once: log in to LinkedIn for Easy Apply (opens a browser
 | `packages/cv` | Typst templates → PDF |
 | `packages/discovery` | Job sources (LinkedIn guest search, Greenhouse, Lever, Ashby), filters, search pipeline, requirement analysis |
 | `packages/apply` | LinkedIn Easy Apply: browser session, form filler, answer resolution, application queue and caps |
+| `packages/mail` | Inbox watcher (Gmail IMAP IDLE, read-only): matches replies to applications, classifies them (patterns, AI fallback) and records them as events |
 | `apps/web` | Next.js UI: profile, searches, jobs inbox, tailoring, CV preview, settings, dashboard |
 | `apps/worker` | Runs due searches, fetches and reads new job offers, sends queued applications within the caps |

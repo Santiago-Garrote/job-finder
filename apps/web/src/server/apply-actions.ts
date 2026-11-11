@@ -13,8 +13,8 @@ export async function saveApplySettings(input: unknown): Promise<{ ok: true } | 
     return { ok: false, error: "The shortest gap can't be longer than the longest." };
   }
   await setApplySettings(db, parsed.data);
-  revalidatePath("/settings");
-  revalidatePath("/applications");
+  // Every page showing the mode (job pages, Applications) has to reflect it right away.
+  revalidatePath("/", "layout");
   return { ok: true };
 }
 

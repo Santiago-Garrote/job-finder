@@ -8,15 +8,18 @@ import { useRun } from "@/components/run/use-run";
 import { Button } from "@/components/ui/button";
 import type { LlmChoice } from "@/lib/run-events";
 
-/** Easy Apply to this job now, with live progress. Dry run or real follows Settings. */
+/** Apply to this job now (Easy Apply, or on the company's site), with live progress. Dry run or real follows Settings. */
 export function ApplyOnLinkedIn({
   jobId,
   dryRun,
+  companySite = false,
   choices,
   automatic,
 }: {
   jobId: string;
   dryRun: boolean;
+  /** A company-site posting: same run, worded for the company's site. */
+  companySite?: boolean;
   choices: LlmChoice[];
   automatic: string[];
 }) {
@@ -37,7 +40,7 @@ export function ApplyOnLinkedIn({
       <ModelPicker choices={choices} automatic={automatic} />
       <Button type="submit" disabled={run.running} variant={dryRun ? "outline" : "default"} className="w-fit">
         {run.running ? <Loader2 className="animate-spin" /> : <Send />}
-        {run.running ? "Applying…" : dryRun ? "Dry run Easy Apply" : "Apply with Easy Apply"}
+        {run.running ? "Applying…" : companySite ? (dryRun ? "Dry run on the company's site" : "Apply on the company's site") : dryRun ? "Dry run Easy Apply" : "Apply with Easy Apply"}
       </Button>
       <RunProgress events={run.events} startedAt={run.startedAt} finishedAt={run.finishedAt} />
     </form>

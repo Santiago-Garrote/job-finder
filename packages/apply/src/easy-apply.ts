@@ -1,7 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { FormAnswer } from "@jf/db";
-import type { Locator, Page } from "playwright";
+import type { BrowserContext, Locator, Page } from "playwright";
 import { bestSuggestion, type FieldKind, type FormField, type Resolution } from "./answer.ts";
 import { hasLinkedInSession } from "./browser.ts";
 import { installPageHelpers, type PageHelpers } from "./page-helpers.ts";
@@ -25,9 +25,15 @@ export type EasyApplyOutcome =
   /** Already applied, or the posting is closed. */
   | { status: "cancelled"; reason: string }
   /** No Easy Apply button: applies on the company site. */
-  | { status: "external" }
+  | { status: "external"; reason?: string }
   /** A person has to look: unknown required question, captcha, unexpected page. */
-  | { status: "needs_attention"; reason: string; questions?: UnansweredQuestion[] }
+  | {
+      status: "needs_attention";
+      reason: string;
+      questions?: UnansweredQuestion[];
+      /** Assisted mode: leave the browser open on the half-filled form for you to finish. */
+      keepOpen?: boolean;
+    }
   /** The saved login no longer works. */
   | { status: "logged_out" }
   /** LinkedIn showed a security checkpoint or captcha; stop all applying. */
@@ -62,7 +68,7 @@ export type EasyApplyOptions = OpenOptions & FillOptions;
 /** The job page after the check: either a final result, or ready to be filled in. */
 export type OpenedJob = { done: EasyApplyResult } | { done: null; fill: (opts: FillOptions) => Promise<EasyApplyResult> };
 
-const RE = {
+export const RE = {
   easyApply: /easy apply|solicitud sencilla/i,
   submit: /submit application|enviar solicitud/i,
   review: /^review|revisar/i,
@@ -81,6 +87,10 @@ const RE = {
 
 /** Human-ish pause between actions, scaled by `pace` (set per run). */
 let pace = 1;
+/** Scale the pauses for a run that doesn't go through openJob (company sites). */
+export const setPace = (p: number) => {
+  pace = p;
+};
 const pause = (page: Page, min = 600, max = 1600) => page.waitForTimeout(pace * (min + Math.random() * (max - min)));
 
 /** Open the job, then fill the form. */
@@ -111,11 +121,7 @@ export async function openJob(page: Page, opts: OpenOptions): Promise<OpenedJob>
   const stop = (outcome: EasyApplyOutcome): OpenedJob => ({ done: result(outcome) });
 
   if (!(await hasLinkedInSession(page.context()))) return stop({ status: "logged_out" });
-  // Functions passed to page.evaluate run inside the page. When this file is run by tsx
-  // (the worker), esbuild wraps named functions in __name(...), which the page doesn't
-  // have; define a no-op one there. A string, so it isn't transformed itself.
-  await page.context().addInitScript({ content: "globalThis.__name ??= (fn) => fn;" });
-  await page.context().addInitScript(installPageHelpers);
+  await installHelpers(page.context());
   opts.log("Opening the job on LinkedIn");
   await page.goto(opts.url, { waitUntil: "domcontentloaded" });
   await pause(page, 1500, 3000);
@@ -210,9 +216,15 @@ async function fillForm(page: Page, button: Locator, opts: EasyApplyOptions, rec
         const chooser = page.waitForEvent("filechooser", { timeout: 10_000 });
         await uploadButton.click();
         await (await chooser).setFiles(opts.cvPath);
-        const card = dialog.locator("[role=radio]").filter({ hasText: name }).or(dialog.locator(`[role=radio][aria-label="${name}"]`)).first();
-        await card.waitFor({ timeout: 30_000 });
-        if ((await card.getAttribute("aria-checked")) !== "true") await card.click();
+        // The new file's card, by accessible role and name: LinkedIn has used both a
+        // role="radio" wrapper and a bare radio input labelled with the file name.
+        const card = dialog
+          .getByRole("radio", { name, exact: true })
+          .or(dialog.locator("[role=radio]").filter({ hasText: name }))
+          .first();
+        // Attached, not visible: the radio input itself is visually hidden.
+        await card.waitFor({ state: "attached", timeout: 30_000 });
+        if (!(await card.isChecked())) await card.check({ force: true });
       } catch {
         await shot(`step-${step}-cv-upload`, dialog);
         return await bail(page, dialog, result({ status: "needs_attention", reason: "Couldn't upload the tailored CV, so it stopped rather than send an older one." }));
@@ -278,7 +290,18 @@ async function fillForm(page: Page, button: Locator, opts: EasyApplyOptions, rec
       for (const r of resolved) {
         const f = toFill.find((x) => x.key === r.key)!;
         if (r.value === null) continue;
-        const filled = await fill(dialog, f, r.value);
+        // Re-read before each field and find it by question: a click can make LinkedIn
+        // re-render (even remount) parts of the form, dropping marks and changing ids.
+        const target = (await readFields(dialog)).find((x) => x.label === f.label && x.kind === f.kind) ?? f;
+        let filled: string;
+        try {
+          filled = await fill(dialog, target, r.value);
+        } catch (e) {
+          if (!(e instanceof OptionError)) throw e;
+          await shot(`step-${step}-choice`, dialog);
+          await writeFile(path.join(opts.dir, `form-step-${step}-choice.html`), await dialog.innerHTML().catch(() => "")).catch(() => {});
+          return await bail(page, dialog, result({ status: "needs_attention", reason: e.message }));
+        }
         // Unlabelled controls (e.g. LinkedIn's saved-resume choice) mean nothing in the review.
         if (f.label) record({ question: f.label, answer: filled, source: r.source, basis: "basis" in r ? r.basis : undefined });
       }
@@ -339,19 +362,19 @@ async function bail(page: Page, dialog: Locator, r: EasyApplyResult): Promise<Ea
  * The visible fields of the current step. Each gets a data-jf-key so it can be found
  * again for filling; radio and checkbox groups become one field. See page-helpers.ts.
  */
-function readFields(dialog: Locator): Promise<FormField[]> {
+export function readFields(dialog: Locator): Promise<FormField[]> {
   return dialog.evaluate((root) => (globalThis as unknown as { __jf: PageHelpers }).__jf.readFields(root)) as Promise<FormField[]>;
 }
 
 /** Questions next to the "required" / "invalid" messages LinkedIn shows after Next. */
-function errorQuestions(dialog: Locator): Promise<UnansweredQuestion[]> {
+export function errorQuestions(dialog: Locator): Promise<UnansweredQuestion[]> {
   return dialog
     .evaluate((root) => (globalThis as unknown as { __jf: PageHelpers }).__jf.errorQuestions(root))
     .catch(() => []) as Promise<UnansweredQuestion[]>;
 }
 
 /** Fill one field; returns what ended up in it (a typeahead may pick a more precise suggestion). */
-async function fill(dialog: Locator, f: FormField, value: string): Promise<string> {
+export async function fill(dialog: Locator, f: FormField, value: string): Promise<string> {
   let picked: string | null = null;
   const el = dialog.locator(`[data-jf-key="${f.key}"]`);
   switch (f.kind as FieldKind) {
@@ -363,10 +386,7 @@ async function fill(dialog: Locator, f: FormField, value: string): Promise<strin
       // A group (fieldset or plain container): tick the matching options. A lone checkbox: tick it for "yes".
       if (await el.evaluate((n) => n.tagName !== "INPUT")) {
         for (const opt of value.split(", ")) {
-          // LinkedIn: a role="radio" element holding the option's text, next to an empty <label>.
-          const wrapper = el.locator("[role=radio], [role=checkbox]").filter({ hasText: new RegExp(`^\\s*${escapeRegExp(opt)}\\s*$`, "i") });
-          if (await wrapper.count()) await wrapper.first().click();
-          else await el.getByLabel(opt, { exact: true }).check({ force: true });
+          await chooseOption(dialog, f, opt);
         }
       } else if (/^(yes|si)$/i.test(value)) {
         await el.check({ force: true });
@@ -400,12 +420,60 @@ async function fill(dialog: Locator, f: FormField, value: string): Promise<strin
   return picked ?? value;
 }
 
-const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** Put a file into an upload: a file input directly, or a button through the file picker it opens. */
-async function uploadTo(el: Locator, file: string) {
+export async function uploadTo(el: Locator, file: string) {
   if (await el.evaluate((n) => n.tagName === "INPUT")) return el.setInputFiles(file);
   const chooser = el.page().waitForEvent("filechooser", { timeout: 10_000 });
   await el.click();
   await (await chooser).setFiles(file);
+}
+
+/**
+ * Select one option of a radio/checkbox group, the way a person would, and make sure it
+ * took. LinkedIn renders these several ways and re-renders (even remounts, with new ids)
+ * when one is clicked, so every attempt and check re-reads the form and finds the group
+ * by its question: no stored ids or marks are trusted after a click.
+ */
+async function chooseOption(dialog: Locator, field: FormField, option: string) {
+  const fresh = async () => (await readFields(dialog)).find((x) => x.label === field.label && x.kind === field.kind);
+  const isSelected = async () => ((await fresh())?.value ?? "").split(", ").includes(option);
+  const attempts: ((group: Locator, input: Locator) => Promise<unknown>)[] = [
+    // The visible control: a role="radio" wrapper, or the input's <label> (LinkedIn hides the input).
+    async (group, input) => {
+      const wrapper = input.locator("xpath=ancestor::*[@role='radio' or @role='checkbox'][1]");
+      if (await wrapper.count()) return wrapper.click({ timeout: 3_000 });
+      const id = await input.getAttribute("id", { timeout: 2_000 });
+      const label = id ? group.locator(`label[for=${JSON.stringify(id)}]`) : null;
+      if (label && (await label.isVisible())) return label.click({ timeout: 3_000 });
+      return input.click({ force: true, timeout: 3_000 });
+    },
+    // The option's visible text ("Yes").
+    (group) => group.getByText(option, { exact: true }).first().click({ timeout: 3_000 }),
+    // A direct click on the input, wherever it is.
+    (_group, input) => input.evaluate((n) => (n as HTMLElement).click(), undefined, { timeout: 2_000 }),
+  ];
+  for (const attempt of attempts) {
+    const current = await fresh();
+    if (!current) break;
+    if (current.value.split(", ").includes(option)) return;
+    const group = dialog.locator(`[data-jf-key="${current.key}"]`);
+    await attempt(group, group.locator(`[data-jf-option=${JSON.stringify(option)}]`).first()).catch(() => {});
+    await dialog.page().waitForTimeout(300);
+  }
+  if (!(await isSelected())) throw new OptionError(`Couldn't select "${option}" for "${field.label}"`);
+}
+
+/** A choice that wouldn't stick; reported as needs-attention with a snapshot, not as a crash. */
+export class OptionError extends Error {}
+
+/**
+ * Make the field reader available in every page of this browser (pages opened later
+ * included). Functions passed to page.evaluate run inside the page; when this file is run
+ * by tsx (the worker), esbuild wraps named functions in __name(...), which the page
+ * doesn't have, so a no-op one is defined first (as a string, so it isn't transformed).
+ */
+export async function installHelpers(context: BrowserContext) {
+  await context.addInitScript({ content: "globalThis.__name ??= (fn) => fn;" });
+  await context.addInitScript(installPageHelpers);
 }

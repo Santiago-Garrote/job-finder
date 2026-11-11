@@ -13,6 +13,7 @@
     "@jf/core": "workspace:*",
     "@jf/db": "workspace:*",
     "@jf/discovery": "workspace:*",
+    "@jf/mail": "workspace:*",
     "tsx": "^4.20.0"
   }
 }

@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { Loading, PageHeader } from "@/components/page-header";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { loadApplyState, loadLlmSettings, loadLlmUsage } from "@/server/queries";
+import { loadApplyState, loadLlmSettings, loadLlmUsage, loadMailStatus } from "@/server/queries";
 import { ApplySettingsForm } from "./apply-settings-form";
 import { LlmSettingsForm } from "./llm-settings-form";
 
@@ -22,6 +22,9 @@ export default function SettingsPage() {
           <ApplySection />
         </Suspense>
         <Suspense fallback={<Loading />}>
+          <MailSection />
+        </Suspense>
+        <Suspense fallback={<Loading />}>
           <LlmSection />
         </Suspense>
         <Suspense fallback={<Loading label="Loading usage…" />}>
@@ -32,6 +35,44 @@ export default function SettingsPage() {
   );
 }
 
+
+/** The inbox watcher that turns replies into application events. */
+async function MailSection() {
+  const { configured, user, sync, counts } = await loadMailStatus();
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Replies from your inbox</CardTitle>
+        <CardDescription>
+          The worker keeps a read-only connection to Gmail and is told the moment an email arrives. Job emails are matched to
+          your applications and added to their timelines; nothing is sent, deleted or marked as read.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="grid gap-1 text-sm">
+        {!configured ? (
+          <p className="text-muted-foreground">
+            Not set up: add <code className="font-mono text-xs">GMAIL_USER</code> and{" "}
+            <code className="font-mono text-xs">GMAIL_APP_PASSWORD</code> to .env and restart the worker.
+          </p>
+        ) : (
+          <>
+            <p>
+              <span className="font-medium">{user}</span>{" "}
+              <span className={sync?.connected ? "text-success" : "text-warning"}>
+                · {sync?.connected ? "connected, waiting for new email" : "not connected (is the worker running?)"}
+              </span>
+            </p>
+            <p className="text-muted-foreground">
+              {sync ? `Last checked ${new Date(sync.lastSyncAt).toLocaleString()} · ` : ""}
+              {counts.matched ?? 0} replies on applications · {counts.unmatched ?? 0} to sort · {counts.ignored ?? 0} job emails
+              that changed nothing
+            </p>
+          </>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
 async function ApplySection() {
   const { settings, session, today } = await loadApplyState();
   return <ApplySettingsForm initial={settings} session={session} today={today} />;

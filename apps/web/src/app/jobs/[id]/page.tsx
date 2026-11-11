@@ -1,3 +1,4 @@
+import { NEEDS_ACCOUNT, SYSTEM_LABEL, type ApplySystem } from "@jf/apply";
 import { requirementCoverage } from "@jf/core";
 import { ArrowRight, ExternalLink } from "lucide-react";
 import Link from "next/link";
@@ -104,7 +105,7 @@ async function JobDetail({ params }: { params: PageProps<"/jobs/[id]">["params"]
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center justify-between gap-2">
-                  Apply on LinkedIn
+                  {job.applyMethod === "offsite" ? "Apply on the company's site" : "Apply on LinkedIn"}
                   {application && (
                     <Link
                       href={`/applications/${application.id}`}
@@ -130,13 +131,38 @@ async function JobDetail({ params }: { params: PageProps<"/jobs/[id]">["params"]
                   <p className="text-sm text-muted-foreground">Needs the job description and your profile.</p>
                 ) : application?.status === "submitted" ? (
                   <p className="text-sm text-muted-foreground">Already applied.</p>
-                ) : job.applyMethod === "offsite" ? (
+                ) : job.applySystem && NEEDS_ACCOUNT.has(job.applySystem as ApplySystem) ? (
                   <p className="text-sm text-muted-foreground">
-                    This posting applies on the company's own site, not with Easy Apply. Use <span className="font-medium">Posting</span>{" "}
-                    above and apply there with a tailored CV.
+                    It applies on {SYSTEM_LABEL[job.applySystem as ApplySystem]}, which needs an account for each company, so this one is
+                    yours to do
+                    {job.applyUrl && (
+                      <>
+                        :{" "}
+                        <a href={job.applyUrl} target="_blank" rel="noreferrer" className="text-primary underline-offset-4 hover:underline">
+                          open the application
+                        </a>
+                      </>
+                    )}
+                    .
                   </p>
                 ) : (
-                  <ApplyOnLinkedIn jobId={job.id} dryRun={apply.settings.dryRun} choices={llm.choices} automatic={llm.routes.answer ?? []} />
+                  <div className="grid gap-3">
+                    {job.applyMethod === "offsite" && (
+                      <p className="text-sm text-muted-foreground">
+                        Applies on the company&apos;s site
+                        {job.applySystem && ` (${SYSTEM_LABEL[job.applySystem as ApplySystem] ?? job.applySystem})`}: it follows
+                        LinkedIn&apos;s Apply button there and fills the form the same way, using saved steps for that site when it has
+                        them.
+                      </p>
+                    )}
+                    <ApplyOnLinkedIn
+                      jobId={job.id}
+                      dryRun={apply.settings.dryRun}
+                      companySite={job.applyMethod === "offsite"}
+                      choices={llm.choices}
+                      automatic={llm.routes.answer ?? []}
+                    />
+                  </div>
                 )}
               </CardContent>
             </Card>
