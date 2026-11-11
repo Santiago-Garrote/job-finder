@@ -53,7 +53,8 @@ export const EMPTY_SEARCH: SearchFormValue = {
   filters: { titleInclude: [], titleExclude: [], locationInclude: [], remoteOnly: false },
 };
 
-export function SearchForm({ initial }: { initial: SearchFormValue }) {
+/** `onSaved`: what to do after saving (default: back to the searches list). */
+export function SearchForm({ initial, onSaved }: { initial: SearchFormValue; onSaved?: (id: string) => void }) {
   const router = useRouter();
   const [v, setV] = useState(initial);
   const [error, setError] = useState<string | null>(null);
@@ -75,7 +76,10 @@ export function SearchForm({ initial }: { initial: SearchFormValue }) {
         autoApply: v.autoApply,
         minScore: v.minScore,
       });
-      if (res.ok) router.push("/searches");
+      if (res.ok) {
+        if (onSaved) onSaved(res.id);
+        else router.push("/searches");
+      }
       else setError(res.error);
     });
 

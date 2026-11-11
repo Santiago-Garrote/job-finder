@@ -1,4 +1,5 @@
 export * from "./analyze.ts";
+export * from "./draft.ts";
 export * from "./filters.ts";
 export * from "./html.ts";
 export * from "./pipeline.ts";

@@ -1,11 +1,13 @@
 "use server";
 
-import { parseSearchQuery } from "@jf/discovery";
-import { job, search } from "@jf/db";
+import { Profile } from "@jf/core";
+import { draftSearches, parseSearchQuery, type SearchDraft } from "@jf/discovery";
+import { job, profile, search } from "@jf/db";
 import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "./db";
+import { getLlm } from "./llm";
 
 export interface SearchInput {
   id?: string;
@@ -62,4 +64,37 @@ export async function setJobStatus(id: string, status: z.infer<typeof JobStatus>
   await db.update(job).set({ status: JobStatus.parse(status) }).where(eq(job.id, id));
   revalidatePath("/jobs");
   revalidatePath(`/jobs/${id}`);
+}
+
+export type DraftResult = { ok: true; drafts: SearchDraft[] } | { ok: false; error: string };
+
+/**
+ * Searches written by the AI from your description, with your profile and existing
+ * searches as context. Nothing is saved: the drafts open in the form for review.
+ */
+export async function draftSearchesFromText(description: string): Promise<DraftResult> {
+  const text = description.trim();
+  if (text.length < 5) return { ok: false, error: "Describe the jobs you're looking for first." };
+  if (text.length > 2000) return { ok: false, error: "That's a bit long; keep it under 2000 characters." };
+  const [[row], existing] = await Promise.all([
+    db.select({ data: profile.data }).from(profile).where(eq(profile.id, 1)),
+    db.select({ name: search.name }).from(search),
+  ]);
+  const p = Profile.safeParse(row?.data);
+  const summary = p.success
+    ? [
+        p.data.basics.headline,
+        p.data.basics.location && `Lives in ${p.data.basics.location}`,
+        p.data.experiences.length && `Experience: ${p.data.experiences.map((e) => `${e.title} at ${e.company}`).join("; ")}`,
+        p.data.skills.length && `Skills: ${p.data.skills.map((s) => s.name).slice(0, 40).join(", ")}`,
+      ]
+        .filter(Boolean)
+        .join("\n")
+    : undefined;
+  try {
+    const drafts = await draftSearches(await getLlm(), text, { profile: summary, existing: existing.map((s) => s.name) });
+    return { ok: true, drafts };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
 }
