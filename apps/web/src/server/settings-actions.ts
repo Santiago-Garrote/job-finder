@@ -2,6 +2,7 @@
 
 import { BackendConfig, createBackend, LlmConfig, LLM_TASKS, missingKey } from "@jf/core/llm";
 import { setLlmConfig } from "@jf/db";
+import { createNotifier } from "@jf/notify";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "./db";
@@ -50,4 +51,17 @@ export async function testBackend(input: BackendConfig): Promise<TestResult> {
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
   }
+}
+
+/** A test message through every channel in NOTIFY, with each channel's result. */
+export async function sendTestNotification() {
+  const notifier = createNotifier(process.env.NOTIFY);
+  if (!notifier.channels.length) return { ok: false as const, error: "NOTIFY isn't set in .env" };
+  const results = await notifier.notify({
+    event: "test",
+    title: "job-finder test",
+    message: "Notifications work. You'll get one when an application needs you or a company replies.",
+    url: `${(process.env.APP_URL ?? "http://localhost:3000").replace(/\/$/, "")}/applications`,
+  });
+  return { ok: true as const, results };
 }

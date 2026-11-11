@@ -5,6 +5,8 @@
 #   pnpm data:restore <file> [--yes]        load a backup here (replaces this database)
 #   pnpm migrate <user@host[:dir]> [--linkedin]
 #                                           code + data to another machine, set up and restored there
+#   pnpm migrate <user@host[:dir]> --code-only
+#                                           just the code: update a machine that already runs it, keeping its data
 #
 # Runs inside the nix devShell (pg_dump, pg_restore). Backups go to .data/backups by default.
 set -euo pipefail
@@ -128,14 +130,15 @@ restore() {
 }
 
 migrate() {
-  local target="" linkedin=""
+  local target="" linkedin="" code_only=""
   for arg in "$@"; do
     case "$arg" in
       --linkedin) linkedin="--linkedin" ;;
+      --code-only) code_only=1 ;;
       *) target="$arg" ;;
     esac
   done
-  [ -n "$target" ] || { echo "usage: pnpm migrate <user@host[:dir]> [--linkedin]" >&2; exit 1; }
+  [ -n "$target" ] || { echo "usage: pnpm migrate <user@host[:dir]> [--linkedin | --code-only]" >&2; exit 1; }
   local host="${target%%:*}" dir="job-finder"
   [[ "$target" == *:* ]] && dir="${target#*:}"
 
@@ -147,14 +150,16 @@ migrate() {
   local tmp
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' RETURN
-  echo "1/4 Backing up this machine…"
-  backup "$tmp/data.tar.gz" $linkedin
+  if [ -z "$code_only" ]; then
+    echo "1/4 Backing up this machine…"
+    backup "$tmp/data.tar.gz" $linkedin
+  fi
   echo "2/4 Packing the code ($(git rev-parse --short HEAD))…"
   git bundle create "$tmp/repo.bundle" --all 2>/dev/null
 
   echo "3/4 Copying to $host…"
   ssh "$host" "mkdir -p ~/.job-finder-migrate && chmod 700 ~/.job-finder-migrate"
-  scp -q "$tmp/data.tar.gz" "$tmp/repo.bundle" "$host:.job-finder-migrate/"
+  scp -q "$tmp/repo.bundle" $([ -z "$code_only" ] && echo "$tmp/data.tar.gz") "$host:.job-finder-migrate/"
 
   echo "4/4 Setting up $dir on $host…"
   # -t: restore asks before replacing data that's already there.
@@ -166,10 +171,25 @@ migrate() {
       git clone -q ~/.job-finder-migrate/repo.bundle \"$dir\" && cd \"$dir\"
     fi
     nix develop -c pnpm install --frozen-lockfile
-    nix develop -c pnpm data:restore ~/.job-finder-migrate/data.tar.gz
+    if [ -f ~/.job-finder-migrate/data.tar.gz ]; then
+      # The running worker would write to the database while it is replaced.
+      systemctl stop job-finder-worker job-finder-web 2>/dev/null || true
+      nix develop -c pnpm data:restore ~/.job-finder-migrate/data.tar.gz
+    fi
+    nix develop -c pnpm db:migrate
+    # A server runs the production build (the job-finder services, see the homeserver repo).
+    if systemctl cat job-finder-web >/dev/null 2>&1; then
+      nix develop -c pnpm --filter web build
+      systemctl restart job-finder-web job-finder-worker
+      echo "Restarted the job-finder services."
+    fi
     rm -rf ~/.job-finder-migrate
   '"
 
+  if [ -n "$code_only" ]; then
+    echo "Updated the code on $host:$dir ($(git rev-parse --short HEAD))."
+    return
+  fi
   cat <<EOF
 
 Moved to $host:$dir. To finish there:

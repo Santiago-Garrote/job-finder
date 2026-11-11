@@ -1,7 +1,7 @@
 import { readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { chromium, type BrowserContext } from "playwright";
-import { linkedInProfileDir } from "./storage.ts";
+import { linkedInProfileDir, siteSessionsPath, sitesProfileDir } from "./storage.ts";
 
 /**
  * A persistent Chromium profile, so the LinkedIn login survives between runs the way
@@ -22,6 +22,46 @@ export async function openLinkedInBrowser(opts: { headless: boolean }): Promise<
     }
     throw e;
   }
+}
+
+/**
+ * The visible browser for handoffs (its own profile, so LinkedIn's stays free for the
+ * queue). Fails while another handoff window is open.
+ */
+export async function openSitesBrowser(): Promise<BrowserContext> {
+  try {
+    return await chromium.launchPersistentContext(sitesProfileDir(), { headless: false, viewport: null });
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    if (/ProcessSingleton|profile.*in use|SingletonLock/i.test(message)) throw new Error("A handoff window is already open; finish or close it first.");
+    throw e;
+  }
+}
+
+type Cookies = Awaited<ReturnType<BrowserContext["cookies"]>>;
+
+/** Keep the sign-ins made in a handoff window (company sites only, never LinkedIn's). */
+export async function saveSiteSessions(context: BrowserContext) {
+  const fresh = (await context.cookies()).filter((c) => !/linkedin\.com$/.test(c.domain));
+  const saved = await readSiteSessions();
+  const key = (c: Cookies[number]) => `${c.domain}|${c.path}|${c.name}`;
+  const merged = new Map([...saved, ...fresh].map((c) => [key(c), c]));
+  await writeFile(siteSessionsPath(), JSON.stringify([...merged.values()], null, 1));
+}
+
+async function readSiteSessions(): Promise<Cookies> {
+  try {
+    return JSON.parse(await readFile(siteSessionsPath(), "utf8")) as Cookies;
+  } catch {
+    return [];
+  }
+}
+
+/** Load the company-site sign-ins into an automatic run's browser. */
+export async function loadSiteSessions(context: BrowserContext) {
+  const now = Date.now() / 1000;
+  const cookies = (await readSiteSessions()).filter((c) => c.expires === -1 || c.expires > now);
+  if (cookies.length) await context.addCookies(cookies).catch(() => {});
 }
 
 /** LinkedIn's session cookie; present only while logged in. */

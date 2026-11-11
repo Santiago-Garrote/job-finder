@@ -92,3 +92,22 @@ export function sameSite(a: string, b: string): boolean {
   const base = (h: string) => h.split(".").slice(-2).join(".");
   return !!a && !!b && (a === b || base(a) === base(b));
 }
+
+/**
+ * The posting's own id in a hiring system's URL (Greenhouse job number, Lever / Ashby
+ * posting id), or null where URLs don't carry one. A different id mid-run means the
+ * page moved to another job.
+ */
+export function jobIdOf(url: string): string | null {
+  const m =
+    url.match(/greenhouse\.io\/.*\/jobs\/(\d+)/i) ??
+    url.match(/[?&](?:gh_jid|token)=(\d+)/i) ??
+    url.match(/(?:jobs\.lever\.co|jobs\.ashbyhq\.com)\/[^/?#]+\/([0-9a-f-]{36})/i);
+  return m?.[1] ?? null;
+}
+
+/** The posting is gone: Greenhouse sends a closed job to the board with ?error=true; others say so on the page. */
+export function closedPosting(url: string, text: string): boolean {
+  if (/greenhouse\.io\//i.test(url) && /[?&]error=true\b/.test(url)) return true;
+  return /no longer (accepting applications|available|open)|(job|position|posting) (is )?(closed|has been filled|not found)|ya no (se aceptan|est[aá] disponible)|b[uú]squeda (cerrada|finalizada)|(oferta|vacante) (cerrada|no disponible)/i.test(text);
+}

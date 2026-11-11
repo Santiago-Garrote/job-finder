@@ -3,7 +3,7 @@ import path from "node:path";
 import type { FormAnswer } from "@jf/db";
 import type { Locator, Page } from "playwright";
 import type { FormField, Resolution } from "./answer.ts";
-import { hostOf, sameSite } from "./systems.ts";
+import { hostOf, jobIdOf, sameSite } from "./systems.ts";
 import { errorQuestions, fill, OptionError, readFields, RE, uploadTo, type EasyApplyOutcome, type UnansweredQuestion } from "./easy-apply.ts";
 
 /**
@@ -27,6 +27,8 @@ export interface SiteRun {
   cvUploaded: boolean;
   /** Upload questions already given a file. */
   uploaded: Set<string>;
+  /** The posting's id where the run started (null where URLs don't carry one). */
+  jobId: string | null;
   /** Dry run: requests to the company that would have sent something, held back. */
   held: string[];
 }
@@ -53,10 +55,25 @@ export const body = (page: Page) => page.locator("body");
 export async function holdSends(run: SiteRun) {
   await run.page.route("**/*", (route) => {
     const req = route.request();
-    if (/^(GET|HEAD|OPTIONS)$/i.test(req.method())) return route.fallback();
+    if (/^(GET|HEAD|OPTIONS)$/i.test(req.method()) || graphqlRead(req.postData())) return route.fallback();
     if (req.resourceType() === "document" || sameSite(hostOf(req.url()), hostOf(run.page.url()))) run.held.push(`${req.method()} ${req.url()}`);
     return route.abort();
   });
+}
+
+/** A GraphQL request that only reads (Ashby loads its whole form this way): queries, no mutation. */
+function graphqlRead(body: string | null): boolean {
+  if (!body) return false;
+  try {
+    const parsed: unknown = JSON.parse(body);
+    const ops = Array.isArray(parsed) ? parsed : [parsed];
+    return ops.every((op) => {
+      const q = (op as { query?: unknown })?.query;
+      return typeof q === "string" && !/^\s*mutation\b/.test(q) && /^\s*(query\b|\{)/.test(q);
+    });
+  } catch {
+    return false;
+  }
 }
 
 const BUSY = /^(sending|submitting|saving|loading|please wait|enviando|guardando|cargando|procesando|espere)\b/i;
@@ -131,9 +148,24 @@ export async function disabledButton(run: SiteRun, button: Locator): Promise<Sit
   };
 }
 
-/** Fields worth answering: labelled, not uploads, not "follow us" / newsletter / cookie toggles. */
-const answerable = (f: FormField) =>
-  f.kind !== "file" && !!f.label && !RE.follow.test(f.label) && !/newsletter|marketing|cookie|bolet[ií]n/i.test(f.label);
+/**
+ * Fields on a careers page that aren't part of the application: search boxes, newsletter
+ * sign-ups, and employee logins ("¿Ya trabajas en belo?" asks for an email "sin dominio").
+ */
+export const NOT_APPLICATION = /search|buscar|newsletter|bolet[ií]n|marketing|cookie|suscrib|subscribe|sin dominio|without (the )?domain|employee|empleado|ya trabajas/i;
+
+/** Fields worth answering: labelled, not uploads, not "follow us" / newsletter / employee-login fields. */
+const answerable = (f: FormField) => f.kind !== "file" && !!f.label && !RE.follow.test(f.label) && !NOT_APPLICATION.test(f.label);
+
+const LOADING = /^(cargando|loading)\b.*(formulario|form|solicitud|application)/i;
+
+/** A form the site is still loading ("Cargando formulario de solicitud"): wait for it, up to 15 s. */
+export async function formLoaded(page: Page) {
+  for (let i = 0; i < 30; i++) {
+    if (!(await page.getByText(LOADING).first().isVisible().catch(() => false))) return;
+    await page.waitForTimeout(500);
+  }
+}
 
 /**
  * Fill everything visible on the page: the CV where a CV is asked for, saved documents
@@ -229,6 +261,11 @@ export async function submit(run: SiteRun, button: Locator, expect?: RegExp): Pr
     await shot(run, "sent");
     return { status: "submitted" };
   }
+  // A captcha that only appears on submit (Ashby): it wasn't sent, and solving it is yours.
+  if (await visibleCaptcha(run.page)) {
+    await shot(run, "captcha-on-submit");
+    return { status: "needs_attention", reason: `The site showed a captcha when submitting, so it wasn't sent; apply yourself at ${run.page.url()}` };
+  }
   // Still on the form with "required" messages: those are questions to answer.
   if ((await errorQuestions(body(run.page))).length) return await flagged(run, "The site rejected an answer");
   await shot(run, "after-submit");
@@ -255,6 +292,14 @@ async function visibleCaptcha(page: Page): Promise<boolean> {
     .catch(() => false);
 }
 
+/** The page moved to a different posting on the same hiring system: stop rather than apply there. */
+export async function offJob(run: SiteRun): Promise<SiteOutcome | null> {
+  const now = jobIdOf(run.page.url());
+  if (!run.jobId || !now || now === run.jobId) return null;
+  await shot(run, "other-job");
+  return { status: "needs_attention", reason: `The site moved to a different job posting (${run.page.url()}); stopped there.` };
+}
+
 /** Dismiss a cookie banner if there is one (the accept button; it never blocks a run). */
 export async function dismissCookies(page: Page) {
   const accept = page.getByRole("button", { name: SITE.cookies }).first();
@@ -264,6 +309,8 @@ export async function dismissCookies(page: Page) {
 /** Whether the page is blocked by a captcha or wants an account (password field) before applying. */
 export async function blocker(page: Page): Promise<"captcha" | "account" | null> {
   if (await visibleCaptcha(page)) return "captcha";
+  // A sign-in page (SSO, OAuth): applying there needs an account with that site.
+  if (/openid-connect\/auth|\/oauth2?\/authorize|\/(login|signin|sign-in|sign_in|iniciar-sesion|ingresar)\b|\/\/(sso|login|auth|accounts)\./i.test(page.url())) return "account";
   if (await page.locator("input[type=password]").first().isVisible().catch(() => false)) return "account";
   return null;
 }

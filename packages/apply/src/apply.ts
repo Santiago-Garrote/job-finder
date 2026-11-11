@@ -3,14 +3,15 @@ import path from "node:path";
 import { Profile } from "@jf/core";
 import type { LlmProvider } from "@jf/core/llm";
 import { renderCvPdf } from "@jf/cv";
-import { application, job, profile, search, setApplySettings, type Db } from "@jf/db";
+import { application, job, profile, search, setApplySettings, type Db, type Handoff } from "@jf/db";
 import { and, desc, eq, gte, inArray, ne, sql } from "drizzle-orm";
 import type { Page } from "playwright";
 import { answerFields, documentFor } from "./answer.ts";
-import { clearSessionInfo, openLinkedInBrowser } from "./browser.ts";
+import { clearSessionInfo, loadSiteSessions, openLinkedInBrowser } from "./browser.ts";
 import { openCompanySite, resolveCompanySite } from "./company.ts";
 import { cvForJob } from "./cv.ts";
 import { openJob, type EasyApplyOutcome, type EasyApplyResult } from "./easy-apply.ts";
+import { handoffFor } from "./handoff.ts";
 import { recordPendingQuestions } from "./questions.ts";
 import { dbRuleStore } from "./rules.ts";
 import { applicationDir } from "./storage.ts";
@@ -29,7 +30,7 @@ export interface ApplyResult {
 /** A run that hasn't finished within this long is considered crashed, not running. */
 const STALE_MS = 15 * 60_000;
 
-async function loadProfile(db: Db) {
+export async function loadProfile(db: Db) {
   const [row] = await db.select().from(profile).where(eq(profile.id, 1));
   const parsed = Profile.safeParse(row?.data);
   return parsed.success && row ? { profile: parsed.data, version: row.version } : null;
@@ -96,6 +97,7 @@ export async function applyToJob(db: Db, llm: LlmProvider, jobId: string, opts: 
         lastAttemptAt: new Date(),
         submittedAt: outcome.status === "submitted" ? new Date() : undefined,
         missing: outcome.status === "needs_attention" && outcome.questions?.length ? outcome.questions.map((q) => q.question) : null,
+        handoff: handoffFor(outcome, j),
         ...extra,
       })
       .where(eq(application.id, appId));
@@ -117,6 +119,8 @@ export async function applyToJob(db: Db, llm: LlmProvider, jobId: string, opts: 
   try {
     const dir = await applicationDir(appId);
     const context = await openLinkedInBrowser({ headless: opts.headless });
+    // Sign-ins you made on company sites in a handoff window.
+    await loadSiteSessions(context);
     try {
       const page = context.pages()[0] ?? (await context.newPage());
       // Check for Easy Apply first, so a posting that can't be applied to costs no AI call.
@@ -154,7 +158,12 @@ export async function applyToJob(db: Db, llm: LlmProvider, jobId: string, opts: 
     }
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
-    await db.update(application).set({ status: "failed", error: message.slice(0, 2000), lastAttemptAt: new Date() }).where(eq(application.id, appId));
+    // Out of automatic retries: it's yours to finish.
+    const handoff: Handoff | null =
+      app!.attempts >= MAX_ATTEMPTS
+        ? { kind: "finish", url: j.applyUrl ?? j.url, note: `It failed ${app!.attempts} times: ${message.split("\n")[0]}`, state: "waiting", at: new Date().toISOString() }
+        : null;
+    await db.update(application).set({ status: "failed", error: message.slice(0, 2000), lastAttemptAt: new Date(), handoff }).where(eq(application.id, appId));
     throw e;
   }
 }
@@ -225,7 +234,7 @@ export async function requeueStopped(db: Db, opts: { dryRun: boolean }): Promise
   const stale = new Date(Date.now() - STALE_MS).toISOString();
   const rows = await db
     .update(application)
-    .set({ status: "queued", error: null })
+    .set({ status: "queued", error: null, handoff: null })
     .where(
       sql`${application.id} in (
         select a.id from ${application} a join ${job} j on j.id = a.job_id

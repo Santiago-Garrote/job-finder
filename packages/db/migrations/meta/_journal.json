@@ -85,6 +85,13 @@
       "when": 1794352072237,
       "tag": "0011_perfect_ultimo",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1794419926742,
+      "tag": "0012_clever_archangel",
+      "breakpoints": true
     }
   ]
 }

@@ -10,7 +10,7 @@ import { answerFields } from "./answer.ts";
 import { openCompanySite, resolveCompanySite } from "./company.ts";
 import { installHelpers } from "./easy-apply.ts";
 import { memoryRuleStore, type RuleStore } from "./rules.ts";
-import { detectSystem, sameSite } from "./systems.ts";
+import { closedPosting, detectSystem, jobIdOf, sameSite } from "./systems.ts";
 
 const fixture = (name: string) => readFile(new URL(`../fixtures/sites/${name}`, import.meta.url), "utf8");
 
@@ -256,5 +256,27 @@ describe("hiring systems", () => {
     expect(detectSystem("https://careers.acme.com/job/1")).toBe("other");
     expect(sameSite("jobs.acme.com", "careers.acme.com")).toBe(true);
     expect(sameSite("jobs.acme.com", "evil.example")).toBe(false);
+  });
+});
+
+describe("closed postings and staying on the job", () => {
+  it("reads the posting id from Greenhouse, Lever and Ashby URLs", () => {
+    expect(jobIdOf("https://job-boards.greenhouse.io/perform-careers/jobs/4415694436?gh_src=x")).toBe("4415694436");
+    expect(jobIdOf("https://jobs.ashbyhq.com/nubank/337d4f8b-ae2a-40e7-988d-bfee874b56ca/application")).toBe("337d4f8b-ae2a-40e7-988d-bfee874b56ca");
+    expect(jobIdOf("https://job-boards.greenhouse.io/perform-careers?error=true")).toBeNull();
+  });
+
+  it("knows a closed posting: Greenhouse's error redirect, or the page saying so", () => {
+    expect(closedPosting("https://job-boards.greenhouse.io/perform-careers?error=true", "Current openings")).toBe(true);
+    expect(closedPosting("https://careers.acme.com/42", "Esta búsqueda ya no está disponible")).toBe(true);
+    expect(closedPosting("https://careers.acme.com/42", "Apply for this job")).toBe(false);
+  });
+
+  it("a Greenhouse job that redirects to the board is cancelled as closed, before anything else", async () => {
+    const board = "https://job-boards.greenhouse.io/acme?error=true";
+    const page = await sites({ [board]: '<h1>Current openings</h1><a href="https://job-boards.greenhouse.io/acme/jobs/999">Data Engineer</a>' });
+    const opened = await openCompanySite(page, { url: board, dir, log: () => {}, store: memoryRuleStore(), pace: 0 });
+    expect(opened.done?.outcome).toMatchObject({ status: "cancelled" });
+    expect(opened.done?.outcome && "reason" in opened.done.outcome && opened.done.outcome.reason).toMatch(/no longer accepts/);
   });
 });

@@ -7,7 +7,7 @@ import { chromium, type Browser, type Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { z } from "zod";
 import { answerFields, bestSuggestion, countryCode, matchScreening, pickOption, similarity } from "./answer.ts";
-import { easyApply, openJob } from "./easy-apply.ts";
+import { easyApply, openJob, splitOptions } from "./easy-apply.ts";
 
 const JOB_URL = "https://www.linkedin.com/jobs/view/123/";
 const fixture = (name: string) => readFile(new URL(`../fixtures/${name}`, import.meta.url), "utf8");
@@ -277,5 +277,16 @@ describe("answer matching", () => {
     expect(pickOption(["0-1 years", "2-4 years", "5+ years"], "7")).toBe("5+ years");
     expect(pickOption(["Native or bilingual", "Professional"], "Professional")).toBe("Professional");
     expect(pickOption(["Yes", "No"], "maybe")).toBeNull();
+  });
+});
+
+describe("splitOptions", () => {
+  const fluent = "I'm fluent: I can lead meetings, participate in in-depth discussions, and deliver presentations confidently in English";
+  it("keeps commas that are part of an option", () => {
+    expect(splitOptions(fluent, ["I don't speak English", fluent])).toEqual([fluent]);
+  });
+  it("still splits several checked options", () => {
+    expect(splitOptions(`Node.js, ${fluent}`, ["Node.js", fluent, "Go"])).toEqual(["Node.js", fluent]);
+    expect(splitOptions("Node.js, Go", ["Node.js", "Go"])).toEqual(["Node.js", "Go"]);
   });
 });

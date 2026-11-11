@@ -30,6 +30,20 @@ export function linkedInProfileDir(): string {
   return path.join(storageDir(), "browser", "linkedin");
 }
 
+/**
+ * Chromium profile for handoffs: the visible window where you solve a captcha, sign in
+ * to a company's site or finish an application. Sign-ins made there are copied to the
+ * automatic runs (see saveSiteSessions).
+ */
+export function sitesProfileDir(): string {
+  return path.join(storageDir(), "browser", "sites");
+}
+
+/** Cookies from sign-ins on company sites, loaded into every automatic run. */
+export function siteSessionsPath(): string {
+  return path.join(storageDir(), "browser", "site-sessions.json");
+}
+
 /** Documents you uploaded for application questions (transcripts, certificates). */
 export async function documentsDir(): Promise<string> {
   const dir = path.join(storageDir(), "documents");

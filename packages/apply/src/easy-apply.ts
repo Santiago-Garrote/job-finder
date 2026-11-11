@@ -385,7 +385,7 @@ export async function fill(dialog: Locator, f: FormField, value: string): Promis
     case "checkbox": {
       // A group (fieldset or plain container): tick the matching options. A lone checkbox: tick it for "yes".
       if (await el.evaluate((n) => n.tagName !== "INPUT")) {
-        for (const opt of value.split(", ")) {
+        for (const opt of splitOptions(value, f.options)) {
           await chooseOption(dialog, f, opt);
         }
       } else if (/^(yes|si)$/i.test(value)) {
@@ -438,7 +438,7 @@ export async function uploadTo(el: Locator, file: string) {
  */
 async function chooseOption(dialog: Locator, field: FormField, option: string) {
   const fresh = async () => (await readFields(dialog)).find((x) => x.label === field.label && x.kind === field.kind);
-  const isSelected = async () => ((await fresh())?.value ?? "").split(", ").includes(option);
+  const isSelected = async () => splitOptions((await fresh())?.value ?? "", field.options).includes(option);
   const attempts: ((group: Locator, input: Locator) => Promise<unknown>)[] = [
     // The visible control: a role="radio" wrapper, or the input's <label> (LinkedIn hides the input).
     async (group, input) => {
@@ -457,12 +457,31 @@ async function chooseOption(dialog: Locator, field: FormField, option: string) {
   for (const attempt of attempts) {
     const current = await fresh();
     if (!current) break;
-    if (current.value.split(", ").includes(option)) return;
+    if (splitOptions(current.value, field.options).includes(option)) return;
     const group = dialog.locator(`[data-jf-key="${current.key}"]`);
     await attempt(group, group.locator(`[data-jf-option=${JSON.stringify(option)}]`).first()).catch(() => {});
     await dialog.page().waitForTimeout(300);
   }
   if (!(await isSelected())) throw new OptionError(`Couldn't select "${option}" for "${field.label}"`);
+}
+
+/**
+ * The options in a group's value ("A, B" for checkboxes), keeping commas that belong to
+ * an option's own text ("I'm fluent: I can lead meetings, participate in…").
+ */
+export function splitOptions(value: string, options: string[]): string[] {
+  if (!value) return [];
+  if (options.includes(value)) return [value];
+  const out: string[] = [];
+  let buf = "";
+  for (const part of value.split(", ")) {
+    buf = buf ? `${buf}, ${part}` : part;
+    if (options.includes(buf)) {
+      out.push(buf);
+      buf = "";
+    }
+  }
+  return buf ? [...out, ...buf.split(", ")] : out;
 }
 
 /** A choice that wouldn't stick; reported as needs-attention with a snapshot, not as a crash. */

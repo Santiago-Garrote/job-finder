@@ -4,8 +4,8 @@ import type { Locator, Page } from "playwright";
 import { z } from "zod";
 import { errorQuestions, installHelpers, readFields, setPace, type EasyApplyResult, type FillOptions } from "./easy-apply.ts";
 import { BUILTIN_RULES, exactName, runRule, type Rule, type RuleStep, type RuleStore } from "./rules.ts";
-import { advance, blocker, body, disabledButton, dismissCookies, holdSends, fillPage, flagged, shot, SITE, submit, type SiteOutcome, type SiteRun } from "./site-form.ts";
-import { detectSystem, hostOf, NEEDS_ACCOUNT, sameSite, SYSTEM_LABEL, type ApplySystem } from "./systems.ts";
+import { advance, blocker, body, disabledButton, dismissCookies, formLoaded, holdSends, NOT_APPLICATION, offJob, fillPage, flagged, shot, SITE, submit, type SiteOutcome, type SiteRun } from "./site-form.ts";
+import { closedPosting, detectSystem, hostOf, jobIdOf, NEEDS_ACCOUNT, sameSite, SYSTEM_LABEL, type ApplySystem } from "./systems.ts";
 
 /**
  * Applying on a company's own site, cheapest way first:
@@ -57,7 +57,11 @@ export interface CompanySiteOptions {
   pace?: number;
 }
 
-export type CompanyFillOptions = FillOptions & { llm?: LlmProvider };
+export type CompanyFillOptions = FillOptions & {
+  llm?: LlmProvider;
+  /** Handoff: fill everything and stop before the final submit, but let earlier steps save for real. */
+  prefill?: boolean;
+};
 
 export type OpenedSite =
   | { done: EasyApplyResult; system: ApplySystem }
@@ -89,11 +93,17 @@ export async function openCompanySite(page: Page, opts: CompanySiteOptions): Pro
     cvUploaded: false,
     uploaded: new Set(),
     held: [],
+    jobId: jobIdOf(page.url()) ?? jobIdOf(opts.url),
   };
   const result = (outcome: SiteOutcome): EasyApplyResult => ({ outcome, answers: run.answers, screenshots: run.screenshots });
   const system = detectSystem(page.url(), await page.content().catch(() => ""));
   opts.log(`Company site: ${SYSTEM_LABEL[system]} (${hostOf(page.url())})`);
 
+  if (closedPosting(page.url(), await body(page).innerText().catch(() => ""))) {
+    await shot(run, "closed");
+    const outcome = { status: "cancelled" as const, reason: "The posting no longer accepts applications (closed on the company's site)" };
+    return { system, done: { outcome, answers: run.answers, screenshots: run.screenshots } };
+  }
   if (NEEDS_ACCOUNT.has(system)) {
     await shot(run, "needs-account");
     return { system, done: result({ status: "external", reason: `${SYSTEM_LABEL[system]} needs an account for each company; apply yourself at ${page.url()}` }) };
@@ -117,7 +127,7 @@ export async function openCompanySite(page: Page, opts: CompanySiteOptions): Pro
     done: null,
     fill: async (fill) => {
       Object.assign(run, { cvPath: fill.cvPath, dryRun: fill.dryRun, answer: fill.answer, document: fill.document });
-      if (fill.dryRun) await holdSends(run);
+      if (fill.dryRun && !fill.prefill) await holdSends(run);
       return result(await applyThrough(run, { ...opts, system, llm: fill.llm }));
     },
   };
@@ -170,16 +180,21 @@ async function applyThrough(run: SiteRun, opts: CompanySiteOptions & { system: A
 
 /** A visible button (or link) whose name matches. */
 async function button(page: Page, name: RegExp, roles: ("button" | "link")[] = ["button"]): Promise<Locator | null> {
-  for (const role of roles) {
-    const el = page.getByRole(role, { name }).first();
-    if (await el.isVisible().catch(() => false)) return el;
+  // A form open in a pop-up (Teamtailor) has its own button; the page's copy is behind it.
+  const modal = page.locator("[role=dialog]:visible, dialog[open], [aria-modal=true]:visible").last();
+  const scopes = (await modal.count().catch(() => 0)) ? [modal, page] : [page];
+  for (const scope of scopes) {
+    for (const role of roles) {
+      const el = scope.getByRole(role, { name }).first();
+      if (await el.isVisible().catch(() => false)) return el;
+    }
   }
   return null;
 }
 
 /** Fields that make a page "the form" (not a lone search box or newsletter field). */
 async function formFields(page: Page) {
-  return (await readFields(body(page))).filter((f) => f.label && !/search|buscar|newsletter|bolet[ií]n/i.test(f.label));
+  return (await readFields(body(page))).filter((f) => f.label && !NOT_APPLICATION.test(f.label));
 }
 
 /**
@@ -192,14 +207,18 @@ async function genericFlow(run: SiteRun): Promise<SiteOutcome | null> {
     run.step++;
     const blocked = await blocker(run.page);
     if (blocked) return blockedOutcome(run, blocked);
+    const moved = await offJob(run);
+    if (moved) return moved;
     await dismissCookies(run.page);
+    await formLoaded(run.page);
     const fields = await formFields(run.page);
     const signature = run.page.url() + fields.map((f) => f.label).join("|");
     seen.set(signature, (seen.get(signature) ?? 0) + 1);
     if ((seen.get(signature) ?? 0) > 2) return null;
 
     if (!fields.length) {
-      const open = await button(run.page, SITE.openForm, ["button", "link"]);
+      // No form yet, so nothing can be sent: a "Send application" button here only opens it (Teamtailor).
+      const open = (await button(run.page, SITE.openForm, ["button", "link"])) ?? (await button(run.page, SITE.submit, ["button", "link"]));
       if (!open) return null;
       run.log(`Pressing "${(await open.innerText().catch(() => "Apply")).trim()}"`);
       await open.click();
@@ -291,6 +310,8 @@ async function aiNavigate(
     run.step++;
     const blocked = await blocker(run.page);
     if (blocked) return blockedOutcome(run, blocked);
+    const moved = await offJob(run);
+    if (moved) return moved;
     await dismissCookies(run.page);
     const host = hostOf(run.page.url());
     if (!sameSite(host, startHost) && detectSystem(run.page.url()) === "other") {

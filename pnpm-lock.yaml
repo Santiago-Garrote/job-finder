@@ -199,6 +199,9 @@ importers:
       '@jf/mail':
         specifier: workspace:*
         version: link:../../packages/mail
+      '@jf/notify':
+        specifier: workspace:*
+        version: link:../../packages/notify
       class-variance-authority:
         specifier: ^0.7.1
         version: 0.7.1
@@ -284,6 +287,12 @@ importers:
       '@jf/mail':
         specifier: workspace:*
         version: link:../../packages/mail
+      '@jf/notify':
+        specifier: workspace:*
+        version: link:../../packages/notify
+      drizzle-orm:
+        specifier: ^0.44.0
+        version: 0.44.7(@opentelemetry/api@1.10.0)(postgres@3.4.9)
       tsx:
         specifier: ^4.20.0
         version: 4.23.15
@@ -392,6 +401,8 @@ importers:
       '@types/mailparser':
         specifier: ^3.4.0
         version: 3.9.0
+
+  packages/notify: {}
 
 packages:
 

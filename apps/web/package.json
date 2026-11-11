@@ -16,6 +16,7 @@
     "@jf/db": "workspace:*",
     "@jf/discovery": "workspace:*",
     "@jf/mail": "workspace:*",
+    "@jf/notify": "workspace:*",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "drizzle-orm": "^0.44.0",

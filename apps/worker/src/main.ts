@@ -7,10 +7,12 @@
  */
 import path from "node:path";
 import { buildRouter } from "@jf/core/llm";
-import { applyToJob, attemptsToday, nextQueued, queueMatches, readSessionInfo, requeueStopped } from "@jf/apply";
-import { createDb, getApplySettings, getLlmConfig, recordLlmCall } from "@jf/db";
+import { applyToJob, attemptsToday, nextQueued, queueMatches, readSessionInfo, requeueStopped, runHandoff } from "@jf/apply";
+import { application, createDb, getApplySettings, getLlmConfig, recordLlmCall } from "@jf/db";
+import { eq, sql } from "drizzle-orm";
 import { analyzePending, describeNext, dueSearches, runSearch } from "@jf/discovery";
 import { markGhosted, watchInbox } from "@jf/mail";
+import { createWorkerNotifier } from "./notifications.ts";
 
 try {
   process.loadEnvFile(path.join(import.meta.dirname, "../../../.env"));
@@ -27,6 +29,7 @@ const describeGap = () => 60_000 + Math.random() * 60_000;
 
 const db = createDb();
 const log = (message: string) => console.log(`${new Date().toISOString().slice(11, 19)} ${message}`);
+const notify = createWorkerNotifier(db, log);
 let stopping = false;
 let analysisPausedUntil = 0;
 let nextDescribeAt = 0;
@@ -70,6 +73,8 @@ async function tick(): Promise<boolean> {
   }
 
   if (!stopping) await applyNext(llm);
+  // Tell you about new handoffs and replies (after applying, so a stop is told right away).
+  await notify.announce().catch((e) => log(`notify failed: ${e instanceof Error ? e.message : e}`));
 
   // Applications with no reply in 30 days become "ghosted" (checked a few times a day).
   if (!stopping && Date.now() >= nextGhostCheck) {
@@ -103,6 +108,7 @@ async function applyNext(llm: ReturnType<typeof buildRouter>): Promise<void> {
   if (!(await readSessionInfo())) {
     nextAnyApplyAt = Date.now() + 10 * 60_000;
     log(`"${next.title}" is waiting to be applied to, but LinkedIn isn't logged in; run \`pnpm linkedin:login\``);
+    await notify.problem("LinkedIn is logged out", "Applications are waiting. Run `pnpm linkedin:login` on the machine running job-finder.");
     return;
   }
   const cap = settings.dailyCap.linkedin ?? 15;
@@ -121,6 +127,9 @@ async function applyNext(llm: ReturnType<typeof buildRouter>): Promise<void> {
       log: (m) => log(`  ${m}`),
     });
     log(`  → ${r.outcome.status}${"reason" in r.outcome ? `: ${r.outcome.reason}` : ""}`);
+    if (r.outcome.status === "blocked") {
+      await notify.problem("LinkedIn showed a security check", "Automatic applying is off. Open LinkedIn in your browser, resolve it, then turn auto-apply on in Settings.");
+    }
   } catch (e) {
     log(`  failed: ${e instanceof Error ? e.message : String(e)}`);
   }
@@ -131,9 +140,42 @@ async function applyNext(llm: ReturnType<typeof buildRouter>): Promise<void> {
   }
 }
 
+/**
+ * Handoffs you asked to open ("Open in browser" in the app): one visible window at a
+ * time, alongside the queue. Checked every few seconds so the window opens promptly.
+ */
+let handoffOpen = false;
+async function openRequestedHandoff() {
+  if (handoffOpen || stopping) return;
+  const [next] = await db
+    .select({ id: application.id })
+    .from(application)
+    .where(sql`${application.handoff}->>'state' = 'requested'`)
+    .limit(1);
+  if (!next) return;
+  if (!process.env.DISPLAY && !process.env.WAYLAND_DISPLAY) {
+    await db.update(application).set({ handoff: sql`${application.handoff} || '{"state":"waiting"}'::jsonb` }).where(eq(application.id, next.id));
+    return log("handoff: there's no screen on this machine to open a window on");
+  }
+  handoffOpen = true;
+  const { config } = await getLlmConfig(db);
+  const llm = buildRouter(config, process.env, { onCall: (r) => recordLlmCall(db, r).catch(() => {}) });
+  log(`handoff: opening application ${next.id}`);
+  runHandoff(db, next.id, { llm, log })
+    .then((end) => log(`handoff: ${end}`))
+    .catch((e) => log(`handoff failed: ${e instanceof Error ? e.message : e}`))
+    .finally(() => (handoffOpen = false));
+}
+
 async function main() {
   log("worker started");
+  // A handoff window open when the worker last stopped closed with it.
+  await db
+    .update(application)
+    .set({ handoff: sql`${application.handoff} || '{"state":"waiting"}'::jsonb` })
+    .where(sql`${application.handoff}->>'state' = 'open'`);
   startMail();
+  const handoffs = setInterval(() => void openRequestedHandoff().catch((e) => log(`handoff check failed: ${e}`)), 3_000);
   while (!stopping) {
     let busy = false;
     try {
@@ -149,6 +191,7 @@ async function main() {
       };
     });
   }
+  clearInterval(handoffs);
   await stopMail();
   log("worker stopped");
   process.exit(0);

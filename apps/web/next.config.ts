@@ -10,8 +10,11 @@ try {
 
 const nextConfig: NextConfig = {
   cacheComponents: true,
+  // The dev server only serves its scripts to localhost unless told otherwise: the phone
+  // and other devices on the LAN open it by this machine's address.
+  allowedDevOrigins: ["192.168.1.23"],
   partialPrefetching: true,
-  transpilePackages: ["@jf/core", "@jf/db", "@jf/cv", "@jf/discovery", "@jf/apply", "@jf/mail"],
+  transpilePackages: ["@jf/core", "@jf/db", "@jf/cv", "@jf/discovery", "@jf/apply", "@jf/mail", "@jf/notify"],
   // Playwright launches browsers from node_modules paths, and the IMAP client and mail parser
   // pull Node-only dependencies; none of them should be bundled.
   serverExternalPackages: ["playwright", "playwright-core", "imapflow", "mailparser"],

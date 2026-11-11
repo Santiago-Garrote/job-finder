@@ -11,7 +11,8 @@ const questionKey = (q: string) => q.toLowerCase().replace(/\s+/g, " ").trim();
 
 /** Remember required questions an application couldn't answer, so you can answer them once. */
 export async function recordPendingQuestions(db: Db, questions: UnansweredQuestion[], jobId: string) {
-  for (const q of questions) {
+  // A dropdown's placeholder ("Select...", "Seleccioná") isn't a question anyone can answer.
+  for (const q of questions.filter((x) => !/^(select|seleccion[aá]r?|elegir|choose)\b\W*$/i.test(x.question.trim()))) {
     await db
       .insert(pendingQuestion)
       .values({ question: q.question, key: questionKey(q.question), kind: q.kind, options: q.options, lastJobId: jobId })
@@ -62,7 +63,7 @@ export async function requeueAnswered(db: Db, p: Profile): Promise<number> {
   let n = 0;
   for (const a of waiting) {
     if (!a.missing?.every((question) => matchScreening(question, p.screeningAnswers))) continue;
-    await db.update(application).set({ status: "queued", error: null, missing: null, retryNow: true }).where(eq(application.id, a.id));
+    await db.update(application).set({ status: "queued", error: null, missing: null, retryNow: true, handoff: null }).where(eq(application.id, a.id));
     n++;
   }
   return n;

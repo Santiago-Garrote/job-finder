@@ -132,6 +132,25 @@ export interface FormAnswer {
   basis?: string;
 }
 
+/**
+ * What a stopped application needs from you, prepared as far as the app could take it:
+ * - captcha: the form is filled up to a captcha only a person may solve
+ * - account: the site needs you to sign in (or sign up) once; the session is kept
+ * - questions: questions only you can answer, in the app
+ * - finish: the site's flow beat the bot; the form is filled as far as it got
+ * - manual: apply yourself (see the note)
+ * state: waiting → requested (you asked for the browser) → open (window up) → done.
+ */
+export interface Handoff {
+  kind: "captcha" | "account" | "questions" | "finish" | "manual";
+  /** Where to do it: the company's page, or null for questions (answered in the app). */
+  url: string | null;
+  note: string;
+  state: "waiting" | "requested" | "open" | "done";
+  at: string;
+  notifiedAt?: string;
+}
+
 export const application = pgTable(
   "application",
   {
@@ -159,6 +178,8 @@ export const application = pgTable(
      * worker starts it right away, even with auto-apply off. Cleared when it starts.
      */
     retryNow: boolean("retry_now").notNull().default(false),
+    /** What it needs from you when it stopped; cleared when it's queued again. */
+    handoff: jsonb("handoff").$type<Handoff>(),
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex("application_job").on(t.jobId), index("application_status_idx").on(t.status)],
@@ -225,6 +246,8 @@ export const applicationEvent = pgTable(
     mailId: uuid("mail_id")
       .unique()
       .references(() => mailMessage.id, { onDelete: "set null" }),
+    /** When you were told about it (replies worth knowing about); null = not yet. */
+    notifiedAt: timestamp("notified_at", { withTimezone: true }),
   },
   (t) => [index("application_event_app").on(t.applicationId)],
 );

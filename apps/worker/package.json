@@ -14,6 +14,8 @@
     "@jf/db": "workspace:*",
     "@jf/discovery": "workspace:*",
     "@jf/mail": "workspace:*",
+    "@jf/notify": "workspace:*",
+    "drizzle-orm": "^0.44.0",
     "tsx": "^4.20.0"
   }
 }

@@ -1,4 +1,5 @@
 import { SYSTEM_LABEL, type ApplySystem } from "@jf/apply";
+import type { Handoff } from "@jf/db";
 import { ExternalLink } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -21,6 +22,22 @@ export default function ApplicationPage({ params }: PageProps<"/applications/[id
     </Suspense>
   );
 }
+
+const HANDOFF_TITLE: Record<Handoff["kind"], string> = {
+  captcha: "Your turn: a captcha",
+  account: "Your turn: sign in once",
+  questions: "Your turn: questions only you can answer",
+  finish: "Your turn: finish it on the site",
+  manual: "Apply yourself",
+};
+
+const HANDOFF_HELP: Record<Exclude<Handoff["kind"], "questions">, string> = {
+  captcha: "A window opens with everything filled in. Solve the captcha and submit; it notices the confirmation and marks it sent.",
+  account:
+    "A window opens on the site's sign-in page. Sign in (or sign up) and close the window: the session is kept, and this application runs again by itself, signed in.",
+  finish: "A window opens with the form filled in as far as the bot got. Finish the rest and submit; it notices the confirmation and marks it sent.",
+  manual: "A window opens on the page. If you apply there, it notices the confirmation and marks it sent; or use “I applied myself”.",
+};
 
 const SOURCE_LABEL: Record<string, string> = {
   prefilled: "LinkedIn had it",
@@ -75,7 +92,7 @@ async function ApplicationDetail({ params }: { params: PageProps<"/applications/
         {app.error && (
           <Card className="border-warning/40">
             <CardHeader>
-              <CardTitle>What stopped it</CardTitle>
+              <CardTitle>{app.handoff ? HANDOFF_TITLE[app.handoff.kind] : "What stopped it"}</CardTitle>
               <CardDescription className="whitespace-pre-wrap text-foreground">{app.error}</CardDescription>
             </CardHeader>
             <CardContent className="grid gap-3 text-sm">
@@ -88,7 +105,8 @@ async function ApplicationDetail({ params }: { params: PageProps<"/applications/
                   , then press Run again.
                 </p>
               )}
-              <ApplicationActions id={app.id} status={app.status} />
+              {app.handoff && app.handoff.kind !== "questions" && <p className="text-muted-foreground">{HANDOFF_HELP[app.handoff.kind]}</p>}
+              <ApplicationActions id={app.id} status={app.status} handoff={app.handoff} screenUrl={process.env.HANDOFF_SCREEN_URL ?? null} />
             </CardContent>
           </Card>
         )}

@@ -1,5 +1,7 @@
 import { PRESETS, TASK_INFO } from "@jf/core/llm";
+import { parseChannels } from "@jf/notify";
 import type { Metadata } from "next";
+import { connection } from "next/server";
 import { Suspense } from "react";
 import { Loading, PageHeader } from "@/components/page-header";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -7,6 +9,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { loadApplyState, loadLlmSettings, loadLlmUsage, loadMailStatus } from "@/server/queries";
 import { ApplySettingsForm } from "./apply-settings-form";
 import { LlmSettingsForm } from "./llm-settings-form";
+import { NotifyTest } from "./notify-test";
 
 export const metadata: Metadata = { title: "Settings" };
 
@@ -25,6 +28,9 @@ export default function SettingsPage() {
           <MailSection />
         </Suspense>
         <Suspense fallback={<Loading />}>
+          <NotifySection />
+        </Suspense>
+        <Suspense fallback={<Loading />}>
           <LlmSection />
         </Suspense>
         <Suspense fallback={<Loading label="Loading usage…" />}>
@@ -35,6 +41,47 @@ export default function SettingsPage() {
   );
 }
 
+
+/** Where you're told when an application needs you or a company replies (NOTIFY in .env). */
+async function NotifySection() {
+  await connection();
+  const { channels, unknown } = parseChannels(process.env.NOTIFY);
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Notifications</CardTitle>
+        <CardDescription>
+          You&apos;re told when an application needs you (a captcha, a sign-in, a question, a form to finish), when a company
+          replies with an interview, assessment, offer or rejection, and when something stops all applying. Each channel is one
+          entry in <code className="font-mono text-xs">NOTIFY</code> in .env; the worker reads it when it starts.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="grid gap-3 text-sm">
+        {channels.length ? (
+          <p>
+            Sending to: <span className="font-medium">{channels.map((c) => c.name).join(", ")}</span>
+          </p>
+        ) : (
+          <p className="text-muted-foreground">No channels yet.</p>
+        )}
+        {unknown.length > 0 && <p className="text-warning">Not recognised: {unknown.join(", ")}</p>}
+        <div className="grid gap-1 text-muted-foreground">
+          <p>Channels you can add, space-separated:</p>
+          <ul className="grid gap-0.5 font-mono text-xs">
+            <li>ntfy://ntfy.sh/a-long-random-topic · push to your phone with the ntfy app, no account</li>
+            <li>telegram://BOT_TOKEN@CHAT_ID · a Telegram bot</li>
+            <li>https://discord.com/api/webhooks/… · a Discord channel</li>
+            <li>https://hooks.slack.com/services/… · a Slack channel</li>
+            <li>webhook+https://your-server/hook · the notification as JSON, for anything else</li>
+            <li>desktop:// · a notification on this computer</li>
+            <li>log:// · the worker&apos;s output</li>
+          </ul>
+        </div>
+        <NotifyTest />
+      </CardContent>
+    </Card>
+  );
+}
 
 /** The inbox watcher that turns replies into application events. */
 async function MailSection() {
