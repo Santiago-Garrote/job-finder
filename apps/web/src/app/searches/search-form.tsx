@@ -46,7 +46,7 @@ export const EMPTY_SEARCH: SearchFormValue = {
   source: "linkedin",
   intervalHours: 6,
   enabled: true,
-  autoApply: false,
+  autoApply: true,
   minScore: 60,
   linkedin: { keywords: "", location: "", remote: false, postedWithin: "week", maxResults: 50 },
   boards: [],

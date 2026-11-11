@@ -37,6 +37,24 @@ The LLM never writes a CV freely. It returns a **plan**:
 
 If validation fails, the bad rewrite is dropped and the original bullet text is used instead. The CV is rendered from profile data plus the rewrites that passed.
 
+## Pipeline (search → reply, all automatic)
+
+The worker (`apps/worker`) runs every step as soon as there's something for it; the database is the queue. The dashboard's Pipeline card shows what's waiting at each step.
+
+| # | Step | Picks up | Paced by | Ends in |
+|---|---|---|---|---|
+| 1 | Search | saved searches past their interval | `intervalHours`; source back-off on 429 | new `job` rows |
+| 2 | Read postings | LinkedIn jobs with no description or no apply method | one every 1–2 min | description + Easy Apply / company site |
+| 3 | Score | jobs with a description and no requirements (< 3 attempts) | 10 per tick; 15 min pause on LLM rate limit | requirements + `matchScore` |
+| 4 | Queue | jobs from auto-apply searches with score ≥ `minScore`, real requirements, no application, not on account-only systems | each apply gap | `application` queued |
+| 5 | Apply | queued applications, best match first (re-runs you asked for first) | random gap, daily cap, kill switch, LinkedIn login | sent / dry run / needs you / failed |
+| 6 | Re-queue | failed (after 30 min × attempts, max 3), stuck mid-run, dry runs once dry run is off, unresolved company-site stops (max 3) | each apply tick | queued again |
+| 7 | Needs you | unanswered questions, captchas, sites that need an account | you | answering a question re-queues by itself |
+| 8 | Replies | new emails (Gmail IMAP IDLE, read-only) | instant | `application_event` (received → … → offer / rejected) |
+| 9 | No reply | sent, no reply from a person in 30 days | every 6 h | `ghosted` event |
+
+The only steps that wait for you are 7 and the emails it couldn't match to an application.
+
 ## Auto-apply safeguards (on by default)
 
 - daily cap per platform (LinkedIn default: 15/day) and random gaps between applications

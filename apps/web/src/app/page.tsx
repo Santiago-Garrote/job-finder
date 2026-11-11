@@ -6,8 +6,9 @@ import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { loadMetrics, loadOverview, loadProfile, loadRecentCvs } from "@/server/queries";
+import { loadMetrics, loadOverview, loadPipeline, loadProfile, loadRecentCvs } from "@/server/queries";
 import { MetricsSection } from "./metrics";
+import { PipelineCard } from "./pipeline";
 
 export default function DashboardPage() {
   return (
@@ -21,7 +22,13 @@ export default function DashboardPage() {
 }
 
 async function Overview() {
-  const [stored, overview, recent, { metrics, cap }] = await Promise.all([loadProfile(), loadOverview(), loadRecentCvs(), loadMetrics()]);
+  const [stored, overview, recent, { metrics, cap }, pipeline] = await Promise.all([
+    loadProfile(),
+    loadOverview(),
+    loadRecentCvs(),
+    loadMetrics(),
+    loadPipeline(),
+  ]);
 
   if (!stored) {
     return (
@@ -91,6 +98,8 @@ async function Overview() {
           </CardHeader>
         </Card>
       </div>
+
+      <PipelineCard p={pipeline} />
 
       <MetricsSection metrics={metrics} cap={cap} />
 

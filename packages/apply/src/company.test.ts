@@ -188,6 +188,14 @@ describe("company sites", { timeout: 60_000 }, () => {
     expect("reason" in r.outcome && r.outcome.reason).toContain("captcha");
   });
 
+  it("an invisible reCAPTCHA (Greenhouse's corner badge) isn't a captcha to solve", async () => {
+    const badge =
+      '<div class="grecaptcha-badge" style="width:256px;height:60px;position:fixed;bottom:14px;right:-186px"><iframe title="reCAPTCHA" width="256" height="60" src="https://www.google.com/recaptcha/enterprise/anchor?k=x&size=invisible"></iframe></div>';
+    const page = await sites({ [GREENHOUSE]: (await fixture("greenhouse.html")).replace("</body>", `${badge}</body>`) });
+    const r = await apply(page, GREENHOUSE, { dryRun: true, llm: fakeLlm({}).llm });
+    expect(r.outcome).toEqual({ status: "dry_run" });
+  });
+
   it("AI fallback: navigates a site the rules can't read, learns a rule, and the rule replays with zero AI calls", async () => {
     const store = memoryRuleStore();
     // The model only picks refs; it never sees or writes values.

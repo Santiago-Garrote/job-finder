@@ -389,7 +389,8 @@ export async function fill(dialog: Locator, f: FormField, value: string): Promis
           await chooseOption(dialog, f, opt);
         }
       } else if (/^(yes|si)$/i.test(value)) {
-        await el.check({ force: true });
+        // Some sites keep the box where Playwright can't scroll to it; a DOM click still counts.
+        await el.check({ force: true }).catch(() => el.evaluate((n: HTMLInputElement) => n.checked || n.click()));
       }
       break;
     }

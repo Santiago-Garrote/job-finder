@@ -41,7 +41,6 @@ export const SITE = {
   openForm: /^(apply( now| here| for this (job|position|role))?|i'?m interested|postular(me|se)?( ahora)?|aplicar( ahora)?( a (este|esta) (empleo|puesto|oferta|b[uú]squeda))?|quiero postularme|solicitar( empleo)?)$/i,
   next: /^(next|continue|save (and|&) continue|siguiente|continuar|guardar y continuar)\b/i,
   submit: /^(submit( (your )?application)?|send( application)?|apply|complete application|enviar( (mi |la )?(postulaci[oó]n|solicitud))?|postular(me|se)?|finalizar( postulaci[oó]n)?)$/i,
-  captcha: /iframe[^>]+(recaptcha|hcaptcha|captcha|turnstile)|class="[^"]*(g-recaptcha|h-captcha|cf-turnstile)/i,
 };
 
 export const body = (page: Page) => page.locator("body");
@@ -236,6 +235,26 @@ export async function submit(run: SiteRun, button: Locator, expect?: RegExp): Pr
   return { status: "needs_attention", reason: "Submitted, but the site didn't confirm it. Check the company's page or your email." };
 }
 
+/**
+ * A captcha you'd have to solve: a visible reCAPTCHA checkbox or challenge, hCaptcha or
+ * Turnstile. Invisible reCAPTCHA (Greenhouse puts one on every form, shown only as a
+ * corner badge) scores the visit in the background and asks nothing, so it doesn't count.
+ */
+async function visibleCaptcha(page: Page): Promise<boolean> {
+  return page
+    .evaluate(() =>
+      Array.from(document.querySelectorAll("iframe")).some((f) => {
+        const src = f.src || "";
+        if (!/recaptcha|hcaptcha|turnstile|challenges\.cloudflare/i.test(src + " " + f.title)) return false;
+        if (/size=invisible/.test(src) || f.closest(".grecaptcha-badge")) return false;
+        const r = f.getBoundingClientRect();
+        const style = getComputedStyle(f);
+        return r.width > 20 && r.height > 20 && style.visibility !== "hidden" && style.display !== "none";
+      }),
+    )
+    .catch(() => false);
+}
+
 /** Dismiss a cookie banner if there is one (the accept button; it never blocks a run). */
 export async function dismissCookies(page: Page) {
   const accept = page.getByRole("button", { name: SITE.cookies }).first();
@@ -244,8 +263,7 @@ export async function dismissCookies(page: Page) {
 
 /** Whether the page is blocked by a captcha or wants an account (password field) before applying. */
 export async function blocker(page: Page): Promise<"captcha" | "account" | null> {
-  const html = await page.content().catch(() => "");
-  if (SITE.captcha.test(html)) return "captcha";
+  if (await visibleCaptcha(page)) return "captcha";
   if (await page.locator("input[type=password]").first().isVisible().catch(() => false)) return "account";
   return null;
 }

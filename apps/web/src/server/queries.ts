@@ -17,7 +17,7 @@ import {
 import { attemptsToday, readSessionInfo } from "@jf/apply";
 import { awaitingApplyCheck, awaitingDescription, pausedSources } from "@jf/discovery";
 import { getMailSync } from "@jf/mail";
-import { count, desc, eq, getTableColumns, gte, inArray, sql } from "drizzle-orm";
+import { count, desc, eq, getTableColumns, gte, inArray, or, sql } from "drizzle-orm";
 import { connection } from "next/server";
 import { db } from "./db";
 
@@ -85,6 +85,41 @@ export async function loadOverview() {
     submitted: apps?.n ?? 0,
     settings,
   };
+}
+
+/**
+ * How many items wait at each step of the path from search to reply, for the dashboard's
+ * Pipeline card. Same conditions the worker uses to pick up work.
+ */
+export async function loadPipeline() {
+  await connection();
+  const n = (q: ReturnType<typeof sql>) => sql<number>`(${q})`.mapWith(Number);
+  const open = sql`${job.status} not in ('closed', 'skipped')`;
+  const [[row], settings, today] = await Promise.all([
+    db
+      .select({
+        nextSearch: sql<Date | null>`(select min(coalesce(${search.lastRunAt}, now()) + make_interval(hours => ${search.intervalHours})) from ${search} where ${search.enabled})`.mapWith(
+          (v) => (v ? new Date(v) : null),
+        ),
+        toFetch: n(sql`select count(*) from ${job} where ${or(awaitingDescription(), awaitingApplyCheck())}`),
+        toScore: n(sql`select count(*) from ${job} where ${job.requirements} is null and ${job.description} <> '' and ${job.analyzeAttempts} < 3 and ${open}`),
+        toQueue: n(sql`select count(*) from ${job} join ${search} on ${search.id} = ${job.searchId}
+          where ${search.autoApply} and ${job.matchScore} >= ${search.minScore} and ${open}
+          and not exists (select 1 from ${application} where ${application.jobId} = ${job.id})`),
+        queued: n(sql`select count(*) from ${application} where ${application.status} in ('queued', 'in_progress')`),
+        retrying: n(sql`select count(*) from ${application} where ${application.status} = 'failed' and ${application.attempts} < 3`),
+        needsYou: n(sql`select count(*) from ${application} where ${application.status} in ('needs_attention', 'external')`),
+        questions: n(sql`select count(*) from ${pendingQuestion}`),
+        waitingReply: n(sql`select count(*) from ${application} where ${application.status} = 'submitted'
+          and not exists (select 1 from ${applicationEvent} where ${applicationEvent.applicationId} = ${application.id}
+            and ${applicationEvent.type} in ('response', 'assessment', 'interview', 'offer', 'rejected', 'ghosted'))`),
+        toSort: n(sql`select count(*) from ${mailMessage} where ${mailMessage.state} = 'unmatched'`),
+      })
+      .from(sql`(select 1) as one`),
+    getApplySettings(db),
+    attemptsToday(db),
+  ]);
+  return { ...row!, settings, today };
 }
 
 /** The funnel and rates for the dashboard: every job, application and event, computed in memory. */

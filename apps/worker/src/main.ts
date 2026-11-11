@@ -1,10 +1,13 @@
 /**
- * Background worker: runs saved searches on their interval and extracts requirements
- * for newly found jobs. Single process, the database is the queue.
+ * Background worker: the whole path from search to reply, one step after another as each
+ * becomes possible. Single process, the database is the queue. The steps (see PLAN.md,
+ * "Pipeline"): run due searches → fetch descriptions and check how each job is applied
+ * to → score against the profile → queue matches → apply (gap, daily cap) → re-queue
+ * what can move on by itself → replies from the inbox → "no reply" after 30 days.
  */
 import path from "node:path";
 import { buildRouter } from "@jf/core/llm";
-import { applyToJob, attemptsToday, nextQueued, queueMatches, readSessionInfo } from "@jf/apply";
+import { applyToJob, attemptsToday, nextQueued, queueMatches, readSessionInfo, requeueStopped } from "@jf/apply";
 import { createDb, getApplySettings, getLlmConfig, recordLlmCall } from "@jf/db";
 import { analyzePending, describeNext, dueSearches, runSearch } from "@jf/discovery";
 import { markGhosted, watchInbox } from "@jf/mail";
@@ -87,6 +90,10 @@ async function applyNext(llm: ReturnType<typeof buildRouter>): Promise<void> {
   if (Date.now() < nextAnyApplyAt) return;
   const settings = await getApplySettings(db);
   const autoDue = settings.enabled && Date.now() >= nextApplyAt;
+  if (settings.enabled) {
+    const again = await requeueStopped(db, { dryRun: settings.dryRun });
+    if (again) log(`put ${again} stopped application${again === 1 ? "" : "s"} back in the queue`);
+  }
   if (autoDue) {
     const queued = await queueMatches(db);
     if (queued) log(`queued ${queued} job${queued === 1 ? "" : "s"} for auto-apply`);

@@ -207,6 +207,39 @@ export async function queueMatches(db: Db): Promise<number> {
   return inserted.length;
 }
 
+/** Attempts before a failing application stops being retried by itself. */
+export const MAX_ATTEMPTS = 3;
+
+/**
+ * Put stopped applications back in the queue when they can move on without you:
+ * - failed: retried after 30 min × attempts so far, up to MAX_ATTEMPTS
+ * - in_progress for longer than a run takes: the worker stopped mid-way
+ * - dry runs, once dry run is off: they were only checked, now send them
+ * - "apply on the company site" stops whose site was never resolved: always the ones
+ *   from before company sites were applied to (they have no error), otherwise up to
+ *   MAX_ATTEMPTS
+ * Not: needs you (a question, captcha or account; answering questions re-queues by
+ * itself), sent, or cancelled.
+ */
+export async function requeueStopped(db: Db, opts: { dryRun: boolean }): Promise<number> {
+  const stale = new Date(Date.now() - STALE_MS).toISOString();
+  const rows = await db
+    .update(application)
+    .set({ status: "queued", error: null })
+    .where(
+      sql`${application.id} in (
+        select a.id from ${application} a join ${job} j on j.id = a.job_id
+        where (a.status = 'failed' and a.attempts < ${MAX_ATTEMPTS}
+               and a.last_attempt_at < now() - make_interval(mins => 30 * a.attempts))
+           or (a.status = 'in_progress' and a.last_attempt_at < ${stale}::timestamptz)
+           or (a.status = 'dry_run' and ${!opts.dryRun})
+           or (a.status = 'external' and j.apply_system is null and (a.error is null or a.attempts < ${MAX_ATTEMPTS}))
+      )`,
+    )
+    .returning({ id: application.id });
+  return rows.length;
+}
+
 /**
  * The queued application to try next: ones you asked to run again first, then the best
  * match. With `retryOnly`, just the ones you asked for (auto-apply is off).
