@@ -15,6 +15,7 @@ it("scores coverage with must-haves weighted higher", () => {
     keywords: [],
     yearsExperience: null,
     spokenLanguages: [],
+    engagement: [],
     summary: "",
   });
   expect(matches.map((m) => m.coveredBy)).toEqual(["PostgreSQL", null, "experience"]);

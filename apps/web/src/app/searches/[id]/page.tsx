@@ -3,7 +3,8 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { Loading, PageHeader } from "@/components/page-header";
 import { loadSearch } from "@/server/queries";
-import { EMPTY_SEARCH, SearchForm, type SearchFormValue } from "../search-form";
+import { SearchForm } from "../search-form";
+import { EMPTY_SEARCH, formValueFromQuery, type SearchFormValue } from "../search-value";
 
 export default function EditSearchPage({ params }: PageProps<"/searches/[id]">) {
   return (
@@ -22,7 +23,7 @@ async function Edit({ params }: { params: PageProps<"/searches/[id]">["params"] 
   const s = await loadSearch(id);
   if (!s) notFound();
 
-  const value: SearchFormValue = {
+  let value: SearchFormValue = {
     ...EMPTY_SEARCH,
     id: s.id,
     name: s.name,
@@ -33,15 +34,7 @@ async function Edit({ params }: { params: PageProps<"/searches/[id]">["params"] 
     minScore: s.minScore,
   };
   try {
-    const q = parseSearchQuery(s.source, s.query);
-    value.source = q.source;
-    value.filters = q.query.filters;
-    if (q.source === "linkedin") {
-      const { filters: _, ...li } = q.query;
-      value.linkedin = li;
-    } else {
-      value.boards = q.query.boards;
-    }
+    value = formValueFromQuery(parseSearchQuery(s.source, s.query), value);
   } catch {
     // Stored query no longer valid: start the form from defaults for this source.
   }

@@ -1,4 +1,6 @@
+import type { Engagement } from "@jf/core";
 import * as cheerio from "cheerio";
+import { detectEngagement } from "../engagement.ts";
 import { looksRemote } from "../filters.ts";
 import { htmlToText } from "../html.ts";
 import type { LinkedInQuery } from "../query.ts";
@@ -14,16 +16,19 @@ const BASE = "https://www.linkedin.com/jobs-guest/jobs/api";
 const UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36";
 const POSTED = { day: "r86400", week: "r604800", month: "r2592000" } as const;
 const PAGE_SIZE = 10;
+const JOB_TYPE = { full_time: "F", part_time: "P", contract: "C", temporary: "T", internship: "I" } as const;
 
 export function searchUrl(q: LinkedInQuery, start: number): string {
   const p = new URLSearchParams({ keywords: q.keywords, f_TPR: POSTED[q.postedWithin], start: String(start) });
   if (q.location) p.set("location", q.location);
   // Cards don't say whether a job is remote, so "remote only" has to be asked of LinkedIn itself.
   if (q.remote || q.filters.remoteOnly) p.set("f_WT", "2");
+  if (q.jobTypes.length) p.set("f_JT", q.jobTypes.map((t) => JOB_TYPE[t]).join(","));
   return `${BASE}/seeMoreJobPostings/search?${p}`;
 }
 
-export function parseLinkedInSearch(html: string, remoteSearch = false): Listing[] {
+/** `engagement`: what the search asked LinkedIn for, when it's a single job type (cards don't say). */
+export function parseLinkedInSearch(html: string, remoteSearch = false, engagement: Engagement[] = []): Listing[] {
   const $ = cheerio.load(html);
   return $("[data-entity-urn^='urn:li:jobPosting:']")
     .toArray()
@@ -39,6 +44,7 @@ export function parseLinkedInSearch(html: string, remoteSearch = false): Listing
         title: card.find(".base-search-card__title").text().trim(),
         location,
         remote: remoteSearch || looksRemote(location),
+        engagement,
         postedAt: dateOrUndefined(card.find("time").attr("datetime")),
       };
     })
@@ -67,6 +73,15 @@ export function parseLinkedInJob(html: string): string {
     .map((el) => `${$(el).find(".description__job-criteria-subheader").text().trim()}: ${$(el).find(".description__job-criteria-text").text().trim()}`)
     .filter((line) => !line.startsWith(":"));
   return [body, criteria.join("\n")].filter(Boolean).join("\n\n");
+}
+
+/** The page's "Employment type" criterion ("Contract", "Part-time"), as engagements. */
+export function parseEmploymentType(html: string): Engagement[] {
+  const $ = cheerio.load(html);
+  const item = $(".description__job-criteria-item")
+    .toArray()
+    .find((el) => /employment type|tipo de empleo/i.test($(el).find(".description__job-criteria-subheader").text()));
+  return item ? detectEngagement($(item).find(".description__job-criteria-text").text()) : [];
 }
 
 async function getHtml(ctx: SourceContext, url: string): Promise<{ status: number; html: string }> {
@@ -100,7 +115,7 @@ export async function listLinkedIn(q: LinkedInQuery, ctx: SourceContext): Promis
       break;
     }
     const { status, html } = res;
-    const page = parseLinkedInSearch(html, q.remote || q.filters.remoteOnly);
+    const page = parseLinkedInSearch(html, q.remote || q.filters.remoteOnly, q.jobTypes.length === 1 ? [...q.jobTypes] : []);
     if (!page.length) {
       // An empty *first* page is worth surfacing: a real "no results", or LinkedIn
       // answering with something we can't parse (blocked, layout change).
@@ -118,8 +133,11 @@ export async function listLinkedIn(q: LinkedInQuery, ctx: SourceContext): Promis
 }
 
 /** The job page: its description and how it's applied to. */
-export async function describeLinkedIn(externalId: string, ctx: SourceContext): Promise<{ description: string; applyMethod: ApplyMethod }> {
+export async function describeLinkedIn(
+  externalId: string,
+  ctx: SourceContext,
+): Promise<{ description: string; applyMethod: ApplyMethod; engagement: Engagement[] }> {
   await pause(ctx);
   const { html } = await getHtml(ctx, `${BASE}/jobPosting/${externalId}`);
-  return { description: parseLinkedInJob(html), applyMethod: parseApplyMethod(html) };
+  return { description: parseLinkedInJob(html), applyMethod: parseApplyMethod(html), engagement: parseEmploymentType(html) };
 }

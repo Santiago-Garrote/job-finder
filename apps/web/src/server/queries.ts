@@ -250,6 +250,8 @@ export async function loadJobs(tab: JobTab) {
       company: job.company,
       location: job.location,
       remote: job.remote,
+      engagement: job.engagement,
+      pay: job.pay,
       source: job.source,
       url: job.url,
       status: job.status,

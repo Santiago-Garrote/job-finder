@@ -5,7 +5,7 @@ Goal: run the job search end to end, from finding offers to applying, and track 
 1. **Profile**: enter your real data once (experience, projects, skills, education, standard screening answers).
 2. **CV builder**: render a base CV from that profile (Typst → PDF).
 3. **Tailoring**: for each offer, an LLM selects, reorders and rephrases *only* items from your profile. A validator rejects anything that isn't backed by the profile.
-4. **Discovery**: scheduled searches on LinkedIn and ATS boards (Greenhouse, Lever, Ashby), with dedup and match scoring.
+4. **Discovery**: scheduled searches on LinkedIn and ATS boards (Greenhouse, Lever, Ashby), plus freelance and contract work (Freelancer.com, the Hacker News hiring thread, We Work Remotely), with dedup and match scoring.
 5. **Auto-apply**: a Playwright worker submits applications with the tailored CV (fully automatic, LinkedIn included), protected by safeguards.
 6. **Metrics**: a funnel, response rates, and comparisons by source and CV variant, to answer "how is the search going".
 
@@ -82,6 +82,7 @@ The only steps that wait for you are 7 and the emails it couldn't match to an ap
 - **M1 Foundation** ✅: monorepo, DB schema + migrations, LLM providers, tailoring + truth validator (tested), Typst CV (en/es), web UI: profile import (paste / PDF → LLM → review), tabbed profile editor, "tailor for this job" with requirement coverage + rewrite diff + truth-check report, PDF preview/download, dashboard
 - **AI providers** ✅: per-task routing with fallback + rate-limit cooldown; Claude Pro/Max via Claude Code CLI, OpenRouter (free), Gemini, Anthropic API, Ollama; usage/cost log; Settings page
 - **M2 Discovery** ✅: Greenhouse / Lever / Ashby board APIs, LinkedIn guest search (no account), pre-LLM filters, dedup, requirement extraction + scoring (worker and "Run now"), Searches page, Jobs inbox (shortlist/skip), job page with one-call tailoring
+- **Freelance & contract work** ✅ discovery: every job has a kind of work (full-time / part-time / contract / freelance / temporary / internship; from the source, the HN header, LinkedIn's employment type, or the AI) and stated pay converted to USD; searches filter on both (min hourly rate, min project budget); sources Freelancer.com (public API), HN "Who is hiring?", We Work Remotely, LinkedIn job type filter. Next: AI proposals (truth-checked like CVs) and auto-bidding on Freelancer.com under the same safeguards as auto-apply
 - **M3 Auto-apply** (LinkedIn Easy Apply ✅): logged-in browser profile (`pnpm linkedin:login`), step-by-step form filler (contact details → saved screening answers → AI from profile facts; unknown required question stops), tailored CV upload, dry run, daily cap, random gaps, kill switch that trips on a security check, screenshots and answers per application, Applications page. Next: Greenhouse / Lever / Ashby form fillers
 - **M4 Metrics + ops**: email-based status updates ✅ (Gmail IMAP IDLE watcher, matching, en/es classification with AI fallback, timeline + manual events, emails to sort, ghosted after 30 days); next: dashboard funnel metrics, deploy to the home server, Grafana export
 

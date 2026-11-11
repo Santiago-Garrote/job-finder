@@ -7,51 +7,61 @@ import { TagInput, TextField } from "@/components/profile-editor/fields";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
+import { cn } from "@/lib/utils";
 import { saveSearch } from "@/server/search-actions";
+import { ENGAGEMENT_LABEL, queryFromFormValue, type BoardSource, type SearchFormValue } from "./search-value";
 
 const selectClass =
   "h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30";
 
-type Source = "linkedin" | "greenhouse" | "lever" | "ashby";
-
-const BOARD_HINT: Record<Exclude<Source, "linkedin">, string> = {
+const BOARD_HINT: Record<BoardSource, string> = {
   greenhouse: "From job-boards.greenhouse.io/<slug> or boards.greenhouse.io/<slug>",
   lever: "From jobs.lever.co/<slug>",
   ashby: "From jobs.ashbyhq.com/<slug>",
 };
 
-interface Filters {
-  titleInclude: string[];
-  titleExclude: string[];
-  locationInclude: string[];
-  remoteOnly: boolean;
-  maxAgeDays?: number;
-}
-
-export interface SearchFormValue {
-  id?: string;
-  name: string;
-  source: Source;
-  intervalHours: number;
-  enabled: boolean;
-  autoApply: boolean;
-  minScore: number;
-  linkedin: { keywords: string; location: string; remote: boolean; postedWithin: "day" | "week" | "month"; maxResults: number };
-  boards: string[];
-  filters: Filters;
-}
-
-export const EMPTY_SEARCH: SearchFormValue = {
-  name: "",
-  source: "linkedin",
-  intervalHours: 6,
-  enabled: true,
-  autoApply: true,
-  minScore: 60,
-  linkedin: { keywords: "", location: "", remote: false, postedWithin: "week", maxResults: 50 },
-  boards: [],
-  filters: { titleInclude: [], titleExclude: [], locationInclude: [], remoteOnly: false },
+const LINKEDIN_JOB_TYPES = ["full_time", "part_time", "contract", "temporary", "internship"] as const;
+const WWR_CATEGORY_LABEL: Record<SearchFormValue["weworkremotely"]["categories"][number], string> = {
+  programming: "Programming",
+  "full-stack-programming": "Full-stack",
+  "back-end-programming": "Back-end",
+  "front-end-programming": "Front-end",
+  "devops-sysadmin": "DevOps / sysadmin",
 };
+
+/** Checkboxes for picking any of a few values. */
+function Choices<T extends string>({
+  label,
+  hint,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  hint?: string;
+  options: Record<T, string>;
+  value: T[];
+  onChange: (v: T[]) => void;
+}) {
+  return (
+    <fieldset className="grid gap-1.5 sm:col-span-2">
+      <legend className="mb-1.5 text-sm font-medium">{label}</legend>
+      <div className="flex flex-wrap gap-x-4 gap-y-1.5">
+        {(Object.keys(options) as T[]).map((o) => (
+          <label key={o} className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={value.includes(o)}
+              onChange={(e) => onChange(e.target.checked ? [...value, o] : value.filter((x) => x !== o))}
+            />
+            {options[o]}
+          </label>
+        ))}
+      </div>
+      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+    </fieldset>
+  );
+}
 
 /** `onSaved`: what to do after saving (default: back to the searches list). */
 export function SearchForm({ initial, onSaved }: { initial: SearchFormValue; onSaved?: (id: string) => void }) {
@@ -61,11 +71,12 @@ export function SearchForm({ initial, onSaved }: { initial: SearchFormValue; onS
   const [saving, start] = useTransition();
   const set = (patch: Partial<SearchFormValue>) => setV((prev) => ({ ...prev, ...patch }));
   const setLi = (patch: Partial<SearchFormValue["linkedin"]>) => setV((prev) => ({ ...prev, linkedin: { ...prev.linkedin, ...patch } }));
-  const setF = (patch: Partial<Filters>) => setV((prev) => ({ ...prev, filters: { ...prev.filters, ...patch } }));
+  const setFl = (patch: Partial<SearchFormValue["freelancer"]>) => setV((prev) => ({ ...prev, freelancer: { ...prev.freelancer, ...patch } }));
+  const setF = (patch: Partial<SearchFormValue["filters"]>) => setV((prev) => ({ ...prev, filters: { ...prev.filters, ...patch } }));
 
   const submit = () =>
     start(async () => {
-      const query = v.source === "linkedin" ? { ...v.linkedin, filters: v.filters } : { boards: v.boards, filters: v.filters };
+      const query = queryFromFormValue(v);
       const res = await saveSearch({
         id: v.id,
         name: v.name,
@@ -99,11 +110,14 @@ export function SearchForm({ initial, onSaved }: { initial: SearchFormValue; onS
           <TextField label="Name" placeholder="Backend remote LATAM" value={v.name} onChange={(name) => set({ name })} />
           <div className="grid gap-1.5">
             <Label htmlFor="source">Source</Label>
-            <select id="source" className={selectClass} value={v.source} onChange={(e) => set({ source: e.target.value as Source })}>
+            <select id="source" className={selectClass} value={v.source} onChange={(e) => set({ source: e.target.value as SearchFormValue["source"] })}>
               <option value="linkedin">LinkedIn search</option>
               <option value="greenhouse">Greenhouse company boards</option>
               <option value="lever">Lever company boards</option>
               <option value="ashby">Ashby company boards</option>
+              <option value="freelancer">Freelancer.com projects (freelance gigs)</option>
+              <option value="hackernews">Hacker News “Who is hiring?”</option>
+              <option value="weworkremotely">We Work Remotely</option>
             </select>
           </div>
 
@@ -148,13 +162,69 @@ export function SearchForm({ initial, onSaved }: { initial: SearchFormValue; onS
                 <input type="checkbox" checked={v.linkedin.remote} onChange={(e) => setLi({ remote: e.target.checked })} />
                 Remote jobs only (LinkedIn&apos;s remote filter)
               </label>
+              <Choices
+                label="Job type"
+                hint="LinkedIn's own filter. None checked = any."
+                options={Object.fromEntries(LINKEDIN_JOB_TYPES.map((t) => [t, ENGAGEMENT_LABEL[t]])) as Record<(typeof LINKEDIN_JOB_TYPES)[number], string>}
+                value={v.linkedin.jobTypes}
+                onChange={(jobTypes) => setLi({ jobTypes })}
+              />
             </>
+          ) : v.source === "freelancer" ? (
+            <>
+              <TextField
+                label="Keywords"
+                placeholder="node api, react dashboard"
+                value={v.freelancer.keywords}
+                onChange={(keywords) => setFl({ keywords })}
+              />
+              <TextField
+                label="Max results per run"
+                type="number"
+                min={10}
+                max={200}
+                step={10}
+                value={String(v.freelancer.maxResults)}
+                onChange={(n) => setFl({ maxResults: Number(n) || 50 })}
+              />
+              <TagInput
+                label="Project languages"
+                placeholder="en, es"
+                hint="Language codes. Empty = any."
+                value={v.freelancer.languages}
+                onChange={(languages) => setFl({ languages })}
+              />
+              <Choices
+                label="Project type"
+                hint="None checked = both."
+                options={{ fixed: "Fixed price", hourly: "Hourly" }}
+                value={v.freelancer.projectTypes}
+                onChange={(projectTypes) => setFl({ projectTypes })}
+              />
+            </>
+          ) : v.source === "hackernews" ? (
+            <TagInput
+              label="Post must mention one of"
+              className="sm:col-span-2"
+              placeholder="typescript, node, react"
+              hint="Whole words, so “node” doesn't match “REVNODE”. Empty = every post in this month's thread."
+              value={v.hackernews.keywords}
+              onChange={(keywords) => set({ hackernews: { keywords } })}
+            />
+          ) : v.source === "weworkremotely" ? (
+            <Choices
+              label="Categories"
+              hint="Every job here is remote."
+              options={WWR_CATEGORY_LABEL}
+              value={v.weworkremotely.categories}
+              onChange={(categories) => set({ weworkremotely: { categories } })}
+            />
           ) : (
             <TagInput
               label="Company slugs"
               className="sm:col-span-2"
               placeholder="vercel, linear, ramp"
-              hint={`Comma-separated. ${BOARD_HINT[v.source]}`}
+              hint={`Comma-separated. ${BOARD_HINT[v.source as BoardSource]}`}
               value={v.boards}
               onChange={(boards) => set({ boards })}
             />
@@ -194,6 +264,47 @@ export function SearchForm({ initial, onSaved }: { initial: SearchFormValue; onS
             min={1}
             value={v.filters.maxAgeDays?.toString()}
             onChange={(d) => setF({ maxAgeDays: d ? Number(d) : undefined })}
+          />
+          <div className="grid gap-1.5">
+            <Label htmlFor="minPay">Minimum pay (USD)</Label>
+            <div className="flex gap-2">
+              <input
+                id="minPay"
+                type="number"
+                min={1}
+                className="h-8 w-full min-w-0 rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
+                value={v.filters.minPayUsd?.toString() ?? ""}
+                onChange={(e) => setF({ minPayUsd: e.target.value ? Number(e.target.value) : undefined })}
+              />
+              <select
+                aria-label="Per"
+                className={cn(selectClass, "w-32 shrink-0")}
+                value={v.filters.minPayPer}
+                onChange={(e) => setF({ minPayPer: e.target.value as SearchFormValue["filters"]["minPayPer"] })}
+              >
+                <option value="hour">per hour</option>
+                <option value="month">per month</option>
+                <option value="year">per year</option>
+              </select>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Hourly rates and salaries are converted to compare (a month is 160 h). Postings that don&apos;t state pay pass.
+            </p>
+          </div>
+          <TextField
+            label="Minimum project budget (USD)"
+            type="number"
+            min={1}
+            hint="Fixed-price projects whose budget tops out below this are skipped."
+            value={v.filters.minProjectUsd?.toString()}
+            onChange={(n) => setF({ minProjectUsd: n ? Number(n) : undefined })}
+          />
+          <Choices
+            label="Kind of work"
+            hint="None checked = any. Postings that don't say pass, and are checked again once the AI has read them."
+            options={ENGAGEMENT_LABEL}
+            value={v.filters.engagement}
+            onChange={(engagement) => setF({ engagement })}
           />
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={v.filters.remoteOnly} onChange={(e) => setF({ remoteOnly: e.target.checked })} />

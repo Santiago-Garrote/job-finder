@@ -8,22 +8,11 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { draftSearchesFromText } from "@/server/search-actions";
-import { EMPTY_SEARCH, SearchForm, type SearchFormValue } from "../search-form";
+import { SearchForm } from "../search-form";
+import { EMPTY_SEARCH, formValueFromQuery, type SearchFormValue } from "../search-value";
 
-function toFormValue(d: SearchDraft): SearchFormValue {
-  const q = d.query;
-  return {
-    ...EMPTY_SEARCH,
-    name: d.name,
-    source: q.source,
-    minScore: d.minScore,
-    intervalHours: d.intervalHours,
-    filters: q.query.filters,
-    ...(q.source === "linkedin"
-      ? { linkedin: { keywords: q.query.keywords, location: q.query.location, remote: q.query.remote, postedWithin: q.query.postedWithin, maxResults: q.query.maxResults } }
-      : { boards: q.query.boards }),
-  };
-}
+const toFormValue = (d: SearchDraft): SearchFormValue =>
+  formValueFromQuery(d.query, { ...EMPTY_SEARCH, name: d.name, minScore: d.minScore, intervalHours: d.intervalHours });
 
 /**
  * A new search: describe it and the AI fills in the form (one or a few searches, each

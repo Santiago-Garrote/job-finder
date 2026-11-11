@@ -60,6 +60,8 @@ export async function analyzePending(
         .update(job)
         .set({
           requirements,
+          // The source didn't say what kind of work it is; take what the AI read.
+          ...(!j.engagement.length && requirements.engagement?.length ? { engagement: requirements.engagement } : {}),
           matchScore: p ? requirementCoverage(p, requirements).score : null,
           analyzedAt: new Date(),
           analyzeError: null,

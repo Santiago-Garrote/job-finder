@@ -10,3 +10,7 @@ export { parseLever } from "./sources/lever.ts";
 export { parseApplyMethod, parseLinkedInJob, parseLinkedInSearch, searchUrl, type ApplyMethod } from "./sources/linkedin.ts";
 export type { Listing } from "./sources/types.ts";
 export * from "./backoff.ts";
+export * from "./engagement.ts";
+export { parseFreelancer } from "./sources/freelancer.ts";
+export { parseHackerNews, parseHeader, pickThreads } from "./sources/hackernews.ts";
+export { parseWeWorkRemotely } from "./sources/weworkremotely.ts";

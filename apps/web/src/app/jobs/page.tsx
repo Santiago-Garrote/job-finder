@@ -12,6 +12,7 @@ import { JOB_TABS, loadJobs, type JobTab } from "@/server/queries";
 import { ApplyMethodBadge } from "./apply-method";
 import { FetchAll } from "./fetch-all";
 import { JobActions } from "./job-actions";
+import { JobTerms } from "./job-terms";
 import { Score } from "./score";
 
 export const metadata: Metadata = { title: "Jobs" };
@@ -98,6 +99,7 @@ async function JobList({ searchParams }: { searchParams: PageProps<"/jobs">["sea
                         <span>{j.company}</span>
                         <span>· {j.source}</span>
                         <ApplyMethodBadge method={j.applyMethod} />
+                        <JobTerms engagement={j.engagement} pay={j.pay} />
                         {j.cvs > 0 && <Badge variant="secondary">{j.cvs} CV{j.cvs > 1 ? "s" : ""}</Badge>}
                       </div>
                     </TableCell>

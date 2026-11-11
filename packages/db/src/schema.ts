@@ -1,4 +1,4 @@
-import type { CvDocument, JobRequirements, Profile, TailorPlan, ValidationIssue } from "@jf/core";
+import type { CvDocument, JobRequirements, Pay, Profile, TailorPlan, ValidationIssue } from "@jf/core";
 import {
   boolean,
   index,
@@ -15,7 +15,20 @@ import {
 
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
 
-export const jobSource = pgEnum("job_source", ["linkedin", "greenhouse", "lever", "ashby", "workable", "manual"]);
+export const jobSource = pgEnum("job_source", [
+  "linkedin",
+  "greenhouse",
+  "lever",
+  "ashby",
+  "workable",
+  "manual",
+  "freelancer",
+  "hackernews",
+  "weworkremotely",
+]);
+
+/** Employment or not; see @jf/core Engagement. */
+export const engagement = pgEnum("engagement", ["full_time", "part_time", "contract", "freelance", "temporary", "internship"]);
 
 /**
  * Single-user app: one profile row (id = 1). The profile is a validated JSON document
@@ -65,6 +78,10 @@ export const job = pgTable(
     title: text("title").notNull(),
     location: text("location"),
     remote: boolean("remote"),
+    /** Empty = unknown: the source didn't say and the AI hasn't read it yet. */
+    engagement: engagement("engagement").array().notNull().default([]),
+    /** What it pays, when the posting says (always for Freelancer.com). */
+    pay: jsonb("pay").$type<Pay>(),
     applyMethod: applyMethod("apply_method"),
     /** Where a company-site posting applies (resolved by clicking LinkedIn's Apply), and the hiring system there. */
     applyUrl: text("apply_url"),

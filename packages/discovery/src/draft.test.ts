@@ -14,6 +14,13 @@ const base = {
   locationInclude: [],
   remoteOnly: false,
   maxAgeDays: null,
+  jobTypes: [],
+  projectTypes: [],
+  categories: [],
+  engagement: [],
+  minPayUsd: null,
+  minPayPer: "month",
+  minProjectUsd: null,
   minScore: 60,
   intervalHours: 6,
   why: "",
@@ -74,5 +81,18 @@ describe("draftSearches", () => {
     );
     expect(one.map((d) => d.name)).toEqual(["OK"]);
     await expect(draftSearches(fakeLlm([{ ...base, name: "Empty", source: "ashby" }]).llm, "x")).rejects.toThrow(/couldn't turn that into a search/);
+  });
+
+  it("drafts freelance and contract searches with their own fields", async () => {
+    const { llm } = fakeLlm([
+      { ...base, name: "Node gigs", source: "freelancer", keywords: "node api", projectTypes: ["hourly", "hourly"], engagement: ["freelance"], minPayUsd: 30, minPayPer: "hour" },
+      { ...base, name: "HN contracts", source: "hackernews", keywords: "node, typescript ,", engagement: ["contract", "part_time"] },
+      { ...base, name: "LinkedIn contracts", source: "linkedin", keywords: "node", jobTypes: ["contract"], minProjectUsd: 0 },
+    ]);
+    const [gigs, hn, li] = await draftSearches(llm, "freelance or contract node work, at least $30/h");
+    expect(gigs!.query).toMatchObject({ source: "freelancer", query: { keywords: "node api", projectTypes: ["hourly"], filters: { engagement: ["freelance"], minPayUsd: 30, minPayPer: "hour" } } });
+    expect(hn!.query).toMatchObject({ source: "hackernews", query: { keywords: ["node", "typescript"], filters: { engagement: ["contract", "part_time"] } } });
+    expect(li!.query).toMatchObject({ source: "linkedin", query: { jobTypes: ["contract"] } });
+    expect(li!.query.query.filters.minProjectUsd).toBeUndefined();
   });
 });

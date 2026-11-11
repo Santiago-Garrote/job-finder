@@ -44,6 +44,7 @@ const req: JobRequirements = {
   keywords: ["fintech"],
   yearsExperience: 3,
   spokenLanguages: ["English"],
+  engagement: [],
   summary: "Backend role",
 };
 

@@ -4,10 +4,13 @@ import { clearThrottle, pausedSources, pausedUntil, recordThrottle } from "./bac
 import { rejectReason } from "./filters.ts";
 import { parseSearchQuery, type SearchQuery } from "./query.ts";
 import { listAshby } from "./sources/ashby.ts";
+import { listFreelancer } from "./sources/freelancer.ts";
 import { listGreenhouse } from "./sources/greenhouse.ts";
+import { listHackerNews } from "./sources/hackernews.ts";
 import { listLever } from "./sources/lever.ts";
 import { describeLinkedIn, listLinkedIn } from "./sources/linkedin.ts";
 import { SourceError, type Listing, type SourceContext } from "./sources/types.ts";
+import { listWeWorkRemotely } from "./sources/weworkremotely.ts";
 
 export interface RunStats {
   fetched: number;
@@ -36,6 +39,9 @@ interface Listed {
 /** Fetch listings for a search. Board errors are reported and skipped, not fatal. */
 async function list(q: SearchQuery, ctx: SourceContext): Promise<Listed> {
   if (q.source === "linkedin") return { ...(await listLinkedIn(q.query, ctx)), errors: [] };
+  if (q.source === "freelancer") return { listings: await listFreelancer(q.query, ctx), errors: [], throttled: false };
+  if (q.source === "hackernews") return { listings: await listHackerNews(q.query, ctx), errors: [], throttled: false };
+  if (q.source === "weworkremotely") return { listings: await listWeWorkRemotely(q.query, ctx), errors: [], throttled: false };
   const out: Listed = { listings: [], errors: [], throttled: false };
   for (const board of q.query.boards) {
     try {
@@ -104,7 +110,7 @@ export async function runSearch(db: Db, searchId: string, opts: RunOptions = {})
     if (kept.length) {
       const inserted = await db
         .insert(job)
-        .values(kept.map((l) => ({ ...l, description: l.description ?? null, searchId: row.id })))
+        .values(kept.map((l) => ({ ...l, engagement: l.engagement ?? [], description: l.description ?? null, searchId: row.id })))
         .onConflictDoNothing()
         .returning({ id: job.id });
       stats.added = inserted.length;
@@ -185,11 +191,11 @@ async function describeMissing(db: Db, ctx: SourceContext, opts: { where: SQL | 
   for (const j of missing) {
     ctx.log(`Reading ${j.title} · ${j.company}`);
     try {
-      const { description, applyMethod } = await describeLinkedIn(j.externalId, ctx);
+      const { description, applyMethod, engagement } = await describeLinkedIn(j.externalId, ctx);
       // An empty page means the posting was taken down.
       await db
         .update(job)
-        .set(description ? { description, applyMethod } : { description: "", status: "closed" })
+        .set(description ? { description, applyMethod, ...(engagement.length ? { engagement } : {}) } : { description: "", status: "closed" })
         .where(eq(job.id, j.id));
       if (description) out.described++;
     } catch (e) {

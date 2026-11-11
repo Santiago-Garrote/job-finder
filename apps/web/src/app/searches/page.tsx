@@ -11,10 +11,10 @@ import { ago } from "@/lib/format";
 import { loadPausedSources, loadSearches } from "@/server/queries";
 import { RunSearchButton } from "./run-search-button";
 import { SearchRowActions } from "./search-row-actions";
+import { ENGAGEMENT_LABEL, SOURCE_LABEL } from "./search-value";
 
 export const metadata: Metadata = { title: "Searches" };
 
-const SOURCE_LABEL: Record<string, string> = { linkedin: "LinkedIn", greenhouse: "Greenhouse", lever: "Lever", ashby: "Ashby" };
 
 export default function SearchesPage() {
   return (
@@ -44,7 +44,8 @@ async function SearchList() {
           <CardTitle>No searches yet</CardTitle>
           <CardDescription>
             Start with a LinkedIn search for your role, then add the companies you&apos;d most like to work at through their
-            Greenhouse, Lever or Ashby boards.
+            Greenhouse, Lever or Ashby boards. For freelance and contract work, add Freelancer.com projects, the Hacker News
+            hiring thread, or LinkedIn with its job type set to contract or part-time.
           </CardDescription>
         </CardHeader>
       </Card>
@@ -59,8 +60,16 @@ async function SearchList() {
           const q = parseSearchQuery(s.source, s.query);
           summary =
             q.source === "linkedin"
-              ? `“${q.query.keywords}”${q.query.location ? ` in ${q.query.location}` : ""}${q.query.remote ? " · remote" : ""} · last ${q.query.postedWithin}`
-              : q.query.boards.join(", ");
+              ? `“${q.query.keywords}”${q.query.location ? ` in ${q.query.location}` : ""}${q.query.remote ? " · remote" : ""}${q.query.jobTypes.length ? ` · ${q.query.jobTypes.map((t) => ENGAGEMENT_LABEL[t].toLowerCase()).join(" / ")}` : ""} · last ${q.query.postedWithin}`
+              : q.source === "freelancer"
+                ? `“${q.query.keywords}”${q.query.projectTypes.length === 1 ? ` · ${q.query.projectTypes[0]} price` : ""}`
+                : q.source === "hackernews"
+                  ? q.query.keywords.length
+                    ? `posts mentioning ${q.query.keywords.join(" / ")}`
+                    : "every post this month"
+                  : q.source === "weworkremotely"
+                    ? q.query.categories.join(", ")
+                    : q.query.boards.join(", ");
           const f = q.query.filters;
           filters = [
             f.titleInclude.length ? `title: ${f.titleInclude.join(" / ")}` : "",
@@ -68,6 +77,9 @@ async function SearchList() {
             f.locationInclude.length ? `location: ${f.locationInclude.join(" / ")}` : "",
             f.remoteOnly ? "remote only" : "",
             f.maxAgeDays ? `≤ ${f.maxAgeDays} days old` : "",
+            f.engagement.length ? f.engagement.map((e) => ENGAGEMENT_LABEL[e].toLowerCase()).join(" / ") : "",
+            f.minPayUsd ? `≥ $${f.minPayUsd.toLocaleString("en")}/${f.minPayPer}` : "",
+            f.minProjectUsd ? `budget ≥ $${f.minProjectUsd.toLocaleString("en")}` : "",
           ].filter(Boolean);
         } catch {}
         return (

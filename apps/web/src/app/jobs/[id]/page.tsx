@@ -16,6 +16,7 @@ import { cn } from "@/lib/utils";
 import { loadApplyState, loadJob, loadValidProfile } from "@/server/queries";
 import { JobActions } from "../job-actions";
 import { ApplyMethodBadge } from "../apply-method";
+import { JobTerms } from "../job-terms";
 import { ApplyOnLinkedIn } from "./apply-on-linkedin";
 import { FetchDescription } from "./fetch-description";
 import { TailorFromJob } from "./tailor-from-job";
@@ -44,6 +45,7 @@ async function JobDetail({ params }: { params: PageProps<"/jobs/[id]">["params"]
           <span className="flex flex-wrap items-center gap-2">
             {job.remote && <Badge variant="outline">Remote</Badge>}
             <ApplyMethodBadge method={job.applyMethod} />
+            <JobTerms engagement={job.engagement} pay={job.pay} />
             {job.location && <span>{job.location}</span>}
             <span>· {job.source} · posted {ago(job.postedAt ?? job.discoveredAt).replace(/^(?=[A-Z])/, "in ")}</span>
           </span>

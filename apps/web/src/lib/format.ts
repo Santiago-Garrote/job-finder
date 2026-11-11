@@ -11,3 +11,14 @@ export function ago(date: Date | null | undefined, now = Date.now()): string {
   // Some boards report the original publish date of long-open roles.
   return date.toLocaleDateString("en", { month: "short", year: "numeric" });
 }
+
+const CURRENCY_SIGN: Record<string, string> = { USD: "$", EUR: "€", GBP: "£" };
+const PERIOD_SUFFIX = { hour: "/h", day: "/day", month: "/mo", year: "/yr", project: " fixed" } as const;
+
+/** Pay as posted: "$25–50/h", "€250–750 fixed", "$65k–100k/yr", "1,500–12,500 INR fixed". */
+export function formatPay(p: { period: keyof typeof PERIOD_SUFFIX; currency: string; min: number | null; max: number | null }): string {
+  const sign = CURRENCY_SIGN[p.currency];
+  const n = (x: number) => (x >= 10_000 ? `${Math.round(x / 1000)}k` : x.toLocaleString("en"));
+  const range = [p.min, p.max].filter((x): x is number => x !== null).map(n).join("–");
+  return `${sign ?? ""}${range}${sign ? "" : ` ${p.currency}`}${PERIOD_SUFFIX[p.period]}`;
+}

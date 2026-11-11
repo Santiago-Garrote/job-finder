@@ -1,0 +1,600 @@
+{
+ "status": "success",
+ "result": {
+  "projects": [
+   {
+    "id": 40813986,
+    "title": "DAF FOCISAUS - US ONLY",
+    "status": "active",
+    "seo_url": "azure/DAF-FOCISAUS-ONLY",
+    "currency": {
+     "id": 1,
+     "code": "USD",
+     "sign": "$",
+     "name": "US Dollar",
+     "exchange_rate": 1,
+     "country": "US",
+     "is_external": false,
+     "is_escrowcom_supported": true
+    },
+    "description": "I need a U.S.-citizen developer to take Claude Cowork from concept to a secure, cloud-hosted mobile application that runs natively on both iOS and Android. The core experience is simple: a signed-in service-member asks a question and our Agentic AI responds using only approved military documents. Everything—authentication, storage, and inference—will live on Microsoft Azure.\n\nScope  \n• Cross-platform build (your choice of native, Flutter, React Native, or MAUI) with a single codebase  \n• Secure registration / login tied into Azure AD B2C or another Azure identity service  \n• Real-time in-app messaging so users can chat with the AI and with one another  \n• Agentic AI layer written in Claude Code that routes queries, retrieves the correct document set, and returns answers  \n• Admin console to onboard documents and monitor usage  \n• Production-ready deployment pipeline (CI/CD) and performance tuning on Azure App Services or Kubernetes  \n\nWhat I’m looking for  \n• Proven track record building and shipping Azure-hosted mobile apps  \n• Fluency in Claude Code and experience integrating language agents  \n• Ability to harden, test, and optimize cloud workloads  \n• Active U.S. citizenship; familiarity with DoD security guidelines is a plus  \n\nTo be considered, share:  \n1. Two or three live apps that demonstrate similar functionality  \n2. Any relevant security clearances, Microsoft certifications, or Claude Code credentials  \n3. A brief outline of the approach and timeline you would follow from prototype to App Store / Google Play release  \n\nI’ll review submissions on a rolling basis and set up interviews with the strongest fits. Let’s build a dependable tool that helps our service-members get validated answers, fast.",
+    "jobs": [
+     {
+      "id": 44,
+      "name": "Mobile App Development",
+      "category": {
+       "id": 9,
+       "name": "Mobile Phones & Computing"
+      },
+      "seo_url": "mobile_app_development",
+      "local": false
+     },
+     {
+      "id": 89,
+      "name": "Cloud Computing",
+      "category": {
+       "id": 1,
+       "name": "Websites, IT & Software"
+      },
+      "seo_url": "cloud_computing",
+      "local": false
+     },
+     {
+      "id": 279,
+      "name": "Azure",
+      "category": {
+       "id": 1,
+       "name": "Websites, IT & Software"
+      },
+      "seo_url": "azure",
+      "local": false
+     },
+     {
+      "id": 577,
+      "name": "PhoneGap",
+      "category": {
+       "id": 1,
+       "name": "Websites, IT & Software"
+      },
+      "seo_url": "phonegap",
+      "local": false
+     },
+     {
+      "id": 1314,
+      "name": "React Native",
+      "category": {
+       "id": 1,
+       "name": "Websites, IT & Software"
+      },
+      "seo_url": "react_native",
+      "local": false
+     },
+     {
+      "id": 1315,
+      "name": "Flutter",
+      "category": {
+       "id": 1,
+       "name": "Websites, IT & Software"
+      },
+      "seo_url": "flutter",
+      "local": false
+     },
+     {
+      "id": 2579,
+      "name": "CI/CD",
+      "category": {
+       "id": 1,
+       "name": "Websites, IT & Software"
+      },
+      "seo_url": "cicd",
+      "local": false
+     },
+     {
+      "id": 3159,
+      "name": "Claude Code",
+      "category": {
+       "id": 104,
+       "name": "Artificial Intelligence"
+      },
+      "seo_url": "claude_code",
+      "local": false
+     }
+    ],
+    "submitdate": 1794432723,
+    "preview_description": "I need a U.S.-citizen developer to take Claude Cowork from concept to a secure, cloud-hosted mobile ",
+    "deleted": false,
+    "nonpublic": false,
+    "hidebids": false,
+    "type": "hourly",
+    "bidperiod": 7,
+    "budget": {
+     "minimum": 25,
+     "maximum": 50
+    },
+    "hourly_project_info": {
+     "commitment": {
+      "hours": 40,
+      "interval": "week"
+     },
+     "duration_enum": "unspecified"
+    },
+    "featured": false,
+    "urgent": false,
+    "bid_stats": {
+     "bid_count": 46,
+     "bid_avg": 34.48913043478261
+    },
+    "time_submitted": 1794432723,
+    "time_updated": 1794432723,
+    "upgrades": {
+     "featured": false,
+     "sealed": false,
+     "nonpublic": false,
+     "fulltime": false,
+     "urgent": false,
+     "qualified": false,
+     "NDA": false,
+     "ip_contract": false,
+     "non_compete": false,
+     "project_management": false,
+     "pf_only": false,
+     "premium": false,
+     "enterprise": false
+    },
+    "language": "en",
+    "hireme": false,
+    "frontend_project_status": "open",
+    "location": {
+     "country": {},
+     "timezone": {}
+    },
+    "local": false,
+    "time_free_bids_expire": 1794429123,
+    "pool_ids": [
+     "freelancer"
+    ],
+    "enterprise_ids": [],
+    "is_escrow_project": false,
+    "is_seller_kyc_required": false,
+    "is_buyer_kyc_required": false,
+    "enterprises": [],
+    "group_ids": []
+   },
+   {
+    "id": 40813740,
+    "title": "Portale Immobiliare Stile Immobiliare.it",
+    "status": "active",
+    "seo_url": "web-development/Portale-Immobiliare-Stile-Immobiliare",
+    "currency": {
+     "id": 8,
+     "code": "EUR",
+     "sign": "€",
+     "name": "Euro",
+     "exchange_rate": 1.109186,
+     "country": "EU",
+     "is_external": false,
+     "is_escrowcom_supported": true
+    },
+    "description": "Desidero sviluppare un portale immobiliare dedicato al mercato italiano con una struttura e un’esperienza d’uso paragonabili a Immobiliare.it. Il sistema deve permettere sia ai privati sia alle agenzie immobiliari di registrarsi e pubblicare annunci immediatamente, senza alcun flusso di verifica preliminare.\n\nFunzionalità principali richieste\n• Ricerca avanzata con filtri per zona, fascia di prezzo e caratteristiche dell’immobile.  \n• Mappa interattiva che mostri in tempo reale gli annunci presenti nell’area visualizzata.  \n• Possibilità per gli utenti registrati di salvare annunci preferiti e ricevere avvisi quando vengono pubblicate nuove inserzioni in linea con i loro criteri.  \n\nGestione annunci\nOgni inserzionista deve disporre di un pannello semplice per caricare foto, descrizioni, planimetrie e aggiornare lo stato dell’immobile in autonomia. L’amministrazione centrale deve poter moderare contenuti, promuovere annunci in evidenza e gestire eventuali pacchetti o abbonamenti.\n\nAspetti tecnici attesi\n• Design responsive e UX intuitiva, ottimizzata per desktop e mobile.  \n• Backend solido con dashboard amministrativa completa (gestione utenti, segnalazioni, statistiche di visite e contatti).  \n• Integrazione di notifiche e-mail per avvisi, richieste di contatto e reset password.  \n• Struttura SEO-friendly per favorire l’indicizzazione degli annunci.  \n\nSono aperto a proposte sullo stack tecnologico (framework PHP, CMS dedicato, oppure soluzioni moderne come Laravel + Vue/React) purché garantiscano performance, sicurezza e facilità di manutenzione.\n\nConsegna attesa: portale pienamente funzionante su hosting di mia proprietà, documentazione tecnica essenziale e breve sessione di handover per il passaggio di consegne.",
+    "jobs": [
+     {
+      "id": 3,
+      "name": "PHP",
+      "category": {
+       "id": 1,
+       "name": "Websites, IT & Software"
+      },
+      "seo_url": "php",
+      "local": false
+     },
+     {
+      "id": 38,
+      "name": "SEO",
+      "category": {
+       "id": 1,
+       "name": "Websites, IT & Software"
+      },
+      "seo_url": "seo",
+      "local": false
+     },
+     {
+      "id": 669,
+      "name": "Laravel",
+      "category": {
+       "id": 1,
+       "name": "Websites, IT & Software"
+      },
+      "seo_url": "laravel",
+      "local": false
+     },
+     {
+      "id": 759,
+      "name": "React.js",
+      "category": {
+       "id": 1,
+       "name": "Websites, IT & Software"
+      },
+      "seo_url": "react_js",
+      "local": false
+     },
+     {
+      "id": 1031,
+      "name": "Web Development",
+      "category": {
+       "id": 1,
+       "name": "Websites, IT & Software"
+      },
+      "seo_url": "web_development",
+      "local": false
+     },
+     {
+      "id": 1092,
+      "name": "Backend Development",
+      "category": {
+       "id": 1,
+       "name": "Websites, IT & Software"
+      },
+      "seo_url": "backend_development",
+      "local": false
+     },
+     {
+      "id": 1093,
+      "name": "Frontend Development",
+      "category": {
+       "id": 1,
+       "name": "Websites, IT & Software"
+      },
+      "seo_url": "frontend_development",
+      "local": false
+     },
+     {
+      "id": 1126,
+      "name": "Vue.js",
+      "category": {
+       "id": 1,
+       "name": "Websites, IT & Software"
+      },
+      "seo_url": "vue_js",
+      "local": false
+     }
+    ],
+    "submitdate": 1794418790,
+    "preview_description": "Desidero sviluppare un portale immobiliare dedicato al mercato italiano con una struttura e un’esper",
+    "deleted": false,
+    "nonpublic": false,
+    "hidebids": false,
+    "type": "fixed",
+    "bidperiod": 7,
+    "budget": {
+     "minimum": 750,
+     "maximum": 1500
+    },
+    "featured": false,
+    "urgent": false,
+    "bid_stats": {
+     "bid_count": 162,
+     "bid_avg": 950.8456790123457
+    },
+    "time_submitted": 1794418790,
+    "time_updated": 1794418790,
+    "upgrades": {
+     "featured": false,
+     "sealed": false,
+     "nonpublic": false,
+     "fulltime": false,
+     "urgent": false,
+     "qualified": false,
+     "NDA": false,
+     "ip_contract": false,
+     "non_compete": false,
+     "project_management": false,
+     "pf_only": false,
+     "premium": false,
+     "enterprise": false
+    },
+    "language": "it",
+    "hireme": false,
+    "frontend_project_status": "open",
+    "location": {
+     "country": {},
+     "timezone": {}
+    },
+    "local": false,
+    "time_free_bids_expire": 1794415151,
+    "pool_ids": [
+     "freelancer"
+    ],
+    "enterprise_ids": [],
+    "is_escrow_project": false,
+    "is_seller_kyc_required": false,
+    "is_buyer_kyc_required": false,
+    "enterprises": [],
+    "group_ids": []
+   },
+   {
+    "id": 40813728,
+    "title": "Rental Boyfriend Chat App",
+    "status": "active",
+    "seo_url": "ios-development/Rental-Boyfriend-Chat-App",
+    "currency": {
+     "id": 11,
+     "code": "INR",
+     "sign": "₹",
+     "name": "Indian Rupee",
+     "exchange_rate": 0.010672,
+     "country": "IN",
+     "is_external": false,
+     "is_escrowcom_supported": false
+    },
+    "description": "I’m launching a mobile-only “rental boyfriend” service and need a full-featured iOS and Android app that lets customers interact directly with listed companions through both text chat and live video calls. The core of this first release is smooth, secure, real-time communication—discovery, payment, and other extras can wait for later iterations, so every development hour should go into making messaging and video flawless on a wide range of devices.\n\nHere’s how I picture the flow:\n• A new user signs up, browses a roster of approved companions, and taps a profile.  \n• From that profile the user can initiate a text conversation immediately or schedule/start an in-app video call.  \n• Both chat histories and call logs stay private but are available to the user inside the app for reference.  \n• Push notifications alert both parties about incoming messages, call requests, or missed calls.  \n• An admin panel gives me moderation tools, usage analytics, and the ability to deactivate any account instantly.\n\nTechnical notes  \n– Cross-platform stack such as Flutter or React Native is fine as long as performance in video (WebRTC, Agora, or similar SDK) stays top-tier.  \n– End-to-end encryption for text, secure media streaming for video, and GDPR-compliant data handling are non-negotiable.  \n– The backend can be Firebase, AWS, or a comparable cloud solution—whichever you’re fastest with.  \n– UI must pass App Store and Google Play human-connection content policies so we’re cleared for launch.\n\nDeliverables  \n1. iOS and Android binaries ready for submission  \n2. Complete source code and build instructions  \n3. Deployed backend with documentation  \n4. One-hour live hand-over session and 30 days post-launch bug support\n\nIf you have proven experience integrating video chat in consumer apps and can move quickly while keeping things secure, let’s talk timelines and milestones.",
+    "jobs": [
+     {
+      "id": 3,
+      "name": "PHP",
+      "category": {
+       "id": 1,
+       "name": "Websites, IT & Software"
+      },
+      "seo_url": "php",
+      "local": false
+     },
+     {
+      "id": 44,
+      "name": "Mobile App Development",
+      "category": {
+       "id": 9,
+       "name": "Mobile Phones & Computing"
+      },
+      "seo_url": "mobile_app_development",
+      "local": false
+     },
+     {
+      "id": 58,
+      "name": "iPhone",
+      "category": {
+       "id": 9,
+       "name": "Mobile Phones & Computing"
+      },
+      "seo_url": "iphone_app_development",
+      "local": false
+     },
+     {
+      "id": 59,
+      "name": "Android",
+      "category": {
+       "id": 9,
+       "name": "Mobile Phones & Computing"
+      },
+      "seo_url": "android",
+      "local": false
+     },
+     {
+      "id": 415,
+      "name": "Apple Safari",
+      "category": {
+       "id": 1,
+       "name": "Websites, IT & Software"
+      },
+      "seo_url": "apple_safari",
+      "local": false
+     },
+     {
+      "id": 732,
+      "name": "Renewable Energy Design",
+      "category": {
+       "id": 5,
+       "name": "Engineering & Science"
+      },
+      "seo_url": "renewable_energy_design",
+      "local": false
+     },
+     {
+      "id": 1067,
+      "name": "iOS Development",
+      "category": {
+       "id": 1,
+       "name": "Websites, IT & Software"
+      },
+      "seo_url": "ios_development",
+      "local": false
+     },
+     {
+      "id": 1315,
+      "name": "Flutter",
+      "category": {
+       "id": 1,
+       "name": "Websites, IT & Software"
+      },
+      "seo_url": "flutter",
+      "local": false
+     },
+     {
+      "id": 2158,
+      "name": "Android App Development",
+      "category": {
+       "id": 1,
+       "name": "Websites, IT & Software"
+      },
+      "seo_url": "android_app_development",
+      "local": false
+     },
+     {
+      "id": 2321,
+      "name": "WebRTC",
+      "category": {
+       "id": 1,
+       "name": "Websites, IT & Software"
+      },
+      "seo_url": "webrtc",
+      "local": false
+     }
+    ],
+    "submitdate": 1794418064,
+    "preview_description": "I’m launching a mobile-only “rental boyfriend” service and need a full-featured iOS and Android app ",
+    "deleted": false,
+    "nonpublic": false,
+    "hidebids": false,
+    "type": "fixed",
+    "bidperiod": 7,
+    "budget": {
+     "minimum": 12500,
+     "maximum": 37500
+    },
+    "featured": false,
+    "urgent": false,
+    "bid_stats": {
+     "bid_count": 45,
+     "bid_avg": 22138.90111111111
+    },
+    "time_submitted": 1794418064,
+    "time_updated": 1794418064,
+    "upgrades": {
+     "featured": false,
+     "sealed": false,
+     "nonpublic": false,
+     "fulltime": false,
+     "urgent": false,
+     "qualified": false,
+     "NDA": false,
+     "ip_contract": false,
+     "non_compete": false,
+     "project_management": false,
+     "pf_only": false,
+     "premium": false,
+     "enterprise": false
+    },
+    "language": "en",
+    "hireme": false,
+    "frontend_project_status": "open",
+    "location": {
+     "country": {},
+     "timezone": {}
+    },
+    "local": false,
+    "time_free_bids_expire": 1794414438,
+    "pool_ids": [
+     "freelancer"
+    ],
+    "enterprise_ids": [],
+    "is_escrow_project": false,
+    "is_seller_kyc_required": false,
+    "is_buyer_kyc_required": false,
+    "enterprises": [],
+    "group_ids": []
+   },
+   {
+    "id": 40813684,
+    "title": "Meta Pixel & Conversions API – Einrichtung und Tracking-Setup für Webanwendung",
+    "status": "active",
+    "seo_url": "meta-pixel/Meta-Pixel-Conversions-API-Einrichtung",
+    "currency": {
+     "id": 8,
+     "code": "EUR",
+     "sign": "€",
+     "name": "Euro",
+     "exchange_rate": 1.109186,
+     "country": "EU",
+     "is_external": false,
+     "is_escrowcom_supported": true
+    },
+    "description": "Meta Pixel & Conversions API – Einrichtung und Tracking-Setup für Webanwendung\n\nWir suchen einen erfahrenen Meta-Tracking-Spezialisten für die einmalige Einrichtung unseres Conversion Trackings.\n\nZum Projekt\nGolfFriends ist eine individuell entwickelte Webanwendung für Golfer.\n\nDie technische Basis:\n•\tFrontend: React / TypeScript\n•\tHosting: Netlify\n•\tBackend: Supabase / PostgreSQL\n•\tAuthentifizierung: Supabase Auth\n\nDeine Aufgabe\nWir möchten unser Meta-Tracking professionell und sauber einrichten, um anschließend Meta Ads auf erfolgreiche Account-Registrierungen optimieren zu können.\n\nDer Auftrag umfasst:\n•\tEinrichtung bzw. Prüfung des Meta Datasets (Pixel)\n•\tVerknüpfung mit unserem Meta-Werbekonto\n•\tEinrichtung des Meta Pixels\n•\tEinrichtung der Conversions API (CAPI)\n•\tDefinition und Implementierung des Events CompleteRegistration\n•\tSicherstellung der korrekten Deduplizierung von Browser- und Server-Events\n•\tDomain-Verifizierung\n•\tAbschließende Funktionsprüfung im Meta Events Manager\n\nWichtig: Wir suchen jemanden, der sowohl die Meta-seitige Konfiguration als auch die technischen Anforderungen an die Website beurteilen kann. Falls kleinere Anpassungen im Frontend oder Backend erforderlich sind, sollte deren Umsetzung ebenfalls möglich sein.\n\nDie bestehende technische Infrastruktur ist bereits vorhanden. Es geht ausdrücklich nicht um eine Neuentwicklung oder ein umfassendes Tracking-Konzept.\n\nWas wir erwarten:\n•\tNachweisbare Erfahrung mit Meta Pixel und Conversions API\n•\tErfahrung mit Conversion Tracking für individuelle Websites\n•\tIdealerweise Kenntnisse in React, Supabase und serverseitigem Tracking\n•\tSelbstständige, pragmatische Umsetzung\n•\tKurze Dokumentation der Einrichtung und der vorgenommenen Einstellungen\n\nBudget: Maximal 300 € als einmaliger Festpreis.\n\nBitte sende uns eine kurze Beschreibung deiner einschlägigen Erfahrung sowie eine Einschätzung, ob du den beschriebenen Umfang innerhalb des Budgets umsetzen kannst.\n*****\n\nNACHTRAG, technische Angaben\n\nHallo zusammen,\n\nergänzend zur Ausschreibung einige technische Details zu unserem Registrierungsprozess:\n\nDie Registrierung erfolgt über Supabase Auth mit E-Mail-Bestätigungslink (Double Opt-in, DOI).\n\nEine gültige Registrierung liegt ausschliesslich dann vor, wenn ein neues Konto angelegt und die E-Mail-Adresse erfolgreich verifiziert wurde.\n\nDas blosse Absenden des Formulars oder Anfordern des E-Mail-Links zählt nicht als Conversion.\nEine spätere Profilvervollständigung ist nicht erforderlich.\n\nDer Auth-Callback läuft über /auth/callback.\n\nDas Event CompleteRegistration soll genau einmal pro neuem, erfolgreich verifiziertem Konto ausgelöst werden – auch bei wiederholten Callbacks oder späteren Logins.\n\nDie Zuordnung zur ursprünglichen Werbekampagne sollte über den DOI-Prozess hinweg erhalten bleiben, möglichst auch bei einem Gerätewechsel.\n\nEine bestehende Meta-Tracking-Implementierung ist bisher nicht vorhanden. Der technische Auslösepunkt und die CAPI-Anbindung sind daher noch festzulegen.\n\nWichtig: Die bestehenden Registrierungs- und Authentifizierungsprozesse sollen unverändert bleiben.\n\nBitte berücksichtigt diese Details bei eurer technischen Einschätzung.\n\nVielen Dank!",
+    "jobs": [
+     {
+      "id": 335,
+      "name": "HTML",
+      "category": {
+       "id": 1,
+       "name": "Websites, IT & Software"
+      },
+      "seo_url": "html",
+      "local": false
+     },
+     {
+      "id": 979,
+      "name": "Typescript",
+      "category": {
+       "id": 1,
+       "name": "Websites, IT & Software"
+      },
+      "seo_url": "typescript",
+      "local": false
+     },
+     {
+      "id": 2808,
+      "name": "Meta Pixel",
+      "category": {
+       "id": 1,
+       "name": "Websites, IT & Software"
+      },
+      "seo_url": "meta_pixel",
+      "local": false
+     },
+     {
+      "id": 3283,
+      "name": "Supabase",
+      "category": {
+       "id": 1,
+       "name": "Websites, IT & Software"
+      },
+      "seo_url": "supabase",
+      "local": false
+     }
+    ],
+    "submitdate": 1794417287,
+    "preview_description": "Meta Pixel & Conversions API – Einrichtung und Tracking-Setup für Webanwendung\n\nWir suchen einen erf",
+    "deleted": false,
+    "nonpublic": false,
+    "hidebids": false,
+    "type": "fixed",
+    "bidperiod": 7,
+    "budget": {
+     "minimum": 250,
+     "maximum": 750
+    },
+    "featured": false,
+    "urgent": false,
+    "bid_stats": {
+     "bid_count": 84,
+     "bid_avg": 375.2927380952381
+    },
+    "time_submitted": 1794417287,
+    "time_updated": 1794417287,
+    "upgrades": {
+     "featured": false,
+     "sealed": false,
+     "nonpublic": false,
+     "fulltime": false,
+     "urgent": false,
+     "qualified": false,
+     "NDA": false,
+     "ip_contract": false,
+     "non_compete": false,
+     "project_management": false,
+     "pf_only": false,
+     "premium": false,
+     "enterprise": false
+    },
+    "language": "de",
+    "hireme": false,
+    "frontend_project_status": "open",
+    "location": {
+     "country": {},
+     "timezone": {}
+    },
+    "local": false,
+    "time_free_bids_expire": 1794416148,
+    "pool_ids": [
+     "freelancer"
+    ],
+    "enterprise_ids": [],
+    "is_escrow_project": false,
+    "is_seller_kyc_required": false,
+    "is_buyer_kyc_required": false,
+    "enterprises": [],
+    "group_ids": []
+   }
+  ],
+  "total_count": 160
+ },
+ "request_id": "bd2fa9198f6788e9d706dfec0bf9c88c"
+}
