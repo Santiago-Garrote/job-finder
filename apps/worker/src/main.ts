@@ -8,7 +8,7 @@
 import path from "node:path";
 import { buildRouter } from "@jf/core/llm";
 import { applyToJob, attemptsToday, nextQueued, queueMatches, readSessionInfo, requeueStopped, runHandoff } from "@jf/apply";
-import { application, createDb, getApplySettings, getLlmConfig, recordLlmCall } from "@jf/db";
+import { application, createDb, getApplySettings, getLlmConfig, pruneActivity, recordActivity, recordLlmCall, type ActivityLine } from "@jf/db";
 import { eq, sql } from "drizzle-orm";
 import { analyzePending, describeNext, dueSearches, runSearch } from "@jf/discovery";
 import { markGhosted, watchInbox } from "@jf/mail";
@@ -28,7 +28,15 @@ const RATE_LIMIT_PAUSE_MS = 15 * 60_000;
 const describeGap = () => 60_000 + Math.random() * 60_000;
 
 const db = createDb();
-const log = (message: string) => console.log(`${new Date().toISOString().slice(11, 19)} ${message}`);
+/**
+ * Print a line and keep it for the Activity page. Indented lines are steps of the one
+ * before; `about` links a line to its application or job.
+ */
+const log = (message: string, about: Omit<ActivityLine, "message"> = {}) => {
+  console.log(`${new Date().toISOString().slice(11, 19)} ${message}`);
+  const detail = /^\s/.test(message);
+  void recordActivity(db, { message: message.trim(), detail, ...about });
+};
 const notify = createWorkerNotifier(db, log);
 let stopping = false;
 let analysisPausedUntil = 0;
@@ -81,6 +89,8 @@ async function tick(): Promise<boolean> {
     nextGhostCheck = Date.now() + 6 * 3_600_000;
     const n = await markGhosted(db);
     if (n) log(`marked ${n} application${n === 1 ? "" : "s"} as ghosted (no reply in 30 days)`);
+    // The Activity page keeps a month.
+    await pruneActivity(db).catch(() => {});
   }
   return busy;
 }
@@ -118,20 +128,25 @@ async function applyNext(llm: ReturnType<typeof buildRouter>): Promise<void> {
     return;
   }
 
-  log(`applying to "${next.title}" at ${next.company}${next.retryNow ? " (you asked to run it again)" : ""}${settings.dryRun ? " (dry run)" : ""}`);
+  const about = { applicationId: next.id, jobId: next.jobId };
+  log(`applying to "${next.title}" at ${next.company}${next.retryNow ? " (you asked to run it again)" : ""}${settings.dryRun ? " (dry run)" : ""}`, about);
   try {
     const r = await applyToJob(db, llm, next.jobId, {
       dryRun: settings.dryRun,
       // A visible window needs a display; the home server has none.
       headless: !settings.showBrowser || (!process.env.DISPLAY && !process.env.WAYLAND_DISPLAY),
-      log: (m) => log(`  ${m}`),
+      log: (m) => log(`  ${m}`, about),
     });
-    log(`  → ${r.outcome.status}${"reason" in r.outcome ? `: ${r.outcome.reason}` : ""}`);
+    const outcome = r.outcome.status;
+    log(`  → ${outcome}${"reason" in r.outcome ? `: ${r.outcome.reason}` : ""}`, {
+      ...about,
+      level: outcome === "submitted" || outcome === "dry_run" ? "info" : outcome === "blocked" || outcome === "logged_out" ? "error" : "warn",
+    });
     if (r.outcome.status === "blocked") {
       await notify.problem("LinkedIn showed a security check", "Automatic applying is off. Open LinkedIn in your browser, resolve it, then turn auto-apply on in Settings.");
     }
   } catch (e) {
-    log(`  failed: ${e instanceof Error ? e.message : String(e)}`);
+    log(`  failed: ${e instanceof Error ? e.message : String(e)}`, { ...about, level: "error" });
   }
   nextAnyApplyAt = Date.now() + 60_000;
   if (!next.retryNow) {
@@ -160,10 +175,11 @@ async function openRequestedHandoff() {
   handoffOpen = true;
   const { config } = await getLlmConfig(db);
   const llm = buildRouter(config, process.env, { onCall: (r) => recordLlmCall(db, r).catch(() => {}) });
-  log(`handoff: opening application ${next.id}`);
-  runHandoff(db, next.id, { llm, log })
-    .then((end) => log(`handoff: ${end}`))
-    .catch((e) => log(`handoff failed: ${e instanceof Error ? e.message : e}`))
+  const about = { applicationId: next.id };
+  log("handoff: opening the window", about);
+  runHandoff(db, next.id, { llm, log: (m) => log(m, about) })
+    .then((end) => log(`handoff: ${end === "sent" ? "sent" : end === "closed" ? "window closed" : "timed out"}`, about))
+    .catch((e) => log(`handoff failed: ${e instanceof Error ? e.message : e}`, { ...about, level: "error" }))
     .finally(() => (handoffOpen = false));
 }
 

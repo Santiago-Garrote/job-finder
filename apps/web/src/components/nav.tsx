@@ -8,11 +8,12 @@ export function Nav() {
   return (
     <header className="border-b bg-card">
       <div className="mx-auto flex h-14 max-w-6xl items-center gap-6 px-4 sm:px-6">
-        <Link href="/" className="flex items-center gap-2 font-semibold">
+        <Link href="/" className="flex shrink-0 items-center gap-2 font-semibold">
           <BriefcaseBusiness className="size-5 text-primary" />
           job-finder
         </Link>
-        <nav className="flex gap-1 text-sm">
+        {/* On a phone the links scroll sideways inside the bar instead of widening the page. */}
+        <nav className="-mr-4 flex min-w-0 gap-1 overflow-x-auto pr-4 text-sm [scrollbar-width:none] sm:mr-0 sm:pr-0">
           {/* The active-link highlight reads the URL, which only exists at request time. */}
           <Suspense
             fallback={LINKS.map((l) => (

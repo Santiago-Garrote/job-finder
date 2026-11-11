@@ -252,6 +252,28 @@ export const applicationEvent = pgTable(
   (t) => [index("application_event_app").on(t.applicationId)],
 );
 
+export const activityLevel = pgEnum("activity_level", ["info", "warn", "error"]);
+
+/**
+ * What the worker did, line by line (the Activity page): searches, scoring, each
+ * application step, inbox, handoffs. Kept 30 days. A line about one application or
+ * job links to it.
+ */
+export const activity = pgTable(
+  "activity",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+    level: activityLevel("level").notNull().default("info"),
+    /** A step inside the line before it (an application's progress, a search's results). */
+    detail: boolean("detail").notNull().default(false),
+    message: text("message").notNull(),
+    applicationId: uuid("application_id").references(() => application.id, { onDelete: "set null" }),
+    jobId: uuid("job_id").references(() => job.id, { onDelete: "set null" }),
+  },
+  (t) => [index("activity_at").on(t.at)],
+);
+
 /** Key/value settings: caps, dry-run, kill switch. Typed accessors live in settings.ts. */
 export const setting = pgTable("setting", {
   key: text("key").primaryKey(),

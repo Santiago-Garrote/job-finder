@@ -1,6 +1,7 @@
 import "server-only";
 import { computeMetrics, Profile, type ProfileInput } from "@jf/core";
 import {
+  activity,
   application,
   applicationEvent,
   cvVersion,
@@ -17,7 +18,7 @@ import {
 import { attemptsToday, readSessionInfo } from "@jf/apply";
 import { awaitingApplyCheck, awaitingDescription, pausedSources } from "@jf/discovery";
 import { getMailSync } from "@jf/mail";
-import { count, desc, eq, getTableColumns, gte, inArray, or, sql } from "drizzle-orm";
+import { and, count, desc, eq, getTableColumns, gte, ilike, inArray, ne, or, sql } from "drizzle-orm";
 import { connection } from "next/server";
 import { db } from "./db";
 
@@ -85,6 +86,39 @@ export async function loadOverview() {
     submitted: apps?.n ?? 0,
     settings,
   };
+}
+
+export const ACTIVITY_FILTERS = ["all", "problems"] as const;
+export type ActivityFilter = (typeof ACTIVITY_FILTERS)[number];
+
+/**
+ * The latest lines of the worker's activity, newest first: everything, or only
+ * warnings and errors; optionally lines containing `q`, or about one application.
+ */
+export async function loadActivity(opts: { filter: ActivityFilter; q?: string; applicationId?: string; limit?: number }) {
+  await connection();
+  const rows = await db
+    .select({
+      ...getTableColumns(activity),
+      company: job.company,
+      title: job.title,
+    })
+    .from(activity)
+    .leftJoin(job, eq(job.id, activity.jobId))
+    .where(
+      and(
+        opts.filter === "problems" ? ne(activity.level, "info") : undefined,
+        opts.q ? ilike(activity.message, `%${opts.q.replace(/[%_\\]/g, (c) => `\\${c}`)}%`) : undefined,
+        opts.applicationId ? eq(activity.applicationId, opts.applicationId) : undefined,
+      ),
+    )
+    .orderBy(desc(activity.at))
+    .limit(opts.limit ?? 300);
+  const [problems] = await db
+    .select({ n: count() })
+    .from(activity)
+    .where(and(ne(activity.level, "info"), gte(activity.at, sql`now() - interval '24 hours'`)));
+  return { rows, problemsToday: problems?.n ?? 0 };
 }
 
 /**

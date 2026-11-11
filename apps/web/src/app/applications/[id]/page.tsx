@@ -77,6 +77,9 @@ async function ApplicationDetail({ params }: { params: PageProps<"/applications/
             <Link href={`/jobs/${job.id}`} className={buttonVariants({ variant: "outline", size: "sm" })}>
               Job
             </Link>
+            <Link href={`/activity?application=${app.id}`} className={buttonVariants({ variant: "outline", size: "sm" })}>
+              Activity
+            </Link>
             <a href={job.url} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "outline", size: "sm" })}>
               <ExternalLink /> Posting
             </a>
