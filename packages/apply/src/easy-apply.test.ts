@@ -250,6 +250,16 @@ describe("answer matching", () => {
     expect(llm.calls).toBe(0);
   });
 
+  it("ticks a lone terms/privacy consent box, no AI call", async () => {
+    const llm = fakeLlm({});
+    const r = await answerFields(
+      [{ key: "a", label: "Acepto los términos y condiciones descritos anteriormente", kind: "checkbox", required: false, options: ["Yes", "No"], value: "" }],
+      { profile, llm, job: { title: "Dev", company: "Acme" } },
+    );
+    expect(r[0]).toMatchObject({ key: "a", value: "Yes" });
+    expect(llm.calls).toBe(0);
+  });
+
   it("picks the typeahead suggestion that matches, ignoring accents", () => {
     const suggestions = ["Lujan de Cuyo, Mendoza, Argentina", "Luján, Provincia de Buenos Aires, Argentina", "Buenos Aires, Argentina"];
     expect(bestSuggestion(suggestions, "Lujan, Buenos Aires")).toBe("Luján, Provincia de Buenos Aires, Argentina");

@@ -3,7 +3,7 @@ import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import type { Locator, Page } from "playwright";
 import { z } from "zod";
 import { readFields, uploadTo } from "./easy-apply.ts";
-import { body, dismissCookies, fillPage, record, shot, submit, type SiteOutcome, type SiteRun } from "./site-form.ts";
+import { advance, body, dismissCookies, fillPage, record, shot, submit, type SiteOutcome, type SiteRun } from "./site-form.ts";
 import type { ApplySystem } from "./systems.ts";
 
 /**
@@ -78,9 +78,9 @@ export async function runRule(rule: Rule, run: SiteRun): Promise<RuleResult> {
           if (step.optional) break;
           return fail(`no "${step.target.name}" to click`);
         }
-        await el.click();
-        await run.page.waitForLoadState("domcontentloaded").catch(() => {});
-        await run.page.waitForTimeout(300);
+        if (!(await el.isEnabled().catch(() => true))) return fail(`"${step.target.name}" is disabled`);
+        const stop = await advance(run, el);
+        if (stop) return stop;
         break;
       }
       case "fill": {

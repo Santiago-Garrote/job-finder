@@ -145,6 +145,32 @@ describe("company sites", { timeout: 60_000 }, () => {
     expect(r.answers.find((a) => a.question === "Currículum (CV)")).toMatchObject({ answer: "Ada Lovelace - CV.pdf", source: "cv" });
   });
 
+  it("a dry run stops where 'Continuar' would save your details, and sends nothing", async () => {
+    const url = "https://applicants.mendelish.com/jobs/1";
+    const page = await sites({ [url]: await fixture("save-first-step.html") });
+    const saved: string[] = [];
+    await page.context().route("**/api/candidates", (route) => (saved.push(route.request().method()), route.fulfill({ body: "{}" })));
+    const r = await apply(page, url, { dryRun: true, llm: fakeLlm({}).llm });
+    expect(r.outcome).toEqual({ status: "dry_run" });
+    expect(saved).toEqual([]);
+    expect(r.answers.find((a) => a.question.startsWith("Acepto los términos"))).toMatchObject({ answer: "Yes" });
+  });
+
+  it("the same site, for real: saves the first step, waits, then fills and sends the next", async () => {
+    const url = "https://applicants.mendelish.com/jobs/1";
+    const page = await sites({ [url]: await fixture("save-first-step.html") });
+    const saved: string[] = [];
+    await page.context().route("**/api/candidates", async (route) => {
+      saved.push(route.request().method());
+      await new Promise((r) => setTimeout(r, 1500)); // "Enviando..." for a while
+      await route.fulfill({ body: "{}" });
+    });
+    const r = await apply(page, url, { dryRun: false, llm: fakeLlm({}).llm });
+    expect(saved).toEqual(["POST"]);
+    expect(r.outcome).toEqual({ status: "submitted" });
+    expect(await events(page)).toContain("submitted:Ada Lovelace - CV.pdf");
+  });
+
   it("stops before anything costly on systems that need an account (Workday)", async () => {
     const url = "https://acme.wd5.myworkdayjobs.com/en-US/careers/job/Backend_123";
     const page = await sites({ [url]: "<h1>Backend Developer</h1><button>Apply</button>" });

@@ -21,6 +21,9 @@ export interface FormField {
   value: string;
 }
 
+const CONSENT =
+  /\b(accept|agree|consent|acepto|aceptar|consiento|autorizo|doy mi consentimiento)\b.*\b(terms|conditions|privacy|data|t[eé]rminos|condiciones|privacidad|datos|pol[ií]tica)/i;
+
 export type Resolution =
   | { key: string; value: string; source: FormAnswer["source"]; basis?: string }
   /** No truthful answer; a required field with this stops the application. */
@@ -175,6 +178,11 @@ export async function answerFields(
     if (f.kind === "file" || out.has(f.key)) continue; // the CV upload is handled by the filler
     if (code && phone && /\b(mobile|phone|telefono|teléfono|celular)\b/i.test(f.label) && !f.options.length) {
       out.set(f.key, { key: f.key, value: phone.slice(code.digits.length + 1), source: "contact" });
+      continue;
+    }
+    // A lone "I accept the terms / privacy policy" box: applying means accepting it.
+    if (f.kind === "checkbox" && f.options.join() === "Yes,No" && CONSENT.test(f.label)) {
+      out.set(f.key, { key: f.key, value: "Yes", source: "screening", basis: "Accepting the site's terms to apply" });
       continue;
     }
     const contact = contactAnswer(f, ctx.profile);

@@ -3,6 +3,7 @@ import path from "node:path";
 import type { FormAnswer } from "@jf/db";
 import type { Locator, Page } from "playwright";
 import type { FormField, Resolution } from "./answer.ts";
+import { hostOf, sameSite } from "./systems.ts";
 import { errorQuestions, fill, OptionError, readFields, RE, uploadTo, type EasyApplyOutcome, type UnansweredQuestion } from "./easy-apply.ts";
 
 /**
@@ -26,6 +27,8 @@ export interface SiteRun {
   cvUploaded: boolean;
   /** Upload questions already given a file. */
   uploaded: Set<string>;
+  /** Dry run: requests to the company that would have sent something, held back. */
+  held: string[];
 }
 
 /** What ends a run: sent, stopped before sending (dry run), or a person has to look. */
@@ -42,6 +45,45 @@ export const SITE = {
 };
 
 export const body = (page: Page) => page.locator("body");
+
+/**
+ * Dry run: let the page load anything, but never send anything. Every POST/PUT/PATCH/DELETE
+ * is dropped, and the ones to the company's own site (not analytics) are kept in `held`,
+ * so a "Continue" that saves your details shows up as the place a dry run must stop.
+ */
+export async function holdSends(run: SiteRun) {
+  await run.page.route("**/*", (route) => {
+    const req = route.request();
+    if (/^(GET|HEAD|OPTIONS)$/i.test(req.method())) return route.fallback();
+    if (req.resourceType() === "document" || sameSite(hostOf(req.url()), hostOf(run.page.url()))) run.held.push(`${req.method()} ${req.url()}`);
+    return route.abort();
+  });
+}
+
+const BUSY = /^(sending|submitting|saving|loading|please wait|enviando|guardando|cargando|procesando|espere)\b/i;
+
+/** After pressing Next: wait for the page to finish saving and loading the next step. */
+export async function settle(run: SiteRun) {
+  await run.page.waitForLoadState("domcontentloaded").catch(() => {});
+  await run.page.waitForLoadState("networkidle", { timeout: 10_000 }).catch(() => {});
+  for (let i = 0; i < 40; i++) {
+    const busy = await run.page.getByRole("button", { name: BUSY }).first().isVisible().catch(() => false);
+    if (!busy) break;
+    await run.page.waitForTimeout(500);
+  }
+  await run.page.waitForTimeout(500);
+}
+
+/** Press a Next-type button. In a dry run, an outcome when that would have sent your details. */
+export async function advance(run: SiteRun, button: Locator): Promise<SiteOutcome | null> {
+  const before = run.held.length;
+  await button.click();
+  await settle(run);
+  if (!run.dryRun || run.held.length === before) return null;
+  run.log(`Dry run: this step sends your details to the company (${run.held[before]}); stopped here`);
+  await shot(run, `step-${run.step}-would-send`);
+  return { status: "dry_run" };
+}
 
 export function record(run: SiteRun, a: FormAnswer) {
   const i = run.answers.findIndex((x) => x.question === a.question);
@@ -70,6 +112,24 @@ export async function flagged(run: SiteRun, fallback: string): Promise<SiteOutco
   await shot(run, `step-${run.step}-errors`);
   if (!qs.length) return { status: "needs_attention", reason: fallback };
   return { status: "needs_attention", reason: `The site says these need an answer: ${qs.map((q) => q.question).join("; ")}`, questions: qs };
+}
+
+/**
+ * A button the site keeps disabled after filling (usually a required field or box it
+ * still wants), as a needs-attention outcome naming what's still empty. Null when enabled.
+ */
+export async function disabledButton(run: SiteRun, button: Locator): Promise<SiteOutcome | null> {
+  for (let i = 0; i < 6; i++) {
+    if (await button.isEnabled().catch(() => true)) return null;
+    await run.page.waitForTimeout(500);
+  }
+  const name = (await button.innerText().catch(() => "")).trim() || "Continue";
+  const empty = (await readFields(body(run.page))).filter((f) => f.kind !== "file" && f.label && !f.value).map((f) => f.label);
+  await shot(run, `step-${run.step}-disabled`);
+  return {
+    status: "needs_attention",
+    reason: `"${name}" stayed disabled after filling the form${empty.length ? `; still empty: ${empty.join("; ")}` : ""}.`,
+  };
 }
 
 /** Fields worth answering: labelled, not uploads, not "follow us" / newsletter / cookie toggles. */
@@ -130,6 +190,8 @@ export async function fillPage(run: SiteRun): Promise<{ filled: number } | SiteO
     if (r.value === null) continue;
     // Re-read and find the field by question: filling can re-render parts of the page.
     const target = (await readFields(root)).find((x) => x.label === f.label && x.kind === f.kind) ?? f;
+    // Locked by the site (already sent, or not editable): nothing to fill.
+    if (!(await root.locator(`[data-jf-key="${target.key}"]`).first().isEnabled().catch(() => true))) continue;
     try {
       const value = await fill(root, target, r.value);
       record(run, { question: f.label, answer: value, source: r.source, basis: "basis" in r ? r.basis : undefined });
@@ -148,6 +210,8 @@ export async function fillPage(run: SiteRun): Promise<{ filled: number } | SiteO
  * page confirms it ("Thank you for applying" or the rule's own expected text).
  */
 export async function submit(run: SiteRun, button: Locator, expect?: RegExp): Promise<SiteOutcome> {
+  const stuck = await disabledButton(run, button);
+  if (stuck) return stuck;
   await shot(run, "review");
   if (run.dryRun) {
     run.log("Dry run: everything is filled in; not submitting");

@@ -4,7 +4,7 @@ import type { Locator, Page } from "playwright";
 import { z } from "zod";
 import { errorQuestions, installHelpers, readFields, setPace, type EasyApplyResult, type FillOptions } from "./easy-apply.ts";
 import { BUILTIN_RULES, exactName, runRule, type Rule, type RuleStep, type RuleStore } from "./rules.ts";
-import { blocker, body, dismissCookies, fillPage, flagged, shot, SITE, submit, type SiteOutcome, type SiteRun } from "./site-form.ts";
+import { advance, blocker, body, disabledButton, dismissCookies, holdSends, fillPage, flagged, shot, SITE, submit, type SiteOutcome, type SiteRun } from "./site-form.ts";
 import { detectSystem, hostOf, NEEDS_ACCOUNT, sameSite, SYSTEM_LABEL, type ApplySystem } from "./systems.ts";
 
 /**
@@ -88,6 +88,7 @@ export async function openCompanySite(page: Page, opts: CompanySiteOptions): Pro
     step: 0,
     cvUploaded: false,
     uploaded: new Set(),
+    held: [],
   };
   const result = (outcome: SiteOutcome): EasyApplyResult => ({ outcome, answers: run.answers, screenshots: run.screenshots });
   const system = detectSystem(page.url(), await page.content().catch(() => ""));
@@ -116,6 +117,7 @@ export async function openCompanySite(page: Page, opts: CompanySiteOptions): Pro
     done: null,
     fill: async (fill) => {
       Object.assign(run, { cvPath: fill.cvPath, dryRun: fill.dryRun, answer: fill.answer, document: fill.document });
+      if (fill.dryRun) await holdSends(run);
       return result(await applyThrough(run, { ...opts, system, llm: fill.llm }));
     },
   };
@@ -212,9 +214,8 @@ async function genericFlow(run: SiteRun): Promise<SiteOutcome | null> {
     if (send) return await submit(run, send);
     const next = await button(run.page, SITE.next);
     if (!next) return null;
-    await next.click();
-    await run.page.waitForLoadState("domcontentloaded").catch(() => {});
-    await run.page.waitForTimeout(500);
+    const stuck = (await disabledButton(run, next)) ?? (await advance(run, next));
+    if (stuck) return stuck;
     if ((await errorQuestions(body(run.page))).length && (await next.isVisible().catch(() => false))) {
       return await flagged(run, "The site rejected an answer");
     }

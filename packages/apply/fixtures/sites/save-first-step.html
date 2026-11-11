@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="es">
+<head><meta charset="utf-8" /><title>Backend Developer | Mendelish</title></head>
+<body>
+<!-- Like applicants.selenios.com: contact details and a terms box first; "Continuar" stays
+     disabled until both are done, then saves them to the server before the next step. -->
+<main>
+  <h2>Aplica a esta posición</h2>
+  <form id="form">
+    <label for="first">Nombre</label><input id="first" required />
+    <label for="email">Correo electrónico</label><input id="email" type="email" required />
+    <input id="consent" type="checkbox" /><label for="consent">Acepto los términos y condiciones descritos anteriormente</label>
+    <button type="submit" id="continue" disabled>Continuar con la aplicación</button>
+  </form>
+</main>
+<script>
+  window.events = [];
+  const $ = (id) => document.getElementById(id);
+  const check = () => { $("continue").disabled = !($("first").value && $("email").value && $("consent").checked); };
+  ["first", "email", "consent"].forEach((id) => { $(id).addEventListener("input", check); $(id).addEventListener("change", check); });
+  $("form").onsubmit = async (e) => {
+    e.preventDefault();
+    $("continue").textContent = "Enviando...";
+    $("continue").disabled = true;
+    try {
+      await fetch("/api/candidates", { method: "POST", body: JSON.stringify({ first: $("first").value }) });
+    } catch {
+      $("continue").textContent = "Continuar con la aplicación";
+      $("continue").disabled = false;
+      return;
+    }
+    document.querySelector("main").innerHTML =
+      '<h2>Preguntas</h2><label for="cv">Currículum (CV)</label><input id="cv" type="file" required />' +
+      '<button id="send">Enviar postulación</button>';
+    $("send").onclick = () => {
+      window.events.push(`submitted:${$("cv").files[0]?.name}`);
+      document.querySelector("main").innerHTML = "<h1>¡Gracias por postularte!</h1>";
+    };
+  };
+</script>
+</body>
+</html>
