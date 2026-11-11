@@ -17,7 +17,7 @@ import { execFile } from "node:child_process";
 
 export interface Notification {
   /** What kind of thing happened, for adapters that tag or route by it. */
-  event: "handoff" | "reply" | "sent" | "problem" | "test";
+  event: "handoff" | "reply" | "summary" | "problem" | "test";
   title: string;
   message: string;
   /** Where to act on it (the app's page for that application). */

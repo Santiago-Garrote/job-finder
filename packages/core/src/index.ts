@@ -5,5 +5,6 @@ export * from "./job.ts";
 export * from "./match.ts";
 export * from "./metrics.ts";
 export * from "./profile.ts";
+export * from "./summary.ts";
 export * from "./tailor/index.ts";
 export * from "./terms.ts";

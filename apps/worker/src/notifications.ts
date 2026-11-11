@@ -1,11 +1,26 @@
 /**
+ * When the evening summary goes out: SUMMARY_AT in .env ("20:00" by default, "off" for
+ * none), in this machine's time zone.
+ */
+function summaryTime(): { hour: number; minute: number } | null {
+  const raw = (process.env.SUMMARY_AT ?? "20:00").trim();
+  if (/^off$/i.test(raw)) return null;
+  const m = raw.match(/^(\d{1,2}):(\d{2})$/);
+  return m ? { hour: Number(m[1]), minute: Number(m[2]) } : { hour: 20, minute: 0 };
+}
+
+const localDate = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+/**
  * What the worker tells you, through the channels in NOTIFY (see @jf/notify): an
  * application that needs you (each handoff once), replies worth knowing about, and
  * problems that stop everything (LinkedIn logged out, a security check).
  */
-import { application, applicationEvent, job, type Db, type Handoff } from "@jf/db";
+import { attemptsToday } from "@jf/apply";
+import { formatDailySummary, REPLY_EVENTS } from "@jf/core";
+import { application, applicationEvent, getApplySettings, job, search, setting, type Db, type Handoff } from "@jf/db";
 import { createNotifier, type Notification } from "@jf/notify";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, gte, isNull, sql } from "drizzle-orm";
 
 const appUrl = () => (process.env.APP_URL ?? "http://localhost:3000").replace(/\/$/, "");
 const link = (applicationId: string) => `${appUrl()}/applications/${applicationId}`;
@@ -86,6 +101,51 @@ export function createWorkerNotifier(db: Db, log: (m: string) => void) {
         }
         await db.update(applicationEvent).set({ notifiedAt: new Date() }).where(and(eq(applicationEvent.id, e.id), isNull(applicationEvent.notifiedAt)));
       }
+    },
+
+    /** Once a day, after SUMMARY_AT: what the day brought. The date it went out is kept, so restarts don't repeat it. */
+    async summary() {
+      const at = summaryTime();
+      if (!at) return;
+      const now = new Date();
+      if (now.getHours() * 60 + now.getMinutes() < at.hour * 60 + at.minute) return;
+      const today = localDate(now);
+      const [row] = await db.select().from(setting).where(eq(setting.key, "daily_summary"));
+      if ((row?.value as { lastSent?: string } | undefined)?.lastSent === today) return;
+
+      const start = new Date(now);
+      start.setHours(0, 0, 0, 0);
+      const n = (q: ReturnType<typeof sql>) => sql<number>`(${q})`.mapWith(Number);
+      const [[counts], replies, settings, attempts] = await Promise.all([
+        db
+          .select({
+            sent: n(sql`select count(*) from ${application} where ${application.submittedAt} >= ${start.toISOString()}::timestamptz`),
+            needYou: n(sql`select count(*) from ${application} where ${application.handoff}->>'state' in ('waiting', 'requested', 'open')`),
+            needYouToday: n(sql`select count(*) from ${application} where ${application.handoff}->>'state' in ('waiting', 'requested', 'open') and (${application.handoff}->>'at')::timestamptz >= ${start.toISOString()}::timestamptz`),
+            found: n(sql`select count(*) from ${job} where ${job.discoveredAt} >= ${start.toISOString()}::timestamptz`),
+            matched: n(sql`select count(*) from ${job} join ${search} on ${search.id} = ${job.searchId} where ${job.discoveredAt} >= ${start.toISOString()}::timestamptz and ${job.matchScore} >= ${search.minScore}`),
+            queued: n(sql`select count(*) from ${application} where ${application.status} = 'queued'`),
+          })
+          .from(sql`(select 1) as one`),
+        db
+          .select({ type: applicationEvent.type, n: sql<number>`count(*)`.mapWith(Number) })
+          .from(applicationEvent)
+          .where(gte(applicationEvent.at, start))
+          .groupBy(applicationEvent.type),
+        getApplySettings(db),
+        attemptsToday(db),
+      ]);
+      const s = formatDailySummary({
+        ...counts!,
+        attempts,
+        cap: settings.dailyCap.linkedin ?? 15,
+        replies: Object.fromEntries(replies.filter((r) => REPLY_EVENTS.has(r.type)).map((r) => [r.type, r.n])),
+      });
+      await send({ event: "summary", url: `${appUrl()}/`, ...s });
+      await db
+        .insert(setting)
+        .values({ key: "daily_summary", value: { lastSent: today } })
+        .onConflictDoUpdate({ target: setting.key, set: { value: { lastSent: today } } });
     },
 
     /** Something that stops all applying; told at most every 6 hours. */

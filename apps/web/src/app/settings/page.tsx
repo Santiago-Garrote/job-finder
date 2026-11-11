@@ -52,8 +52,10 @@ async function NotifySection() {
         <CardTitle>Notifications</CardTitle>
         <CardDescription>
           You&apos;re told when an application needs you (a captcha, a sign-in, a question, a form to finish), when a company
-          replies with an interview, assessment, offer or rejection, and when something stops all applying. Each channel is one
-          entry in <code className="font-mono text-xs">NOTIFY</code> in .env; the worker reads it when it starts.
+          replies with an interview, assessment, offer or rejection, and when something stops all applying; plus a short
+          summary of the day every evening, at {process.env.SUMMARY_AT ?? "20:00"} (
+          <code className="font-mono text-xs">SUMMARY_AT</code>, or <code className="font-mono text-xs">off</code>). Each
+          channel is one entry in <code className="font-mono text-xs">NOTIFY</code> in .env; the worker reads it when it starts.
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-3 text-sm">

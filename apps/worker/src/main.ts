@@ -83,6 +83,7 @@ async function tick(): Promise<boolean> {
   if (!stopping) await applyNext(llm);
   // Tell you about new handoffs and replies (after applying, so a stop is told right away).
   await notify.announce().catch((e) => log(`notify failed: ${e instanceof Error ? e.message : e}`));
+  await notify.summary().catch((e) => log(`daily summary failed: ${e instanceof Error ? e.message : e}`));
 
   // Applications with no reply in 30 days become "ghosted" (checked a few times a day).
   if (!stopping && Date.now() >= nextGhostCheck) {
