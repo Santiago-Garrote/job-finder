@@ -3,7 +3,7 @@ import type { JobRequirements } from "../job.ts";
 import { Profile } from "../profile.ts";
 import { tailoredCvDocument } from "./document.ts";
 import type { TailorPlan } from "./plan.ts";
-import { validateTailorPlan } from "./validate.ts";
+import { unbackedClaims, validateTailorPlan } from "./validate.ts";
 
 const profile = Profile.parse({
   basics: { name: "Ada Dev", headline: "Backend developer", email: "ada@example.com", summary: "Backend developer." },
@@ -166,5 +166,25 @@ describe("real-run false positives", () => {
   it("matches singular/plural against profile text", () => {
     const { issues } = validateTailorPlan(p, { ...plan, headline: "Backend developer · payments" }, r, now);
     expect(issues.filter((i) => i.at === "headline")).toEqual([]);
+  });
+});
+
+describe("unbackedClaims", () => {
+  const now = new Date("2026-01-01");
+  const check = (text: string, opts: { terms?: string[]; numbers?: string[] } = {}) =>
+    unbackedClaims(profile, text, { at: "proposal", now, ...opts }).map((i) => i.detail);
+
+  it("passes text built from the profile", () => {
+    expect(check("I cut API latency by 40% with a Redis cache and work daily with Postgres.", { terms: ["PostgreSQL"] })).toEqual([]);
+  });
+
+  it("flags a skill the job asks for that the profile doesn't show", () => {
+    expect(check("I have built Kafka pipelines on PostgreSQL.", { terms: ["Kafka", "PostgreSQL"] })).toEqual(["Kafka"]);
+  });
+
+  it("lets the text quote the job's figures, but never as years", () => {
+    expect(check("I can deliver the 3 screens in 10 days for 500.", { numbers: ["3", "10", "500"] })).toEqual([]);
+    expect(check("With 8 years of experience I can do it.", { numbers: ["8"] })).toEqual(["8 years"]);
+    expect(check("Tengo 15 años de experiencia.")).toEqual(["15"]);
   });
 });

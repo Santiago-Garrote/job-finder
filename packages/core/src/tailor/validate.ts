@@ -36,7 +36,7 @@ export function validateTailorPlan(
 ): ValidatedPlan {
   const issues: ValidationIssue[] = [];
   const bullets = indexBullets(profile);
-  const vocab = buildVocabulary(profile, req);
+  const vocab = buildVocabulary(profile, [...req.mustHave, ...req.niceToHave, ...req.keywords]);
 
   // Experiences: keep every one, in profile order; only bullets owned by it.
   const planned = new Map(plan.experiences.map((e) => [e.id, e]));
@@ -89,18 +89,9 @@ export function validateTailorPlan(
 
   // Headline and summary may draw on anything in the profile, but nothing outside it.
   const profileText = allProfileText(profile);
-  const profileNumbers = new Set([
-    ...extractNumbers(profileText),
-    ...profile.skills.flatMap((s) => (s.years != null ? [String(s.years)] : [])),
-    String(totalYearsOfExperience(profile, now)),
-  ]);
+  const own = profileNumbers(profile, now);
   const freeTextOk = (field: "summary" | "headline", text: string) => {
-    const problems = [
-      ...newNumbers(text, [...profileNumbers]).map((n) => issue("new_number", field, n)),
-      ...vocab
-        .newTerms(text, (term) => vocab.isProfileSkill(term) || containsTerm(profileText, term))
-        .map((t) => issue("new_term", field, t)),
-    ];
+    const problems = freeTextIssues(text, field, { vocab, profileText, own, extra: [] });
     issues.push(...problems);
     return problems.length === 0;
   };
@@ -108,6 +99,54 @@ export function validateTailorPlan(
   const headline = freeTextOk("headline", plan.headline) ? plan.headline : profile.basics.headline;
 
   return { plan: { headline, summary, experiences, projectIds, skillIds, rewrites }, issues };
+}
+
+/**
+ * What free text written as the candidate (a CV summary, a bid's proposal) claims that the
+ * profile can't back: numbers it doesn't contain, and policed terms (the profile's skills
+ * plus `terms`, such as what a job asks for) that are neither a listed skill nor written in
+ * the profile. `numbers` are other figures it may quote (a price, the client's own), but
+ * never as years: "5 years" must come from the profile.
+ */
+export function unbackedClaims(
+  profile: Profile,
+  text: string,
+  opts: { at: string; terms?: string[]; numbers?: string[]; now?: Date },
+): ValidationIssue[] {
+  return freeTextIssues(text, opts.at, {
+    vocab: buildVocabulary(profile, opts.terms ?? []),
+    profileText: allProfileText(profile),
+    own: profileNumbers(profile, opts.now ?? new Date()),
+    extra: opts.numbers ?? [],
+  });
+}
+
+/** "5 years", "3+ yrs", "4 años": a number claimed as time (of experience, usually). */
+const YEARS = /(\d+(?:[.,]\d+)*)\s*\+?\s*(?:years?|yrs?|años|anos)(?!\p{L})/giu;
+
+function freeTextIssues(
+  text: string,
+  at: string,
+  ctx: { vocab: ReturnType<typeof buildVocabulary>; profileText: string; own: Set<string>; extra: string[] },
+): ValidationIssue[] {
+  const unbacked = newNumbers(text, [...ctx.own, ...ctx.extra]);
+  const years = dedupe([...text.matchAll(YEARS)].flatMap((m) => extractNumbers(m[1]!))).filter((n) => !ctx.own.has(n) && !unbacked.includes(n));
+  return [
+    ...unbacked.map((n) => issue("new_number", at, n)),
+    ...years.map((n) => issue("new_number", at, `${n} years`)),
+    ...ctx.vocab
+      .newTerms(text, (term) => ctx.vocab.isProfileSkill(term) || containsTerm(ctx.profileText, term))
+      .map((t) => issue("new_term", at, t)),
+  ];
+}
+
+/** Every figure the profile states, its skills' years and the total years of experience. */
+function profileNumbers(profile: Profile, now: Date): Set<string> {
+  return new Set([
+    ...extractNumbers(allProfileText(profile)),
+    ...profile.skills.flatMap((s) => (s.years != null ? [String(s.years)] : [])),
+    String(totalYearsOfExperience(profile, now)),
+  ]);
 }
 
 function issue(kind: IssueKind, at: string, detail: string): ValidationIssue {
@@ -133,16 +172,15 @@ function newNumbers(text: string, allowed: string[]): string[] {
 }
 
 /**
- * The terms worth policing: the profile's skills (with aliases) and everything the
- * job asks for. A rewrite mentioning one of these must be able to back it up.
+ * The terms worth policing: the profile's skills (with aliases) and `jobTerms` (everything
+ * the job asks for). A text mentioning one of these must be able to back it up.
  */
-function buildVocabulary(profile: Profile, req: JobRequirements) {
+function buildVocabulary(profile: Profile, jobTerms: string[]) {
   // Lowercased surface form → canonical key (skill id, or the term itself).
   const canonical = new Map<string, string>();
   for (const s of profile.skills) {
     for (const name of [s.name, baseSkillName(s.name), ...s.aliases]) canonical.set(name.toLowerCase(), `skill:${s.id}`);
   }
-  const jobTerms = [...req.mustHave, ...req.niceToHave, ...req.keywords];
   for (const t of jobTerms) if (!canonical.has(t.toLowerCase())) canonical.set(t.toLowerCase(), `term:${t.toLowerCase()}`);
 
   const surfaces = [...profile.skills.flatMap((s) => [s.name, baseSkillName(s.name), ...s.aliases]), ...jobTerms];
