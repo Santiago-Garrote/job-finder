@@ -26,6 +26,7 @@ export function ProfileEditor({
   version: initialVersion,
   afterSave,
   pendingQuestions = [],
+  startDirty = false,
 }: {
   initial: ProfileInput | null;
   version: number | null;
@@ -33,10 +34,12 @@ export function ProfileEditor({
   pendingQuestions?: AskedQuestion[];
   /** Where to go after a successful save (the import flow returns to /profile). */
   afterSave?: string;
+  /** `initial` is a change to the saved profile (Add from GitHub), not what's saved. */
+  startDirty?: boolean;
 }) {
   const router = useRouter();
   const [draft, setDraft] = useState<Draft>(() => toDraft(initial));
-  const [dirty, setDirty] = useState(false);
+  const [dirty, setDirty] = useState(startDirty);
   const [errors, setErrors] = useState<FieldError[]>([]);
   const [saving, startSaving] = useTransition();
   const [version, setVersion] = useState(initialVersion);

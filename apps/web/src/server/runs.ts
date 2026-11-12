@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { extractRequirements, importProfile, requirementCoverage, tailorCv, type JobPosting, type JobRequirements } from "@jf/core";
+import { extractRequirements, githubProjects, importProfile, mergeGithub, readGithub, requirementCoverage, tailorCv, type JobPosting, type JobRequirements } from "@jf/core";
 import { applyToJob, cvFingerprint, readSessionInfo, type EasyApplyOutcome } from "@jf/apply";
 import { analyzePending, awaitingApplyCheck, awaitingDescription, describeJob, pausedUntil, runSearch } from "@jf/discovery";
 import { cvVersion, getApplySettings, job } from "@jf/db";
@@ -28,6 +28,38 @@ export async function runImport(formData: FormData, emit: Emit) {
   emit({ type: "step", label: "Transcribing your CV" });
   const llm = await getLlm({ override: overrideFrom(formData), emit });
   emit({ type: "done", draft: await importProfile(llm, text) });
+}
+
+/** GitHub links (`links`, one per line) → the profile with their repos as projects and skills, for review. Nothing is saved. */
+export async function runGithub(formData: FormData, emit: Emit) {
+  const stored = await loadValidProfile();
+  if (!stored) return emit({ type: "error", message: "Save your profile first (or import your CV), then add GitHub to it." });
+  const links = String(formData.get("links") ?? "").split(/[\s,]+/).filter(Boolean);
+  if (!links.length) return emit({ type: "error", message: "Paste a GitHub link first." });
+
+  emit({ type: "step", label: "Reading GitHub" });
+  const read = await readGithub(links, { token: process.env.GITHUB_TOKEN || undefined, log: (label) => emit({ type: "info", label }) });
+  if (!read.repos.length) {
+    const why = read.skipped.map((s) => `${s.what}: ${s.reason}`).join("; ");
+    return emit({ type: "error", message: `No repos to read${why ? ` (${why})` : ""}.` });
+  }
+  emit({ type: "info", label: `${read.repos.length} repo${read.repos.length === 1 ? "" : "s"}: ${read.repos.map((r) => r.fullName).join(", ")}` });
+
+  emit({ type: "step", label: "Turning the repos into projects" });
+  const llm = await getLlm({ override: overrideFrom(formData), emit });
+  const draft = await githubProjects(llm, read, stored.profile);
+  const merged = mergeGithub(stored.profile, draft, read);
+  emit({
+    type: "done",
+    draft: merged.profile,
+    github: {
+      version: stored.version,
+      added: merged.added,
+      updated: merged.updated,
+      skills: merged.skills,
+      skipped: [...draft.skipped.map((s) => ({ what: s.repo, reason: s.reason })), ...read.skipped],
+    },
+  });
 }
 
 /** A stored job (`jobId`) or a pasted posting → tailored, truth-checked CV version. */

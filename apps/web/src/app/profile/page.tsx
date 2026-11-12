@@ -1,4 +1,4 @@
-import { Upload } from "lucide-react";
+import { GitBranch, Upload } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -16,9 +16,14 @@ export default function ProfilePage() {
         title="Profile"
         description="Your real data, the single source for every CV. Tailoring can select, reorder and rephrase what's here, never add to it."
         actions={
-          <Link href="/profile/import" className={buttonVariants({ variant: "outline" })}>
-            <Upload /> Import from CV
-          </Link>
+          <>
+            <Link href="/profile/github" className={buttonVariants({ variant: "outline" })}>
+              <GitBranch /> Add from GitHub
+            </Link>
+            <Link href="/profile/import" className={buttonVariants({ variant: "outline" })}>
+              <Upload /> Import from CV
+            </Link>
+          </>
         }
       />
       <Suspense fallback={<Loading />}>

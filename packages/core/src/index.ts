@@ -1,4 +1,5 @@
 export * from "./classify.ts";
+export * from "./github.ts";
 export * from "./ids.ts";
 export * from "./import.ts";
 export * from "./job.ts";
