@@ -118,7 +118,11 @@ class MainActivity : AppCompatActivity() {
             status.startsWith("Connected") -> Triple(R.string.status_connected, harmonized(R.color.status_ok), null)
             status.startsWith("Connecting") -> Triple(R.string.status_connecting, harmonized(R.color.status_wait), null)
             // "Offline (<reason>); retrying in N s": the reason and the wait are worth reading.
-            status.startsWith("Offline") -> Triple(R.string.status_offline, attr(androidx.appcompat.R.attr.colorError), status)
+            status.startsWith("Offline") -> Triple(
+                R.string.status_offline,
+                attr(androidx.appcompat.R.attr.colorError),
+                status.removePrefix("Offline (").replaceFirst("); ", " · "),
+            )
             else -> Triple(R.string.status_stopped, attr(M.attr.colorOutline), null)
         }
         root.findViewById<TextView>(R.id.status_title).setText(word)

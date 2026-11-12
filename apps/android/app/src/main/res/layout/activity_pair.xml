@@ -51,6 +51,10 @@
             <com.google.android.material.textfield.TextInputLayout
                 android:id="@+id/url_layout"
                 style="?attr/textInputOutlinedStyle"
+                app:boxCornerRadiusBottomEnd="12dp"
+                app:boxCornerRadiusBottomStart="12dp"
+                app:boxCornerRadiusTopEnd="12dp"
+                app:boxCornerRadiusTopStart="12dp"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="24dp"
@@ -69,6 +73,10 @@
             <com.google.android.material.textfield.TextInputLayout
                 android:id="@+id/code_layout"
                 style="?attr/textInputOutlinedStyle"
+                app:boxCornerRadiusBottomEnd="12dp"
+                app:boxCornerRadiusBottomStart="12dp"
+                app:boxCornerRadiusTopEnd="12dp"
+                app:boxCornerRadiusTopStart="12dp"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
