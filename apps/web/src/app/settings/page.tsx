@@ -6,10 +6,12 @@ import { Suspense } from "react";
 import { Loading, PageHeader } from "@/components/page-header";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { loadApplyState, loadLlmSettings, loadLlmUsage, loadMailStatus } from "@/server/queries";
+import { phoneUrl } from "@/server/phone";
+import { loadApplyState, loadLlmSettings, loadLlmUsage, loadMailStatus, loadPhones } from "@/server/queries";
 import { ApplySettingsForm } from "./apply-settings-form";
 import { LlmSettingsForm } from "./llm-settings-form";
 import { NotifyTest } from "./notify-test";
+import { PhoneList, PhonePairing } from "./phone-settings";
 
 export const metadata: Metadata = { title: "Settings" };
 
@@ -29,6 +31,9 @@ export default function SettingsPage() {
         </Suspense>
         <Suspense fallback={<Loading />}>
           <NotifySection />
+        </Suspense>
+        <Suspense fallback={<Loading />}>
+          <PhoneSection />
         </Suspense>
         <Suspense fallback={<Loading />}>
           <LlmSection />
@@ -80,6 +85,35 @@ async function NotifySection() {
           </ul>
         </div>
         <NotifyTest />
+      </CardContent>
+    </Card>
+  );
+}
+
+/** The Android companion: what needs you, answered from the notification (PLAN-phone.md). */
+async function PhoneSection() {
+  const phones = await loadPhones();
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Phone</CardTitle>
+        <CardDescription>
+          The job-finder app keeps one connection to the worker and shows what needs you as notifications you act on in place:
+          answer a question, say whether a submit went through. Each one goes away by itself once it&apos;s done, here or
+          there. The worker serves it at <code className="font-mono text-xs">{phoneUrl()}</code> (
+          <code className="font-mono text-xs">PHONE_URL</code>, port <code className="font-mono text-xs">PHONE_PORT</code>).
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="grid gap-4 text-sm">
+        <PhoneList phones={phones} />
+        <PhonePairing />
+        <ol className="grid list-decimal gap-0.5 pl-5 text-muted-foreground">
+          <li>Install the app on the phone (built from apps/android).</li>
+          <li>Pair a phone above and scan the code with the phone&apos;s camera.</li>
+          <li>Allow notifications and &quot;no battery restrictions&quot; when the app asks.</li>
+          <li>Turn off the app&apos;s &quot;Connected&quot; notification channel; the connection keeps running.</li>
+          <li>Set Tailscale as the phone&apos;s always-on VPN, so the worker is always reachable.</li>
+        </ol>
       </CardContent>
     </Card>
   );

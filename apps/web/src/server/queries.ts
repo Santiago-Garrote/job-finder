@@ -8,6 +8,7 @@ import {
   getApplySettings,
   getLlmConfig,
   job,
+  listPhones,
   llmCall,
   mailMessage,
   pendingQuestion,
@@ -431,4 +432,11 @@ export async function loadMailStatus() {
     sync,
     counts: Object.fromEntries(counts.map((c) => [c.state, c.n])) as Partial<Record<"matched" | "unmatched" | "ignored", number>>,
   };
+}
+
+/** Paired phones; one that answered a ping in the last couple of minutes is connected now. */
+export async function loadPhones() {
+  await connection();
+  const now = Date.now();
+  return (await listPhones(db)).map((p) => ({ ...p, connected: !!p.lastSeenAt && now - p.lastSeenAt.getTime() < 150_000 }));
 }
