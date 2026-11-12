@@ -38,6 +38,44 @@ const repo = (fullName: string): GithubRead["repos"][number] => ({
 });
 
 describe("mergeGithub", () => {
+  it("one system's repos become one project, matched to yours by the AI's existing name, with only new bullets added", () => {
+    const own = Profile.parse({
+      basics: { name: "Ada", email: "ada@example.com" },
+      projects: [{ id: "snippets", name: "Snippet Searcher", description: "Mine", bullets: [{ id: "snippets-b1", text: "Built the snippet service" }] }],
+    });
+    const team: GithubRead = {
+      repos: [repo("uni/snippet-service"), repo("uni/ui"), { ...repo("ada/dots"), yours: { login: "ada", ownsIt: true, commits: [], pullRequests: [] } }],
+      skipped: [],
+    };
+    const m = mergeGithub(
+      own,
+      {
+        projects: [
+          {
+            repos: ["uni/snippet-service", "uni/ui"],
+            existing: "Snippet Searcher",
+            name: "Ignored",
+            description: "Ignored",
+            bullets: [
+              { text: "Built the snippet service", skills: [] },
+              { text: "Added JWT auth to the gateway", skills: ["JWT"] },
+            ],
+            skills: ["Kotlin"],
+          },
+        ],
+        skipped: [],
+        skills: [],
+      },
+      team,
+    );
+    expect(m.profile.projects).toHaveLength(1);
+    expect(m.profile.projects[0]).toMatchObject({ name: "Snippet Searcher", description: "Mine", url: "https://github.com/uni", skills: ["Kotlin"] });
+    expect(m.profile.projects[0]!.bullets.map((b) => b.text)).toEqual(["Built the snippet service", "Added JWT auth to the gateway"]);
+    expect(m.updated).toEqual(["Snippet Searcher (+1 bullet)"]);
+    // The connected account's link, not each organisation's.
+    expect(m.profile.basics.links.map((l) => l.url)).toEqual(["https://github.com/ada"]);
+  });
+
   const p = Profile.parse({
     basics: { name: "Ada", email: "ada@example.com", links: [{ label: "LinkedIn", url: "https://linkedin.com/in/ada" }] },
     projects: [{ id: "shop", name: "Shop", description: "My words", skills: ["React"] }],
@@ -50,9 +88,9 @@ describe("mergeGithub", () => {
       p,
       {
         projects: [
-          { repo: "ada/shop", name: "Shop app", description: "AI words", bullets: [{ text: "Built a cart", skills: ["React"] }], skills: ["React", "Stripe"] },
-          { repo: "ada/api", name: "Orders API", description: "A REST API", bullets: [{ text: "Built a REST API in Express", skills: ["Express"] }], skills: ["Node.js", "Express"] },
-          { repo: "eve/other", name: "Not given", description: "", bullets: [], skills: [] },
+          { repos: ["ada/shop"], existing: "Shop", name: "Shop app", description: "AI words", bullets: [{ text: "Built a cart", skills: ["React"] }], skills: ["React", "Stripe"] },
+          { repos: ["ada/api"], existing: null, name: "Orders API", description: "A REST API", bullets: [{ text: "Built a REST API in Express", skills: ["Express"] }], skills: ["Node.js", "Express"] },
+          { repos: ["eve/other"], existing: null, name: "Not given", description: "", bullets: [], skills: [] },
         ],
         skipped: [],
         skills: [
@@ -65,9 +103,10 @@ describe("mergeGithub", () => {
       read,
     );
     expect(m.added).toEqual(["Orders API"]);
-    expect(m.updated).toEqual(["Shop"]);
+    expect(m.updated).toEqual(["Shop (+1 bullet)"]);
     const shop = m.profile.projects.find((x) => x.id === "shop")!;
     expect(shop).toMatchObject({ name: "Shop", description: "My words", url: "https://github.com/ada/shop", skills: ["React", "Stripe"] });
+    expect(shop.bullets.map((b) => b.text)).toEqual(["Built a cart"]);
     const api = m.profile.projects.find((x) => x.name === "Orders API")!;
     expect(api.bullets).toEqual([{ id: `${api.id}-b1`, text: "Built a REST API in Express", skills: ["Express"] }]);
     expect(m.skills.sort()).toEqual(["Express", "Node.js", "Stripe"]);

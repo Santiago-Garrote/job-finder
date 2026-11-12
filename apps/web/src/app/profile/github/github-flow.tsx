@@ -16,7 +16,7 @@ import type { GithubSummary, LlmChoice } from "@/lib/run-events";
 
 const list = (xs: string[]) => xs.join(", ");
 /** As in @jf/core (MAX_PICKED_REPOS): the AI reads the picked repos all at once. */
-const MAX_PICKED = 20;
+const MAX_PICKED = 30;
 
 const RELATION: Record<GithubRepoChoice["relation"], string> = { owner: "yours", member: "your organisation", contributed: "contributed" };
 
@@ -26,7 +26,7 @@ type Account = { login: string; repos: GithubRepoChoice[] } | { error: string } 
 const startPicked = (login: string, repos: GithubRepoChoice[]) =>
   new Set(
     repos
-      .filter((r) => !r.fork && !r.empty && r.fullName.toLowerCase() !== `${login}/${login}`.toLowerCase())
+      .filter((r) => !r.fork && !r.empty && !r.fullName.endsWith("/.github") && r.fullName.toLowerCase() !== `${login}/${login}`.toLowerCase())
       .slice(0, MAX_PICKED)
       .map((r) => r.fullName),
   );
@@ -94,7 +94,7 @@ export function GithubFlow({ choices, automatic, account }: { choices: LlmChoice
           ) : (
             <>
               {g.added.length > 0 && <p>New projects: {list(g.added)}.</p>}
-              {g.updated.length > 0 && <p>Already there, given their repo link and skills (your text kept): {list(g.updated)}.</p>}
+              {g.updated.length > 0 && <p>Already in your profile (your text kept; what your commits add goes at the end of its bullets): {list(g.updated)}.</p>}
               {g.skills.length > 0 && <p>New skills: {list(g.skills)}.</p>}
               <p>Check the new projects against what you really built, then save. Saving updates your profile.</p>
             </>

@@ -15,7 +15,7 @@ const RAW = "https://raw.githubusercontent.com";
 /** Repos read per user or organisation link: the most recently pushed. */
 const MAX_REPOS = 15;
 /** Repos read in one go (the AI reads them all at once). */
-export const MAX_PICKED_REPOS = 20;
+export const MAX_PICKED_REPOS = 30;
 const README_CHARS = 5000;
 /** Files that say what a repo is built with, tried as raw files (they don't count against the API limit). */
 const MANIFESTS = ["package.json", "pom.xml", "build.gradle.kts", "build.gradle", "requirements.txt", "pyproject.toml", "go.mod", "Cargo.toml", "composer.json", "Gemfile"];
@@ -463,7 +463,8 @@ const AiBullet = z.object({ text: z.string(), skills: z.array(z.string()) });
 export const GithubDraft = z.object({
   projects: z.array(
     z.object({
-      repo: z.string().describe("The repo's full name exactly as given, owner/name"),
+      repos: z.array(z.string()).describe("The repo or repos this project is made of: full names exactly as given, owner/name"),
+      existing: z.string().nullable().describe("The exact name of the project already in the profile that this is, or null when it's new"),
       name: z.string().describe("A readable project name"),
       description: z.string().describe("One or two sentences: what it is and does"),
       bullets: z.array(AiBullet).describe("What was built, one fact per bullet; empty when the repo says too little"),
@@ -477,7 +478,8 @@ export type GithubDraft = z.infer<typeof GithubDraft>;
 
 const GITHUB_SYSTEM = `You turn a developer's GitHub repositories into CV projects and skills.
 Use only what each repo shows: its description, README, languages, topics and dependency files. Don't invent features, users, numbers or results; if the README is thin, keep the description short and the bullets few or none.
-- One project per repo worth a CV entry: real software someone built (an app, a service, a library, a tool, infrastructure as code). Skip, with a reason, repos that are empty templates, config copies, forks of tutorials, or say nothing about what they do. The profile README repo (owner/owner) is never a project, but read it for skills.
+- One project per piece of software worth a CV entry: real software someone built (an app, a service, a library, a tool, infrastructure as code). Repos that are parts of one system (an organisation's services, its frontend, backend, infrastructure, shared workflows, test kit) are ONE project, with all of them in repos: a CV lists the system once, not each service. Skip, with a reason, repos that are empty templates, config copies, forks of tutorials, or say nothing about what they do. The profile README repo (owner/owner) is never a project, but read it for skills.
+- A project that is one already in the profile (listed with its description and bullets; match by what it is, not only the name: a university system may have a different name than its GitHub organisation): set existing to its exact name. Its bullets then hold only what the existing bullets don't already say, and may be empty; its name and description are ignored.
 - description: what it is and what it does, one or two sentences. bullets: what was built, each a single concrete fact from the README ("Built a REST API in Spring Boot with JWT auth"), naming the technologies it uses. Write them as the developer's own CV lines, without "I".
 - skills on a project and on bullets: only technologies the repo shows (languages, frameworks and libraries from the dependency files, tools the README names). Use their usual names ("React", "Spring Boot", "PostgreSQL", "Docker"), not package names ("react-dom", "spring-boot-starter-web").
 - When a repo has <yours> (the developer's own commits and pull requests in it): the bullets describe what the developer did there, from those commits and pull requests, using the README only to say what the project is. In a repo they don't own, never credit them with the whole project: only with what their commits and pull requests show. Group many small commits into a few bullets about the work they add up to ("Built the order service's payment endpoints"), skip trivial ones (typos, formatting, version bumps). A repo where their commits and pull requests are all trivial is skipped, with that reason.
@@ -492,7 +494,7 @@ export async function githubProjects(llm: LlmProvider, read: GithubRead, profile
     system: GITHUB_SYSTEM,
     prompt: [
       `The developer's existing profile is written like this: ${JSON.stringify(sample)}`,
-      `Projects already in it (don't rename these; describe the repo anyway): ${JSON.stringify(profile.projects.map((p) => p.name))}`,
+      `Projects already in it: ${JSON.stringify(profile.projects.map((p) => ({ name: p.name, url: p.url ?? null, description: p.description, bullets: p.bullets.map((b) => b.text) })))}`,
       "",
       ...read.repos.map((r) =>
         [
@@ -546,34 +548,48 @@ export function mergeGithub(p: Profile, draft: GithubDraft, read: GithubRead): G
   const projects = [...p.projects];
   const added: string[] = [];
   const updated: string[] = [];
+  const sameUrl = (a?: string, b?: string) => !!a && !!b && a.replace(/\/$/, "").toLowerCase() === b.replace(/\/$/, "").toLowerCase();
   for (const d of draft.projects) {
-    const repo = byRepo.get(d.repo.toLowerCase());
-    if (!repo) continue; // the AI named a repo it wasn't given
-    const i = projects.findIndex((x) => (x.url && x.url.replace(/\/$/, "").toLowerCase() === repo.url.toLowerCase()) || key(x.name) === key(d.name) || key(x.name) === key(repo.fullName.split("/")[1]!));
+    const repos = d.repos.map((r) => byRepo.get(r.toLowerCase())).filter((r) => r !== undefined);
+    if (!repos.length) continue; // the AI named repos it wasn't given
+    const owners = [...new Set(repos.map((r) => r.fullName.split("/")[0]!))];
+    // One repo: its page. Several of one owner: the organisation's. Otherwise the first.
+    const url = repos.length === 1 ? repos[0]!.url : owners.length === 1 ? `https://github.com/${owners[0]}` : repos[0]!.url;
+    const bullets = (owner: string, existing: string[] = []) => {
+      const seen = new Set(existing.map(key));
+      return d.bullets
+        .map((b) => ({ ...b, text: b.text.trim() }))
+        .filter((b) => b.text && !seen.has(key(b.text)) && seen.add(key(b.text)))
+        .map((b) => ({ id: ids.child(owner), text: b.text, skills: union([], b.skills) }));
+    };
+    const i = projects.findIndex(
+      (x) =>
+        (d.existing && key(x.name) === key(d.existing)) ||
+        repos.some((r) => sameUrl(x.url, r.url)) ||
+        sameUrl(x.url, url) ||
+        key(x.name) === key(d.name) ||
+        repos.some((r) => key(x.name) === key(r.fullName.split("/")[1]!)),
+    );
     if (i >= 0) {
       const x = projects[i]!;
-      projects[i] = { ...x, url: x.url ?? repo.url, skills: union(x.skills, d.skills) };
-      updated.push(x.name);
+      // Your text stays; what the repos add goes after it, for you to keep or cut.
+      const more = bullets(x.id, x.bullets.map((b) => b.text));
+      projects[i] = { ...x, url: x.url ?? url, skills: union(x.skills, d.skills), bullets: [...x.bullets, ...more] };
+      updated.push(more.length ? `${x.name} (+${more.length} bullet${more.length === 1 ? "" : "s"})` : x.name);
       continue;
     }
     const id = ids.make(d.name);
-    const project: Project = {
-      id,
-      name: d.name,
-      url: repo.url,
-      description: d.description,
-      skills: union([], d.skills),
-      bullets: d.bullets.filter((b) => b.text.trim()).map((b) => ({ id: ids.child(id), text: b.text.trim(), skills: union([], b.skills) })),
-    };
-    projects.push(project);
+    projects.push({ id, name: d.name, url, description: d.description, skills: union([], d.skills), bullets: bullets(id) });
     added.push(d.name);
   }
 
+  // Your GitHub account in your links (not every organisation a repo came from).
+  const login = read.repos.find((r) => r.yours)?.yours?.login;
+  const accounts = login ? [login] : [...new Set(read.repos.map((r) => r.fullName.split("/")[0]!))];
   const links = [...p.basics.links];
-  const owners = [...new Set(read.repos.map((r) => r.fullName.split("/")[0]!))];
-  for (const owner of owners) {
-    const url = `https://github.com/${owner}`;
-    if (!links.some((l) => l.url.replace(/\/$/, "").toLowerCase() === url.toLowerCase())) links.push({ label: owners.length > 1 ? `GitHub (${owner})` : "GitHub", url });
+  for (const account of accounts) {
+    const href = `https://github.com/${account}`;
+    if (!links.some((l) => sameUrl(l.url, href))) links.push({ label: accounts.length > 1 ? `GitHub (${account})` : "GitHub", url: href });
   }
 
   const before = new Set(p.skills.map((s) => s.name.toLowerCase()));
