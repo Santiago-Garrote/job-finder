@@ -400,3 +400,45 @@ export const applyRule = pgTable(
   },
   (t) => [index("apply_rule_domain").on(t.domain), index("apply_rule_system").on(t.system)],
 );
+
+/**
+ * A paired phone (the Android companion, see PLAN-phone.md). Only a hash of its token is
+ * kept; the token itself is given to the phone once, when it pairs.
+ */
+export const phoneDevice = pgTable("phone_device", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  /** The phone's model, as it said when pairing. */
+  name: text("name").notNull(),
+  /** sha256 of the bearer token, hex. */
+  tokenHash: text("token_hash").notNull().unique(),
+  createdAt: createdAt(),
+  /** Its last connection or answered ping; recent = connected now. */
+  lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
+});
+
+/** What a phone news note says; the phone server adds its buttons (see @jf/phone notes.ts). */
+export interface PhoneNewsContent {
+  title: string;
+  body: string;
+  /** The page to open (the application in the web app). */
+  url?: string;
+  /** A test note's reply, shown under its body. */
+  status?: string;
+}
+
+/**
+ * What the phone is told that has no other source of truth: whatever the worker's
+ * notifier sends (replies, the daily summary, problems), and test notes from Settings.
+ * Kept 7 days or until dismissed, so it survives the phone reconnecting.
+ */
+export const phoneNews = pgTable(
+  "phone_news",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** news: from the notifier; test: "Send test" in Settings. */
+    kind: text("kind").$type<"news" | "test">().notNull().default("news"),
+    note: jsonb("note").$type<PhoneNewsContent>().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("phone_news_created").on(t.createdAt)],
+);
