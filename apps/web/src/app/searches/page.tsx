@@ -62,7 +62,7 @@ async function SearchList() {
             q.source === "linkedin"
               ? `“${q.query.keywords}”${q.query.location ? ` in ${q.query.location}` : ""}${q.query.remote ? " · remote" : ""}${q.query.jobTypes.length ? ` · ${q.query.jobTypes.map((t) => ENGAGEMENT_LABEL[t].toLowerCase()).join(" / ")}` : ""} · last ${q.query.postedWithin}`
               : q.source === "freelancer"
-                ? `“${q.query.keywords}”${q.query.projectTypes.length === 1 ? ` · ${q.query.projectTypes[0]} price` : ""}`
+                ? `${[q.query.skills.join(", "), q.query.keywords && `“${q.query.keywords}”`].filter(Boolean).join(" · ")}${q.query.projectTypes.length === 1 ? ` · ${q.query.projectTypes[0]} price` : ""}`
                 : q.source === "hackernews"
                   ? q.query.keywords.length
                     ? `posts mentioning ${q.query.keywords.join(" / ")}`

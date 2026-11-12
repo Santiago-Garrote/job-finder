@@ -19,6 +19,7 @@ const DraftOut = z.object({
     .describe("LinkedIn / Freelancer.com: what you'd type in the search box. Hacker News: comma-separated words a post must mention. Empty otherwise."),
   jobTypes: z.array(z.enum(["full_time", "part_time", "contract", "temporary", "internship"])).describe("LinkedIn only: its Job type filter; empty for any"),
   projectTypes: z.array(z.enum(["fixed", "hourly"])).describe("Freelancer.com only: fixed-price and/or hourly projects; empty for both"),
+  skills: z.array(z.string()).describe("Freelancer.com only: its skill tags, exact names ('Java', 'Spring Boot', 'React.js', 'Node.js', 'Typescript'); empty otherwise"),
   categories: z.array(z.enum(WWR_CATEGORIES)).describe("We Work Remotely only: category feeds to read"),
   location: z.string().describe("LinkedIn only: a place LinkedIn knows ('Argentina', 'Buenos Aires, Argentina', 'Latin America', 'Worldwide'), or empty for anywhere"),
   remote: z.boolean().describe("LinkedIn only: only remote postings"),
@@ -52,7 +53,7 @@ const SYSTEM = `You set up saved job searches for a job-search tool from the use
 
 How the tool searches:
 - "linkedin": LinkedIn's public job search. keywords is the text typed in its search box (keep it short: a role and maybe one or two technologies; LinkedIn matches loosely). location is a place name LinkedIn understands, or empty for anywhere. remote limits it to remote postings. postedWithin: day, week or month. Each LinkedIn search has one keywords text and one location, so "Buenos Aires or remote" or two very different roles become separate searches.
-- "freelancer": Freelancer.com projects (freelance gigs with a budget that you bid on). keywords is the search text; projectTypes picks fixed-price and/or hourly.
+- "freelancer": Freelancer.com projects (freelance gigs with a budget that you bid on). skills are its skill tags (a project must have one): the way to search it, since its keyword search matches any single word of the text; pick the user's main technologies by Freelancer.com's names. Leave keywords empty, or one distinctive word. projectTypes picks fixed-price and/or hourly.
 - "hackernews": the monthly Hacker News "Who is hiring?" thread; many posts are remote, contract or part-time. keywords is a comma-separated list of technologies or roles a post must mention one of (never words like "remote" or "contract": use the remoteOnly and engagement filters for those); empty reads every post. Every post is dated the day the thread opens (the start of the month), so don't set maxAgeDays on it.
 - "weworkremotely": a remote-only job board, read by category (programming, full-stack-programming, back-end-programming, front-end-programming, devops-sysadmin).
 - "greenhouse" / "lever" / "ashby": a list of specific companies' job boards, by slug. Only when the user names companies; then guess each slug (usually the company name in lowercase, no spaces) and say in "why" that the slugs should be checked.
@@ -106,7 +107,7 @@ function toDraft(d: z.infer<typeof DraftOut>): SearchDraft {
     d.source === "linkedin"
       ? { keywords: d.keywords, location: d.location, remote: d.remote, postedWithin: d.postedWithin, jobTypes: [...new Set(d.jobTypes)], filters }
       : d.source === "freelancer"
-        ? { keywords: d.keywords, projectTypes: [...new Set(d.projectTypes)], filters }
+        ? { skills: clean(d.skills), keywords: d.keywords, projectTypes: [...new Set(d.projectTypes)], filters }
         : d.source === "hackernews"
           ? { keywords: clean(d.keywords.split(",")), filters }
           : d.source === "weworkremotely"

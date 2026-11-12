@@ -9,6 +9,7 @@ import { getJson, type Listing, type SourceContext } from "./types.ts";
  * project is freelance work with a stated budget, fixed or hourly.
  */
 const BASE = "https://www.freelancer.com/api/projects/0.1/projects/active/";
+const SKILLS = "https://www.freelancer.com/api/projects/0.1/jobs/";
 const PAGE_SIZE = 50;
 
 const Project = z.object({
@@ -30,9 +31,16 @@ const Project = z.object({
 });
 const Response = z.object({ result: z.object({ projects: z.array(Project), total_count: z.number().nullish() }) });
 
-export function searchUrl(q: FreelancerQuery, offset: number): string {
+/** Skill names → Freelancer.com's ids, for its jobs[] filter. */
+export function skillsUrl(names: string[]): string {
+  const p = new URLSearchParams();
+  for (const n of names) p.append("job_names[]", n);
+  return `${SKILLS}?${p}`;
+}
+
+export function searchUrl(q: FreelancerQuery, offset: number, skillIds: number[] = []): string {
   const p = new URLSearchParams({
-    query: q.keywords,
+    ...(q.keywords ? { query: q.keywords } : {}),
     limit: String(Math.min(PAGE_SIZE, q.maxResults)),
     offset: String(offset),
     full_description: "true",
@@ -40,6 +48,7 @@ export function searchUrl(q: FreelancerQuery, offset: number): string {
     compact: "true",
     sort_field: "time_updated",
   });
+  for (const id of skillIds) p.append("jobs[]", String(id));
   for (const t of q.projectTypes) p.append("project_types[]", t);
   for (const l of q.languages) p.append("languages[]", l.toLowerCase());
   return `${BASE}?${p}`;
@@ -75,11 +84,21 @@ export function parseFreelancer(json: unknown): Listing[] {
   });
 }
 
+const Skills = z.object({ result: z.array(z.object({ id: z.number(), name: z.string() })) });
+
 export async function listFreelancer(q: FreelancerQuery, ctx: SourceContext): Promise<Listing[]> {
+  let skillIds: number[] = [];
+  if (q.skills.length) {
+    const known = Skills.parse(await getJson(ctx, skillsUrl(q.skills))).result;
+    const missing = q.skills.filter((s) => !known.some((k) => k.name.toLowerCase() === s.toLowerCase()));
+    if (missing.length) ctx.log(`Freelancer.com has no skill named ${missing.map((m) => `"${m}"`).join(", ")}`);
+    if (!known.length) throw new Error("None of the search's skills exist on Freelancer.com; check their names on a project page.");
+    skillIds = known.map((k) => k.id);
+  }
   const out: Listing[] = [];
   for (let offset = 0; offset < q.maxResults; offset += PAGE_SIZE) {
     if (offset > 0) await ctx.sleep(1000);
-    const page = parseFreelancer(await getJson(ctx, searchUrl(q, offset)));
+    const page = parseFreelancer(await getJson(ctx, searchUrl(q, offset, skillIds)));
     out.push(...page);
     ctx.log(`Freelancer.com: ${out.length} projects so far`);
     if (page.length < PAGE_SIZE) break;

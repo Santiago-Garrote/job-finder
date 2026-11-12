@@ -44,16 +44,23 @@ export const LinkedInQuery = z.object({
 });
 export type LinkedInQuery = z.infer<typeof LinkedInQuery>;
 
-/** Freelancer.com: open projects you bid on, searched by keywords. */
-export const FreelancerQuery = z.object({
-  keywords: z.string().trim().min(1),
-  /** Fixed-price, hourly, or both when empty. */
-  projectTypes: z.array(z.enum(["fixed", "hourly"])).default([]),
-  /** Project languages ("en", "es"). Empty = any. */
-  languages: z.array(z.string().trim().min(2)).default([]),
-  maxResults: z.number().int().min(10).max(200).default(50),
-  filters: SearchFilters.default(SearchFilters.parse({})),
-});
+/**
+ * Freelancer.com: open projects you bid on, by skill tags and/or keywords. Skills are
+ * the precise one: its keyword search matches any single word of the text.
+ */
+export const FreelancerQuery = z
+  .object({
+    /** Freelancer.com's skill names ("Java", "React.js", "Spring Boot"); a project must be tagged with one. */
+    skills: z.array(z.string().trim().min(1)).default([]),
+    keywords: z.string().trim().default(""),
+    /** Fixed-price, hourly, or both when empty. */
+    projectTypes: z.array(z.enum(["fixed", "hourly"])).default([]),
+    /** Project languages ("en", "es"). Empty = any. */
+    languages: z.array(z.string().trim().min(2)).default([]),
+    maxResults: z.number().int().min(10).max(200).default(50),
+    filters: SearchFilters.default(SearchFilters.parse({})),
+  })
+  .refine((q) => q.skills.length > 0 || q.keywords !== "", { message: "give at least one skill or some keywords" });
 export type FreelancerQuery = z.infer<typeof FreelancerQuery>;
 
 /** Hacker News' monthly "Who is hiring?" thread: one posting per comment. */

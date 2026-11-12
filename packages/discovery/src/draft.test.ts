@@ -9,6 +9,7 @@ const base = {
   remote: false,
   postedWithin: "week",
   boards: [],
+  skills: [],
   titleInclude: [],
   titleExclude: [],
   locationInclude: [],

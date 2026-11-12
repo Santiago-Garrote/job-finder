@@ -172,9 +172,17 @@ export function SearchForm({ initial, onSaved }: { initial: SearchFormValue; onS
             </>
           ) : v.source === "freelancer" ? (
             <>
+              <TagInput
+                label="Skills"
+                placeholder="Java, Spring Boot, React.js"
+                hint="Freelancer.com's skill tags, as named on its project pages; a project must have one. The precise way to search it."
+                value={v.freelancer.skills}
+                onChange={(skills) => setFl({ skills })}
+              />
               <TextField
                 label="Keywords"
-                placeholder="node api, react dashboard"
+                placeholder="dashboard"
+                hint="Optional. Freelancer.com matches any one of the words, so keep it to one or two."
                 value={v.freelancer.keywords}
                 onChange={(keywords) => setFl({ keywords })}
               />

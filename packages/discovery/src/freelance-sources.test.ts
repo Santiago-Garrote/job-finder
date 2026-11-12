@@ -84,6 +84,10 @@ describe("Freelancer.com", () => {
     expect(url.searchParams.getAll("project_types[]")).toEqual(["hourly"]);
     expect(url.searchParams.getAll("languages[]")).toEqual(["en"]);
     expect(url.searchParams.get("offset")).toBe("50");
+    const bySkill = new URL(freelancerUrl(FreelancerQuery.parse({ skills: ["Java", "React.js"] }), 0, [7, 759]));
+    expect(bySkill.searchParams.has("query")).toBe(false);
+    expect(bySkill.searchParams.getAll("jobs[]")).toEqual(["7", "759"]);
+    expect(() => FreelancerQuery.parse({})).toThrow(/at least one skill or some keywords/);
   });
 });
 

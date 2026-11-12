@@ -49,7 +49,7 @@ export const EMPTY_SEARCH: SearchFormValue = {
   autoApply: true,
   minScore: 60,
   linkedin: { keywords: "", location: "", remote: false, postedWithin: "week", maxResults: 50, jobTypes: [] },
-  freelancer: { keywords: "", projectTypes: [], languages: [], maxResults: 50 },
+  freelancer: { skills: [], keywords: "", projectTypes: [], languages: [], maxResults: 50 },
   hackernews: { keywords: [] },
   weworkremotely: { categories: ["programming"] },
   boards: [],
