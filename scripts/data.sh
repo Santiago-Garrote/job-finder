@@ -176,7 +176,7 @@ migrate() {
       systemctl stop job-finder-worker job-finder-web 2>/dev/null || true
       nix develop -c pnpm data:restore ~/.job-finder-migrate/data.tar.gz
     fi
-    # The old worker must not act on data the new code migrated (it would send what it doesn't understand).
+    # The old worker must not act on data the new code migrated (it would send what it cannot read).
     systemctl stop job-finder-worker 2>/dev/null || true
     nix develop -c pnpm db:migrate
     # A server runs the production build (the job-finder services, see the homeserver repo).
