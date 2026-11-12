@@ -18,7 +18,7 @@
     <string name="setup_samsung_sleep_hint">Ajustes → Batería → Límites de uso en segundo plano → Aplicaciones sin autosuspensión → agrega job-finder.\n(En inglés: Settings → Battery → Background usage limits → Never sleeping apps.)</string>
     <string name="setup_samsung_sleep_covered">Listo: sin restricciones de batería, One UI nunca suspende job-finder, por eso ni lo muestra en Aplicaciones sin autosuspensión.</string>
     <string name="setup_bubbles">Permitir burbujas</string>
-    <string name="setup_bubbles_hint">Para que una pregunta o una confirmación se abra como burbuja flotante sobre lo que estés haciendo: elige \"Todas las conversaciones pueden usar burbujas\".</string>
+    <string name="setup_bubbles_hint">Para que una pregunta o una confirmación se abra como burbuja flotante sobre lo que estés haciendo: elige \"Todas\".</string>
     <string name="setup_bubbles_samsung">Samsung además necesita las notificaciones flotantes en Burbujas (viene en Vista emergente inteligente): Ajustes → Notificaciones → Configuración avanzada → Notificaciones flotantes → Burbujas.\n(En inglés: Settings → Notifications → Advanced settings → Floating notifications → Bubbles.)</string>
     <string name="setup_connected">Desactivar \"Conectado\"</string>
     <string name="setup_connected_hint">Oculta la notificación fija; la conexión sigue funcionando.</string>

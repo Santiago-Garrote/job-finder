@@ -58,7 +58,7 @@ class MainActivity : AppCompatActivity() {
                 setOnClickListener { startActivity(Intent(this@MainActivity, PairActivity::class.java)) }
             })
         }
-        setContentView(ScrollView(this).apply {
+        setContentWithBars(ScrollView(this).apply {
             addView(LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(pad, pad, pad, pad)

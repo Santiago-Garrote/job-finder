@@ -21,7 +21,7 @@
     <string name="setup_samsung_sleep_hint">Settings → Battery → Background usage limits → Never sleeping apps → add job-finder.\n(In Spanish: Ajustes → Batería → Límites de uso en segundo plano → Aplicaciones sin autosuspensión.)</string>
     <string name="setup_samsung_sleep_covered">Covered: with no battery restrictions, One UI never puts job-finder to sleep, so it doesn\'t even list it under Never sleeping apps.</string>
     <string name="setup_bubbles">Allow bubbles</string>
-    <string name="setup_bubbles_hint">So a question or a confirmation can open as a floating bubble over what you\'re doing: choose \"All conversations can bubble\".</string>
+    <string name="setup_bubbles_hint">So a question or a confirmation can open as a floating bubble over what you\'re doing: choose \"All\" (\"All conversations can bubble\" on some phones).</string>
     <string name="setup_bubbles_samsung">Samsung also needs floating notifications set to Bubbles (it starts on Smart pop-up view): Settings → Notifications → Advanced settings → Floating notifications → Bubbles.\n(In Spanish: Ajustes → Notificaciones → Configuración avanzada → Notificaciones flotantes → Burbujas.)</string>
     <string name="setup_connected">Turn off \"Connected\"</string>
     <string name="setup_connected_hint">Hides the always-there notification; the connection keeps running.</string>

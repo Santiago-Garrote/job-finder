@@ -4,7 +4,6 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
@@ -93,12 +92,11 @@ class BubbleActivity : AppCompatActivity() {
         // Edge to edge: keep the page clear of the status and navigation bars and of the keyboard.
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime() or WindowInsetsCompat.Type.displayCutout())
-            v.setPadding(bars.left, if (supportActionBar?.isShowing == true) 0 else bars.top, bars.right, bars.bottom)
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
             WindowInsetsCompat.CONSUMED
         }
+        // No title bar (Theme.JobFinder.Bubble): in a bubble or full screen, the page names itself.
         setContentView(FrameLayout(this).apply { addView(root) })
-        // In a bubble the page is the whole window; full screen, the title bar names it.
-        if (Build.VERSION.SDK_INT >= 31 && isLaunchedFromBubble) supportActionBar?.hide()
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {

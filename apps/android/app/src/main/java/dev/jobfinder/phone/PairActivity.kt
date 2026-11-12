@@ -60,7 +60,7 @@ class PairActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
         }
-        setContentView(ScrollView(this).apply {
+        setContentWithBars(ScrollView(this).apply {
             addView(LinearLayout(this@PairActivity).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(pad, pad, pad, pad)

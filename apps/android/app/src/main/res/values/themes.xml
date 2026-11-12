@@ -2,7 +2,12 @@
 <resources>
     <color name="brand">#2F5BD3</color>
 
-    <style name="Theme.JobFinder" parent="Theme.AppCompat.DayNight.DarkActionBar">
+    <!--
+      No action bar from the theme: drawn edge to edge (enforced from Android 15), it would cover
+      the top of the content. Screens put their own toolbar in their layout (Bars.kt); a bubble
+      page has none (its page names itself).
+    -->
+    <style name="Theme.JobFinder" parent="Theme.AppCompat.DayNight.NoActionBar">
         <item name="colorPrimary">@color/brand</item>
         <item name="colorPrimaryDark">@color/brand</item>
         <item name="colorAccent">@color/brand</item>
