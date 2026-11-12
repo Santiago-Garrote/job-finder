@@ -3,17 +3,18 @@ package dev.jobfinder.phone
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
-import android.text.InputType
 import android.view.View
-import android.widget.Button
+import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
 import android.widget.EditText
-import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import com.google.android.material.color.MaterialColors
+import com.google.android.material.textfield.TextInputLayout
 import dev.jobfinder.phone.proto.PairingException
 import dev.jobfinder.phone.proto.normalizeBase
 import dev.jobfinder.phone.proto.pair
+import com.google.android.material.R as M
 
 /**
  * Pairing: `jobfinder://pair?url=<PHONE_URL>&code=<code>` from the QR code in Settings →
@@ -21,54 +22,33 @@ import dev.jobfinder.phone.proto.pair
  * phone's token; then the one-time setup, and the connection starts.
  */
 class PairActivity : AppCompatActivity() {
+    private lateinit var root: View
     private lateinit var url: EditText
     private lateinit var code: EditText
-    private lateinit var pairButton: Button
+    private lateinit var urlLayout: TextInputLayout
+    private lateinit var codeLayout: TextInputLayout
+    private lateinit var pairButton: View
+    private lateinit var progress: View
     private lateinit var message: TextView
-    private lateinit var form: View
-    private lateinit var after: LinearLayout
     private var setup: Setup? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         title = getString(R.string.pair_title)
-        val pad = dp(this, 16)
-        url = EditText(this).apply {
-            hint = getString(R.string.pair_server_hint)
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-            setText(Hub.store.url ?: "")
+        root = setContentWithBars(R.layout.activity_pair)
+        url = root.findViewById(R.id.url)
+        code = root.findViewById(R.id.code)
+        urlLayout = root.findViewById(R.id.url_layout)
+        codeLayout = root.findViewById(R.id.code_layout)
+        pairButton = root.findViewById(R.id.pair)
+        progress = root.findViewById(R.id.progress)
+        message = root.findViewById(R.id.message)
+        url.setText(Hub.store.url ?: "")
+        pairButton.setOnClickListener { startPairing() }
+        code.setOnEditorActionListener { _, action, _ ->
+            if (action == EditorInfo.IME_ACTION_GO) startPairing()
+            action == EditorInfo.IME_ACTION_GO
         }
-        code = EditText(this).apply {
-            hint = getString(R.string.pair_code_hint)
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
-        }
-        pairButton = Button(this).apply {
-            text = getString(R.string.pair_button)
-            setOnClickListener { startPairing() }
-        }
-        message = TextView(this)
-        form = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(TextView(this@PairActivity).apply {
-                text = getString(R.string.pair_intro)
-            })
-            addView(url)
-            addView(code)
-            addView(pairButton)
-        }
-        after = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            visibility = View.GONE
-        }
-        setContentWithBars(ScrollView(this).apply {
-            addView(LinearLayout(this@PairActivity).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(pad, pad, pad, pad)
-                addView(form)
-                addView(message)
-                addView(after)
-            })
-        })
         handle(intent)
     }
 
@@ -98,24 +78,36 @@ class PairActivity : AppCompatActivity() {
         if (url.text.isNotBlank() && code.text.isNotBlank()) startPairing()
     }
 
+    /** What's under the form: progress, or what went wrong (null hides it). */
+    private fun say(text: String?, error: Boolean = false) {
+        message.text = text ?: ""
+        message.visibility = if (text == null) View.GONE else View.VISIBLE
+        message.setTextColor(MaterialColors.getColor(message, if (error) androidx.appcompat.R.attr.colorError else M.attr.colorOnSurfaceVariant))
+    }
+
     private fun startPairing() {
         val base = normalizeBase(url.text.toString())
         val c = code.text.toString().trim()
+        urlLayout.error = null
+        codeLayout.error = null
+        say(null)
         if (!base.startsWith("http://", ignoreCase = true) && !base.startsWith("https://", ignoreCase = true)) {
-            message.text = getString(R.string.pair_bad_url)
+            urlLayout.error = getString(R.string.pair_bad_url)
             return
         }
         if (c.isEmpty()) {
-            message.text = getString(R.string.pair_no_code)
+            codeLayout.error = getString(R.string.pair_no_code)
             return
         }
         pairButton.isEnabled = false
-        message.text = getString(R.string.pair_pairing)
+        progress.visibility = View.VISIBLE
+        say(getString(R.string.pair_pairing))
         val device = "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}"
         Thread {
             val result = runCatching { pair(ConnectionService.http, base, c, device) }
             runOnUiThread {
                 pairButton.isEnabled = true
+                progress.visibility = View.GONE
                 result.onSuccess { paired ->
                     // A phone pairs with one server: whatever was there before goes.
                     if (Hub.store.paired) Hub.unpair()
@@ -124,26 +116,27 @@ class PairActivity : AppCompatActivity() {
                     showSetup(paired.server.ifEmpty { base })
                 }
                 result.onFailure { e ->
-                    message.text = if (e is PairingException) e.message else getString(R.string.pair_unreachable, base, e.message ?: e.javaClass.simpleName)
+                    say(
+                        if (e is PairingException) e.message else getString(R.string.pair_unreachable, base, e.message ?: e.javaClass.simpleName),
+                        error = true,
+                    )
                 }
             }
         }.start()
     }
 
     private fun showSetup(server: String) {
-        form.visibility = View.GONE
-        message.text = getString(R.string.pair_done, server)
-        after.removeAllViews()
+        root.findViewById<View>(R.id.form).visibility = View.GONE
+        root.findViewById<TextView>(R.id.done_title).text = getString(R.string.pair_done_title, server)
+        val rows = root.findViewById<ViewGroup>(R.id.setup_rows)
+        rows.removeAllViews()
         val s = Setup(this)
         setup = s
-        after.addView(s.view(this))
-        after.addView(Button(this).apply {
-            text = getString(R.string.pair_finish)
-            setOnClickListener {
-                startActivity(Intent(this@PairActivity, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP))
-                finish()
-            }
-        })
-        after.visibility = View.VISIBLE
+        rows.addView(s.view(this))
+        root.findViewById<View>(R.id.finish).setOnClickListener {
+            startActivity(Intent(this@PairActivity, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP))
+            finish()
+        }
+        root.findViewById<View>(R.id.after).visibility = View.VISIBLE
     }
 }

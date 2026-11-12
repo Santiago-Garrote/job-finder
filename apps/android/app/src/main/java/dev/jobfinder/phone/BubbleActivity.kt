@@ -14,17 +14,20 @@ import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewFeature
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.color.MaterialColors
 import dev.jobfinder.phone.proto.Note
 import dev.jobfinder.phone.proto.resolveUrl
 import dev.jobfinder.phone.proto.sameOrigin
@@ -44,7 +47,7 @@ class BubbleActivity : AppCompatActivity() {
     private lateinit var noteId: String
     private var web: WebView? = null
     private lateinit var message: TextView
-    private lateinit var retry: Button
+    private lateinit var retry: MaterialButton
     private var base: String? = null
 
     private val onRemoved: (String) -> Unit = { id -> if (id == noteId) runOnUiThread { finish() } }
@@ -59,15 +62,19 @@ class BubbleActivity : AppCompatActivity() {
         title = intent.getStringExtra(TITLE) ?: getString(R.string.app_name)
 
         message = TextView(this).apply {
-            setPadding(dp(context, 16), dp(context, 16), dp(context, 16), dp(context, 8))
+            setPadding(dp(context, 24), dp(context, 24), dp(context, 24), dp(context, 16))
+            setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyLarge)
+            setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurface))
             visibility = View.GONE
         }
-        retry = Button(this).apply {
+        retry = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonTonalStyle).apply {
             text = getString(R.string.bubble_retry)
             visibility = View.GONE
             setOnClickListener { load(href) }
         }
         val webView = WebView(this).apply {
+            // The page's own background while it loads, not a white flash in the dark.
+            setBackgroundColor(ContextCompat.getColor(context, R.color.page_background))
             settings.javaScriptEnabled = true
             settings.allowFileAccess = false
             settings.allowContentAccess = false
@@ -85,7 +92,7 @@ class BubbleActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             addView(message)
             addView(retry, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                marginStart = dp(context, 16)
+                marginStart = dp(context, 24)
             })
             addView(webView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         }
@@ -96,6 +103,7 @@ class BubbleActivity : AppCompatActivity() {
             WindowInsetsCompat.CONSUMED
         }
         // No title bar (Theme.JobFinder.Bubble): in a bubble or full screen, the page names itself.
+        enableEdgeToEdge()
         setContentView(FrameLayout(this).apply { addView(root) })
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {

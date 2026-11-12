@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="you">Tú</string>
 
     <string name="channel_needs_you">Te necesita</string>
@@ -31,19 +31,31 @@
 
     <string name="main_notes">Notas</string>
     <string name="main_setup">Configuración</string>
+    <string name="main_setup_progress" tools:ignore="PluralsCandidate">%1$d de %2$d listos</string>
+    <string name="main_setup_all_done">Todo listo</string>
+    <string name="main_setup_show">Mostrar configuración</string>
+    <string name="main_setup_hide">Ocultar configuración</string>
     <string name="main_reconnect">Reconectar ahora</string>
     <string name="main_unpair">Desvincular</string>
-    <string name="main_not_paired">Sin vincular. En job-finder, abre Settings → Phone → Pair a phone y escanea el código con la cámara, o:</string>
+    <string name="main_not_paired_title">Sin vincular</string>
+    <string name="main_not_paired">En job-finder, abre Settings → Phone → Pair a phone y escanea el código con la cámara de este teléfono. O escribe el servidor y el código que aparecen debajo.</string>
     <string name="main_enter_code">Ingresar servidor y código</string>
+    <string name="main_nothing_title">Todo al día</string>
     <string name="main_nothing">Nada te necesita.</string>
-    <string name="main_server">Servidor: %1$s</string>
-    <string name="main_last_message">Último mensaje: %1$s</string>
+    <string name="main_last_message">Último mensaje %1$s</string>
     <string name="main_unpair_title">¿Desvincular?</string>
     <string name="main_unpair_message">Este teléfono olvida el servidor y deja de recibir notas. Quítalo también en Settings → Phone.</string>
     <string name="cancel">Cancelar</string>
+    <string name="status_connected">Conectado</string>
+    <string name="status_connecting">Conectando…</string>
+    <string name="status_offline">Sin conexión</string>
+    <string name="status_stopped">No conectado</string>
+    <string name="status_removed">Se quitó en el servidor: vuelve a vincularlo.</string>
+    <string name="done">Listo</string>
 
     <string name="pair_title">Vincular con job-finder</string>
-    <string name="pair_server_hint">Servidor, p. ej. https://home.tailnet.ts.net/phone</string>
+    <string name="pair_heading">Conecta este teléfono</string>
+    <string name="pair_server">Dirección del servidor</string>
     <string name="pair_code_hint">Código de vinculación</string>
     <string name="pair_button">Vincular</string>
     <string name="pair_intro">Escanea con la cámara el código de Settings → Phone en job-finder, o escribe el servidor y el código que aparecen debajo.</string>
@@ -51,6 +63,7 @@
     <string name="pair_no_code">Escribe el código de vinculación que aparece en Settings → Phone.</string>
     <string name="pair_pairing">Vinculando…</string>
     <string name="pair_unreachable">No se pudo conectar con %1$s: %2$s</string>
-    <string name="pair_done">Vinculado con %1$s. Unos ajustes de una sola vez lo mantienen conectado:</string>
+    <string name="pair_done_title">Vinculado con %1$s</string>
+    <string name="pair_done_body">Unos ajustes de una sola vez lo mantienen conectado.</string>
     <string name="pair_finish">Listo</string>
 </resources>

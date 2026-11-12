@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name" translatable="false">job-finder</string>
     <!-- The phone's owner, in a conversation notification with job-finder. -->
     <string name="you">You</string>
@@ -32,24 +32,39 @@
     <string name="bubble_not_paired">Not paired with a server: open job-finder and pair it first.</string>
     <string name="bubble_offline">Couldn\'t reach the server (%1$s).</string>
     <string name="no_app_opens">No app opens %1$s</string>
-
     <!-- The main screen. -->
     <string name="main_notes">Notes</string>
     <string name="main_setup">Setup</string>
+    <!-- The setup section's header: how many steps are done. -->
+    <string name="main_setup_progress" tools:ignore="PluralsCandidate">%1$d of %2$d done</string>
+    <string name="main_setup_all_done">All set</string>
+    <string name="main_setup_show">Show setup</string>
+    <string name="main_setup_hide">Hide setup</string>
     <string name="main_reconnect">Reconnect now</string>
     <string name="main_unpair">Unpair</string>
-    <string name="main_not_paired">Not paired. In job-finder, open Settings → Phone → Pair a phone and scan the code with the camera, or:</string>
+    <string name="main_not_paired_title">Not paired</string>
+    <string name="main_not_paired">In job-finder, open Settings → Phone → Pair a phone and scan the code with this phone\'s camera. Or type the server and code shown under it.</string>
     <string name="main_enter_code">Enter server and code</string>
+    <string name="main_nothing_title">All caught up</string>
     <string name="main_nothing">Nothing needs you.</string>
-    <string name="main_server">Server: %1$s</string>
-    <string name="main_last_message">Last message: %1$s</string>
+    <string name="main_last_message">Last message %1$s</string>
     <string name="main_unpair_title">Unpair?</string>
     <string name="main_unpair_message">This phone forgets the server and stops getting notes. Remove it in Settings → Phone too.</string>
     <string name="cancel">Cancel</string>
+    <!-- The connection, in the main screen's status card. -->
+    <string name="status_connected">Connected</string>
+    <string name="status_connecting">Connecting…</string>
+    <string name="status_offline">Offline</string>
+    <string name="status_stopped">Not connected</string>
+    <string name="status_removed">Removed on the server: pair again.</string>
+    <!-- Content descriptions. -->
+    <string name="done">Done</string>
 
     <!-- Pairing (PairActivity). -->
     <string name="pair_title">Pair with job-finder</string>
-    <string name="pair_server_hint">Server, e.g. https://home.tailnet.ts.net/phone</string>
+    <string name="pair_heading">Connect this phone</string>
+    <string name="pair_server">Server address</string>
+    <string name="pair_server_example" translatable="false">https://home.tailnet.ts.net/phone</string>
     <string name="pair_code_hint">Pairing code</string>
     <string name="pair_button">Pair</string>
     <string name="pair_intro">Scan the code in job-finder\'s Settings → Phone with the camera, or type the server and code shown under it.</string>
@@ -57,6 +72,7 @@
     <string name="pair_no_code">Type the pairing code shown in Settings → Phone.</string>
     <string name="pair_pairing">Pairing…</string>
     <string name="pair_unreachable">Couldn\'t reach %1$s: %2$s</string>
-    <string name="pair_done">Paired with %1$s. A few one-time settings keep it connected:</string>
+    <string name="pair_done_title">Paired with %1$s</string>
+    <string name="pair_done_body">A few one-time settings keep it connected.</string>
     <string name="pair_finish">Done</string>
 </resources>

@@ -54,6 +54,7 @@
             android:documentLaunchMode="always"
             android:exported="false"
             android:resizeableActivity="true"
+            android:theme="@style/Theme.JobFinder.Bubble"
             android:windowSoftInputMode="adjustResize" />
 
         <service
