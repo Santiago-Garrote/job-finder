@@ -42,15 +42,15 @@ the old one uninstalled first.
 1. In job-finder, Settings → Phone → **Pair a phone**, and scan the QR code with the phone's camera
    (it opens `jobfinder://pair?...` in the app). If the camera doesn't offer the app, open the app
    and use **Enter server and code** with the server and code shown under the QR code.
-2. The app pairs and walks through the one-time setup; each row has an **Open** button and shows
-   ✓ once done (they're also on the main screen):
+2. The app pairs and walks through the one-time setup; each row has a tonal **Open** button
+   until it's done, then a check (they're also on the main screen; tapping a row opens its setting):
    - **Allow notifications** (Android 13+).
    - **No battery restrictions**, so Android doesn't put the connection to sleep.
    - **Samsung only: Never sleeping apps** (es: Aplicaciones sin autosuspensión): One UI kills
      background apps beyond stock Android. Once battery restrictions are off, One UI already never
-     puts the app to sleep and even leaves it out of that list, so the row shows ✓ by then.
-     Otherwise it shows `?` with the path, Settings → Battery → Background usage limits → Never
-     sleeping apps (es: Ajustes → Batería → Límites de uso en segundo plano → Aplicaciones sin
+     puts the app to sleep and even leaves it out of that list, so the row shows ✓ (its
+     check) by then. Otherwise it keeps its **Open** button and shows the path, Settings → Battery
+     → Background usage limits → Never sleeping apps (es: Ajustes → Batería → Límites de uso en segundo plano → Aplicaciones sin
      autosuspensión), and **Open** goes to One UI's Battery page.
    - **Allow bubbles**: the app's bubble setting → **All** (✓ when it is). Samsung also needs the
      system-wide floating notification style set to Bubbles: Settings → Notifications → Advanced
@@ -62,10 +62,11 @@ the old one uninstalled first.
 3. Set Tailscale as Android's always-on VPN (Settings → Network → VPN → Tailscale → Always-on), so
    the worker is always reachable.
 
-The main screen shows the server, the connection ("Connected to …", or "Offline (…); retrying in
-N s"), the last message, the notes it holds now, the setup rows, **Reconnect now** and **Unpair**.
-Unpair forgets the server here; remove the phone in Settings → Phone too. A phone removed in
-Settings forgets its pairing by itself at the next ping (close code 4001, or HTTP 401 when it
+The main screen shows a status card (a green, amber or red dot: Connected, Connecting…, or Offline
+with the reason and "retrying in N s"; the server, the last message, **Reconnect now**), the notes it
+holds now as cards (tap one to open its page), and the setup, folded once every step is done.
+**Unpair** is in the toolbar's menu: it forgets the server here; remove the phone in Settings →
+Phone too. A phone removed in Settings forgets its pairing by itself at the next ping (close code 4001, or HTTP 401 when it
 connects).
 
 ## Network
@@ -96,6 +97,7 @@ adb logcat -s JobFinder                             # connection states
 | `ActionReceiver` | A pressed button/reply → `act` (`send` verbatim + `value`), "Sending…" or "Waiting for connection…" at once |
 | `BootReceiver` | Starts the service after a reboot or an app update |
 | `PairActivity`, `MainActivity`, `Setup` | Pairing, status, one-time setup |
+| `res/` | Material 3 (`Theme.Material3.DayNight`), Material You colours where Android has them (`DynamicColors`), else the indigo palette in `values/colors.xml` (which `bubble.ts`'s CSS shares). Layouts in `res/layout`, an adaptive launcher icon with a monochrome layer, `ic_note` for notifications |
 
 Tests: `app/src/test`. `frames.json` is real output of `packages/phone` (its `renderNotes` and
 `handleAct`); regenerate it if the server's notes change. `PhoneServerIT` runs the client against
