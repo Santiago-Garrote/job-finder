@@ -8,3 +8,12 @@ dist
 *.tsbuildinfo
 result
 .direnv
+
+# apps/android
+.gradle/
+.kotlin/
+apps/android/build/
+apps/android/app/build/
+local.properties
+*.keystore
+*.jks
