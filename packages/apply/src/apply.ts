@@ -12,7 +12,7 @@ import { openCompanySite, resolveCompanySite } from "./company.ts";
 import { cvForJob } from "./cv.ts";
 import { openJob, type EasyApplyOutcome, type EasyApplyResult } from "./easy-apply.ts";
 import { handoffFor, UNCONFIRMED } from "./handoff.ts";
-import { recordPendingQuestions } from "./questions.ts";
+import { forgetAnsweredQuestions, recordPendingQuestions } from "./questions.ts";
 import { dbRuleStore } from "./rules.ts";
 import { applicationDir } from "./storage.ts";
 
@@ -108,6 +108,7 @@ export async function applyToJob(db: Db, llm: LlmProvider, jobId: string, opts: 
       await db.update(job).set({ status: "closed" }).where(eq(job.id, jobId));
     }
     if (outcome.status === "needs_attention" && outcome.questions?.length) await recordPendingQuestions(db, outcome.questions, jobId);
+    if (outcome.status !== "logged_out") await forgetAnsweredQuestions(db, existing?.missing, outcome.status === "needs_attention" ? outcome.questions : []);
     // The company's email can beat the page: one matched to this application since this attempt began settles it now.
     if (outcome.status === "needs_attention" && UNCONFIRMED.test(outcome.reason)) {
       const [mail] = await db

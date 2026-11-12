@@ -125,7 +125,9 @@ Rules:
 - Language proficiency: use the languages listed.
 - For choice fields, value must be exactly one of the options given. For number fields, digits only.
 - Yes/no about having a skill or degree: "Yes" only if the facts show it.
-- If unsure, value = null. Leaving a field for the candidate is always acceptable; a false answer is not.`;
+- Open questions about the candidate's work ("Describe a project…", "Tell us about a time…", "How do you use…", "What is the most challenging…", "Do you have knowledge of…" as free text): write the answer as the candidate, in first person and in the question's language, 60–180 words. Build it only from the experiences, bullets, projects and skills above: pick the most relevant real experience, and name the company, technologies and results as the facts state them. Don't add numbers, tools, events or opinions the facts don't contain; describing how a listed technology works is fine, claiming work that isn't listed is not. Lead with professional experience when it fits, projects otherwise. Answer what is asked, confidently, from the strongest relevant facts: no disclaimers, apologies or comments on the candidate's seniority or what they haven't done (leaving something out is honest; volunteering weaknesses only hurts). value = null only when nothing in the facts relates to the question.
+- Something only the candidate can supply (a link to a video or recording, a file, references, a portfolio not in the facts): value = null.
+- Short factual fields: if unsure, value = null. Leaving a field for the candidate is always acceptable; a false answer is not.`;
 
 function facts(p: Profile): string {
   const lines = [
@@ -219,7 +221,8 @@ export async function answerFields(
       ].join("\n"),
       schema: AiAnswers,
       schemaName: "form_answers",
-      maxTokens: 2000,
+      // Room for several written answers.
+      maxTokens: 6000,
     });
     for (const f of rest) {
       const a = res.object.answers.find((x) => x.key === f.key);

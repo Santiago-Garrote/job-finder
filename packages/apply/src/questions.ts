@@ -2,7 +2,7 @@ import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { allIds, IdMaker, Profile } from "@jf/core";
 import { application, pendingQuestion, profile, type Db } from "@jf/db";
-import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { matchScreening } from "./answer.ts";
 import type { UnansweredQuestion } from "./easy-apply.ts";
 import { DOCUMENT_PREFIX, documentsDir } from "./storage.ts";
@@ -26,6 +26,13 @@ export async function recordPendingQuestions(db: Db, questions: UnansweredQuesti
         },
       });
   }
+}
+
+/** Questions an earlier attempt stopped on that this attempt answered by itself: off the list of questions for you. */
+export async function forgetAnsweredQuestions(db: Db, before: string[] | null | undefined, stillMissing: UnansweredQuestion[] = []) {
+  const still = new Set(stillMissing.map((q) => questionKey(q.question)));
+  const answered = (before ?? []).map(questionKey).filter((k) => !still.has(k));
+  if (answered.length) await db.delete(pendingQuestion).where(inArray(pendingQuestion.key, answered));
 }
 
 /**
