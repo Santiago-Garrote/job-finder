@@ -45,11 +45,16 @@ export interface RenderOptions {
   appUrl: string;
 }
 
+/** A note's bubble page on the phone server (bubble.ts). */
+export const bubbleHref = (noteId: string) => `/phone/bubble/${noteId}`;
+/** Tapping the note opens its bubble (a full-screen page on the phone when bubbles are off). */
+const withBubble = (id: string) => ({ bubble: { href: bubbleHref(id) }, tap: "bubble" as const });
+
 const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
 const send = (s: Send) => s as Record<string, unknown>;
 /** A dropdown's real, distinct choices ("on" is a browser default for unlabelled options). */
-const choicesOf = (options: string[]) => [...new Set(options.map((o) => o.trim()).filter((o) => o && o !== "on"))];
-const hostOf = (url: string | null) => {
+export const choicesOf = (options: string[]) => [...new Set(options.map((o) => o.trim()).filter((o) => o && o !== "on"))];
+export const hostOf = (url: string | null) => {
   try {
     return url ? new URL(url).hostname : "";
   } catch {
@@ -57,9 +62,17 @@ const hostOf = (url: string | null) => {
   }
 };
 
+/** What answering a question sends: a button's carries its value, a reply box's comes typed. */
+export const answerSend = (questionId: string, value?: string) =>
+  send({ do: "answer", note: `question:${questionId}`, question: questionId, ...(value === undefined ? {} : { value }) });
+
+/** What an application's button sends; `kind` is its note's (confirm, manual, captcha…). */
+export const applicationSend = (kind: string, d: "confirm" | "retry" | "handoff" | "submitted", applicationId: string) =>
+  send({ do: d, note: `${kind}:${applicationId}`, application: applicationId });
+
 export function questionNote(q: QuestionRow, o: RenderOptions): Note {
   const id = `question:${q.id}`;
-  const answer = (value?: string) => send({ do: "answer", note: id, question: q.id, ...(value === undefined ? {} : { value }) });
+  const answer = (value?: string) => answerSend(q.id, value);
   const where = `${o.appUrl}/applications`;
   const asked = `asked ${q.timesAsked === 1 ? "once" : `${q.timesAsked} times`}`;
   const choices = choicesOf(q.options);
@@ -83,7 +96,8 @@ export function questionNote(q: QuestionRow, o: RenderOptions): Note {
     title: cut(q.company ? `${q.company}: ${q.question}` : q.question, 120),
     body: [q.jobTitle, asked].filter(Boolean).join(" · ") + (q.kind === "file" ? " · needs a file" : ""),
     actions,
-    tap: { url: where },
+    // The bubble has the whole question, who asks it, and a dropdown or a text box.
+    ...withBubble(id),
   };
 }
 
@@ -92,7 +106,7 @@ export function handoffNote(a: HandoffRow, o: RenderOptions): Note | null {
   const h = a.handoff;
   if (h.kind === "questions") return null;
   const page = `${o.appUrl}/applications/${a.id}`;
-  const app = (d: "confirm" | "retry" | "handoff" | "submitted") => send({ do: d, note: `${h.kind}:${a.id}`, application: a.id });
+  const app = (d: "confirm" | "retry" | "handoff" | "submitted") => applicationSend(h.kind, d, a.id);
   const base = { id: `${h.kind}:${a.id}`, channel: "needs-you" as const, tap: { url: page } };
   const host = hostOf(h.url);
 
@@ -100,6 +114,8 @@ export function handoffNote(a: HandoffRow, o: RenderOptions): Note | null {
     case "confirm":
       return {
         ...base,
+        // The bubble shows what was sent, with the same two buttons.
+        ...withBubble(base.id),
         title: `${a.company}: did it go through?`,
         body: cut(`${a.title}: submit was pressed but ${host || "the site"} never confirmed it.`, 300),
         actions: [
@@ -141,9 +157,11 @@ export function newsNote(n: NewsRow): Note {
   if (n.kind === "test") {
     return {
       ...base,
+      ...withBubble(id),
       actions: [
         { label: "Got it", send: dismiss },
         ...(n.note.status ? [] : [{ label: "Reply…", input: { placeholder: "Say something" }, send: send({ do: "test", note: id, news: n.id }) }]),
+        { label: "Bubble", open: "bubble" as const },
       ],
       ...(n.note.status ? { status: n.note.status } : {}),
     };

@@ -22,14 +22,19 @@ import {
   updatePhoneNews,
   type Db,
 } from "@jf/db";
-import { desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
 import type { PhoneOps } from "./actions.ts";
+import type { ApplicationDetail, QuestionDetail } from "./bubble.ts";
 import { renderNotes, type NoteSources, type RenderOptions } from "./notes.ts";
 import type { Note } from "./protocol.ts";
 
 export interface PhoneBackend {
   sources(): Promise<NoteSources>;
   ops: PhoneOps;
+  /** What a bubble page shows beyond its note: the whole question and the jobs asking it. */
+  question(id: string): Promise<QuestionDetail | null>;
+  /** An application as its bubble shows it: the job and what was sent. */
+  application(id: string): Promise<ApplicationDetail | null>;
   /** A pairing code → a new device and its token, or null. */
   pair(code: string, name: string): Promise<{ id: string; token: string } | null>;
   /** The device a token belongs to; null once it's removed. */
@@ -72,6 +77,50 @@ export async function loadNoteSources(db: Db): Promise<NoteSources> {
   };
 }
 
+const questionKey = (q: string) => q.toLowerCase().replace(/\s+/g, " ").trim();
+
+export async function loadQuestion(db: Db, id: string): Promise<QuestionDetail | null> {
+  const [q] = await db
+    .select({
+      id: pendingQuestion.id,
+      question: pendingQuestion.question,
+      kind: pendingQuestion.kind,
+      options: pendingQuestion.options,
+      timesAsked: pendingQuestion.timesAsked,
+      jobTitle: job.title,
+      company: job.company,
+    })
+    .from(pendingQuestion)
+    .leftJoin(job, eq(pendingQuestion.lastJobId, job.id))
+    .where(eq(pendingQuestion.id, id));
+  if (!q) return null;
+  // The applications stopped on it (as the web app's application page matches them).
+  const waiting = await db
+    .select({ missing: application.missing, title: job.title, company: job.company })
+    .from(application)
+    .innerJoin(job, eq(job.id, application.jobId))
+    .where(and(eq(application.status, "needs_attention"), isNotNull(application.missing)));
+  const key = questionKey(q.question);
+  const askers = waiting.filter((a) => a.missing?.some((m) => questionKey(m) === key)).map(({ title, company }) => ({ title, company }));
+  return { ...q, askers };
+}
+
+export async function loadApplication(db: Db, id: string): Promise<ApplicationDetail | null> {
+  const [a] = await db
+    .select({ id: application.id, title: job.title, company: job.company, url: job.url, answers: application.answers, handoff: application.handoff })
+    .from(application)
+    .innerJoin(job, eq(job.id, application.jobId))
+    .where(eq(application.id, id));
+  if (!a) return null;
+  return {
+    id: a.id,
+    title: a.title,
+    company: a.company,
+    url: a.handoff?.url ?? a.url,
+    answers: (a.answers ?? []).map(({ question, answer }) => ({ question, answer })),
+  };
+}
+
 /** Every note that should be on the phone now. */
 export async function openNotes(db: Db, o: RenderOptions): Promise<Note[]> {
   return renderNotes(await loadNoteSources(db), o);
@@ -80,6 +129,8 @@ export async function openNotes(db: Db, o: RenderOptions): Promise<Note[]> {
 export function dbBackend(db: Db): PhoneBackend {
   return {
     sources: () => loadNoteSources(db),
+    question: (id) => loadQuestion(db, id),
+    application: (id) => loadApplication(db, id),
     ops: {
       answer: (id, value) => answerPendingQuestion(db, id, value),
       confirm: (id) => confirmSubmitted(db, id, "you"),

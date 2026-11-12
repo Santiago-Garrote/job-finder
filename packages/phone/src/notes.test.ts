@@ -30,6 +30,8 @@ describe("question notes", () => {
       { label: "No", send: { do: "answer", note: "question:7f3a", question: "7f3a", value: "No" } },
       { label: "Other…", input: { placeholder: "Your answer" }, send: { do: "answer", note: "question:7f3a", question: "7f3a" } },
     ]);
+    // Tapping it opens its bubble: the whole question and a form.
+    expect(n).toMatchObject({ bubble: { href: "/phone/bubble/question:7f3a" }, tap: "bubble" });
   });
 
   it("more choices, or none: one reply box, with the choices as smart replies", () => {
@@ -51,7 +53,7 @@ describe("question notes", () => {
 describe("handoff notes", () => {
   it("confirm: it went through, or it didn't", () => {
     const n = handoffNote(handoff("confirm"), o)!;
-    expect(n).toMatchObject({ id: "confirm:app1", title: "Acme: did it go through?", tap: { url: "http://jf.local/applications/app1" } });
+    expect(n).toMatchObject({ id: "confirm:app1", title: "Acme: did it go through?", bubble: { href: "/phone/bubble/confirm:app1" }, tap: "bubble" });
     expect(n.body).toContain("jobs.acme.com");
     expect(n.actions.map((a) => a.send)).toEqual([
       { do: "confirm", note: "confirm:app1", application: "app1" },
@@ -68,9 +70,13 @@ describe("handoff notes", () => {
     const asked = handoffNote(handoff("captcha", { state: "requested" }), o)!;
     expect(asked.status).toBe("Opening on the computer…");
     expect(asked.actions.map((a) => a.label)).toEqual(["Details"]);
+    // No bubble until the phone can show the worker's browser (phase 4).
+    expect(asked).toMatchObject({ tap: { url: "http://jf.local/applications/app1" } });
+    expect(asked.bubble).toBeUndefined();
   });
 
   it("manual: open the site, then say it's done", () => {
+    expect(handoffNote(handoff("manual"), o)!.bubble).toBeUndefined();
     expect(handoffNote(handoff("manual"), o)!.actions).toEqual([
       { label: "Open", open: { url: "https://jobs.acme.com/1" } },
       { label: "Done", send: { do: "submitted", note: "manual:app1", application: "app1" } },
@@ -94,9 +100,11 @@ describe("news and test notes", () => {
 
   it("a test note takes a reply and then shows it", () => {
     const fresh = newsNote({ id: "t1", kind: "test", note: { title: "Test", body: "Hi" } });
-    expect(fresh.actions.map((a) => a.label)).toEqual(["Got it", "Reply…"]);
+    expect(fresh.actions.map((a) => a.label)).toEqual(["Got it", "Reply…", "Bubble"]);
+    expect(fresh).toMatchObject({ bubble: { href: "/phone/bubble/test:t1" }, tap: "bubble" });
+    expect(fresh.actions[2]).toEqual({ label: "Bubble", open: "bubble" });
     const replied = newsNote({ id: "t1", kind: "test", note: { title: "Test", body: "Hi", status: "You said: hey" } });
-    expect(replied).toMatchObject({ status: "You said: hey", actions: [{ label: "Got it" }] });
+    expect(replied).toMatchObject({ status: "You said: hey", actions: [{ label: "Got it" }, { label: "Bubble" }] });
   });
 
   it("all together, in order", () => {

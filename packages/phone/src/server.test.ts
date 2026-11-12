@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { WebSocket } from "ws";
-import type { NoteSources, QuestionRow } from "./notes.ts";
+import type { HandoffRow, NoteSources, QuestionRow } from "./notes.ts";
 import type { ServerFrame } from "./protocol.ts";
 import { startPhoneServer, type PhoneServer } from "./server.ts";
 import type { PhoneBackend } from "./store.ts";
@@ -14,22 +14,38 @@ function fakeBackend() {
   const devices = new Map<string, { id: string; name: string }>();
   let code: string | null = "ABCD2345";
   const touched: string[] = [];
+  const settle = (id: string) => (sources.handoffs = sources.handoffs.filter((h) => h.id !== id));
+  const answers: string[] = [];
   const backend: PhoneBackend = {
     sources: async () => structuredClone(sources),
+    question: async (id) => {
+      const q = sources.questions.find((x) => x.id === id);
+      return q ? { ...q, askers: [{ title: "Engineer", company: "Acme" }, { title: "Designer", company: "Initech" }] } : null;
+    },
+    application: async (id) => {
+      const a = sources.handoffs.find((x) => x.id === id);
+      return a ? { id, title: a.title, company: a.company, url: a.handoff.url, answers: [{ question: "Email", answer: "me@example.com" }] } : null;
+    },
     ops: {
-      answer: async (id) => {
+      answer: async (id, value) => {
+        if (!sources.questions.some((q) => q.id === id)) throw new Error("That question was already answered.");
+        answers.push(`${id}=${value}`);
         sources.questions = sources.questions.filter((q) => q.id !== id);
         return { requeued: 0 };
       },
-      confirm: async () => true,
-      retry: async () => {},
+      confirm: async (id) => (settle(id), true),
+      retry: async (id) => void settle(id),
       handoff: async () => true,
       submitted: async () => {},
       dismiss: async (id) => {
         sources.news = sources.news.filter((n) => n.id !== id);
         return true;
       },
-      reply: async () => true,
+      reply: async (id, status) => {
+        const n = sources.news.find((x) => x.id === id);
+        if (n) n.note = { ...n.note, status };
+        return !!n;
+      },
     },
     pair: async (c, name) => {
       if (c !== code) return null;
@@ -42,7 +58,7 @@ function fakeBackend() {
     touch: async (id) => void touched.push(id),
     prune: async () => {},
   };
-  return { backend, sources, devices, touched };
+  return { backend, sources, devices, touched, answers };
 }
 
 const question = (id: string, text = "Willing to relocate?"): QuestionRow => ({
@@ -219,5 +235,184 @@ describe("phone server", () => {
     phone.send({ t: "hello", v: 1 });
     expect((await phone.next("sync")).notes).toEqual([]);
     phone.ws.close();
+  });
+});
+
+describe("bubbles", () => {
+  const confirmRow = (id: string): HandoffRow => ({
+    id,
+    title: "Backend Engineer",
+    company: "Acme",
+    handoff: { kind: "confirm", url: "https://jobs.acme.com/1", note: "", state: "waiting", at: "2026-11-12T10:00:00Z" },
+  });
+
+  async function bubbleServer() {
+    const s = await start();
+    s.devices.set("tok-secret", { id: "dev", name: "Pixel" });
+    const base = `http://127.0.0.1:${s.port}`;
+    const page = (noteId: string, headers: Record<string, string> = { cookie: "theme=dark; jf_phone=tok-secret" }) =>
+      fetch(`${base}/phone/bubble/${encodeURIComponent(noteId)}`, { headers });
+    return { ...s, base, page };
+  }
+
+  /** A bubble page's socket: the fragments it gets, and a way to wait for the next one. */
+  function bubbleSocket(port: number, noteId: string, headers: Record<string, string> = { cookie: "jf_phone=tok-secret" }) {
+    const got: string[] = [];
+    let read = 0;
+    const waiters: ((f: string) => void)[] = [];
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/phone/bubble/${encodeURIComponent(noteId)}/ws`, { headers });
+    ws.on("message", (data) => {
+      got.push(data.toString());
+      const w = waiters.shift();
+      if (w) w(got[read++]!);
+    });
+    const next = () =>
+      new Promise<string>((resolve, reject) => {
+        if (read < got.length) return resolve(got[read++]!);
+        const timer = setTimeout(() => reject(new Error(`no fragment; got ${JSON.stringify(got)}`)), 3000);
+        waiters.push((f) => (clearTimeout(timer), resolve(f)));
+      });
+    const opened = new Promise<void>((resolve, reject) => {
+      ws.once("open", () => resolve());
+      ws.once("unexpected-response", (_req, res) => reject(new Error(`HTTP ${res.statusCode}`)));
+      ws.once("error", reject);
+    });
+    // As htmx's WebSocket extension sends a form: its fields, plus HEADERS.
+    const submit = (send: Record<string, unknown>, value?: string) =>
+      ws.send(JSON.stringify({ send: JSON.stringify(send), ...(value === undefined ? {} : { value }), HEADERS: { "HX-Request": "true" } }));
+    return { ws, got, next, opened, submit };
+  }
+
+  it("the page needs the token, as the app's cookie or the bearer header, and never shows it", async () => {
+    const s = await bubbleServer();
+    s.sources.questions.push(question("q1"));
+    const res = await s.page("question:q1");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("text/html; charset=utf-8");
+    expect(res.headers.get("content-security-policy")).toContain("script-src 'self'");
+    const body = await res.text();
+    expect(body).toContain("Willing to relocate?");
+    expect(body).not.toContain("tok-secret");
+    expect((await s.page("question:q1", { authorization: "Bearer tok-secret" })).status).toBe(200);
+    expect((await s.page("question:q1", {})).status).toBe(401);
+    expect((await s.page("question:q1", { cookie: "jf_phone=nope" })).status).toBe(401);
+    expect((await fetch(`${s.base}/phone/bubble/a/b`)).status).toBe(404);
+
+    await expect(bubbleSocket(s.port, "question:q1", {}).opened).rejects.toThrow("401");
+    await expect(bubbleSocket(s.port, "question:q1", { authorization: "Bearer nope" }).opened).rejects.toThrow("401");
+    // Another site's page can't use the phone's cookie.
+    await expect(bubbleSocket(s.port, "question:q1", { cookie: "jf_phone=tok-secret", origin: "https://evil.example" }).opened).rejects.toThrow("403");
+    const ok = bubbleSocket(s.port, "question:q1", { cookie: "jf_phone=tok-secret", origin: s.base });
+    await ok.opened;
+    ok.ws.close();
+  });
+
+  it("serves htmx, its WebSocket extension, the CSS and the script with their types", async () => {
+    const s = await bubbleServer();
+    for (const [file, type, sample] of [
+      ["htmx.min.js", "text/javascript; charset=utf-8", "htmx"],
+      ["ws.js", "text/javascript; charset=utf-8", "ws-connect"],
+      ["bubble.css", "text/css; charset=utf-8", "prefers-color-scheme"],
+      ["bubble.js", "text/javascript; charset=utf-8", "JobFinder.done"],
+    ] as const) {
+      const res = await fetch(`${s.base}/phone/static/${file}`);
+      expect(res.status, file).toBe(200);
+      expect(res.headers.get("content-type")).toBe(type);
+      expect(await res.text()).toContain(sample);
+    }
+    for (const bad of ["nope.js", "..%2Fserver.ts", "constructor", "toString"]) {
+      expect((await fetch(`${s.base}/phone/static/${bad}`)).status, bad).toBe(404);
+    }
+  });
+
+  it("an answer from the bubble: saved, the note settled then removed on the phone, and the page done", async () => {
+    const s = await bubbleServer();
+    s.sources.questions.push(question("q1"));
+    const phone = connect(s.port, "tok-secret");
+    await phone.opened;
+    phone.send({ t: "hello", v: 1 });
+    await phone.next("sync");
+
+    const b = bubbleSocket(s.port, "question:q1");
+    await b.opened;
+    b.submit({ do: "answer", note: "question:q1", question: "q1" }, "Yes");
+    const done = await b.next();
+    expect(done).toContain('<div id="page" hx-swap-oob="true" data-done="1">');
+    expect(done).toContain("✅ Saved: Yes");
+    expect(s.answers).toEqual(["q1=Yes"]);
+    // The phone: as from the notification (minus the result: it didn't ask), settled, then gone.
+    expect((await phone.next("show")).note).toMatchObject({ id: "question:q1", status: "✅ Saved: Yes", actions: [] });
+    expect(await phone.next("remove")).toEqual({ t: "remove", id: "question:q1" });
+    expect(phone.frames.some((f) => f.t === "result")).toBe(false);
+    // Its own answer only, not the loop's "done" as well.
+    await new Promise((r) => setTimeout(r, 150));
+    expect(b.got).toHaveLength(1);
+    b.ws.close();
+    phone.ws.close();
+  });
+
+  it("an action that fails, or isn't the page's note, answers with the error and changes nothing", async () => {
+    const s = await bubbleServer();
+    s.sources.questions.push(question("q1"));
+    const b = bubbleSocket(s.port, "question:q1");
+    await b.opened;
+    b.submit({ do: "answer", note: "question:q1", question: "q1" }, "   ");
+    expect(await b.next()).toBe('<p id="error" class="error" role="alert" hx-swap-oob="true">Write an answer first.</p>');
+    b.submit({ do: "dismiss", note: "news:n1", news: "n1" });
+    expect(await b.next()).toContain("That isn&#39;t this note&#39;s.");
+    b.ws.send("not json");
+    expect(await b.next()).toContain("couldn&#39;t be read");
+    b.submit({ do: "launch", note: "question:q1" });
+    expect(await b.next()).toContain("Unknown action");
+    expect(s.answers).toEqual([]);
+    b.ws.close();
+  });
+
+  it("confirm: the page has what was sent and both buttons; It went through settles it", async () => {
+    const s = await bubbleServer();
+    s.sources.handoffs.push(confirmRow("app1"));
+    const body = await (await s.page("confirm:app1")).text();
+    expect(body).toContain("Did it go through?");
+    expect(body).toContain("me@example.com");
+    expect(body).toContain("It went through");
+    expect(body).toContain("It didn&#39;t");
+    const b = bubbleSocket(s.port, "confirm:app1");
+    await b.opened;
+    b.submit({ do: "confirm", note: "confirm:app1", application: "app1" });
+    const done = await b.next();
+    expect(done).toContain("data-done");
+    expect(done).toContain("✅ Marked sent");
+    b.ws.close();
+  });
+
+  it("test: a reply updates the page in place; Got it closes it", async () => {
+    const s = await bubbleServer();
+    s.sources.news.push({ id: "t1", kind: "test", note: { title: "Test from Settings", body: "Hi" } });
+    const page = await (await s.page("test:t1")).text();
+    expect(page).toContain('ws-connect="/phone/bubble/test%3At1/ws"');
+    expect(page).toContain('placeholder="Say something"');
+    const b = bubbleSocket(s.port, "test:t1");
+    await b.opened;
+    b.submit({ do: "test", note: "test:t1", news: "t1" }, "<b>hey</b>");
+    const updated = await b.next();
+    expect(updated).toContain("You said: &lt;b&gt;hey&lt;/b&gt;");
+    expect(updated).not.toContain("data-done");
+    expect(updated).not.toContain("Say something");
+    b.submit({ do: "dismiss", note: "test:t1", news: "t1" });
+    expect(await b.next()).toContain("data-done");
+    b.ws.close();
+  });
+
+  it("done somewhere else: an open bubble is told, and a page for a gone note is done at once", async () => {
+    const s = await bubbleServer();
+    s.sources.questions.push(question("q1"));
+    const b = bubbleSocket(s.port, "question:q1");
+    await b.opened;
+    await server!.check();
+    s.sources.questions = [];
+    // The loop runs while a bubble is open, phone or not.
+    expect(await b.next()).toContain("data-done");
+    expect(await (await s.page("question:q1")).text()).toContain("data-done");
+    b.ws.close();
   });
 });
