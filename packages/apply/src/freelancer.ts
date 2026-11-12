@@ -407,7 +407,7 @@ export async function requeueBids(db: Db, opts: { dryRun: boolean }): Promise<nu
       sql`${application.id} in (
         select a.id from ${application} a join ${job} j on j.id = a.job_id
         where j.source = 'freelancer'
-          and coalesce(j.posted_at, j.discovered_at) > now() - make_interval(days => ${FRESH_DAYS})
+          and coalesce(j.posted_at, j.created_at) > now() - make_interval(days => ${FRESH_DAYS})
           and ((a.status = 'failed' and a.attempts < 3 and a.last_attempt_at < now() - make_interval(mins => 30 * a.attempts))
             or (a.status = 'in_progress' and a.last_attempt_at < now() - interval '15 minutes')
             or (a.status = 'dry_run' and ${!opts.dryRun}))
