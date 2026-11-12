@@ -1,0 +1,216 @@
+[
+  {
+    "t": "hello",
+    "v": 1,
+    "server": "homebox"
+  },
+  {
+    "t": "sync",
+    "notes": [
+      {
+        "id": "question:7f3a",
+        "channel": "needs-you",
+        "title": "Acme: Are you willing to relocate?",
+        "body": "Senior Backend Engineer · asked 3 times",
+        "actions": [
+          {
+            "label": "Yes",
+            "send": {
+              "do": "answer",
+              "note": "question:7f3a",
+              "question": "7f3a",
+              "value": "Yes"
+            }
+          },
+          {
+            "label": "No",
+            "send": {
+              "do": "answer",
+              "note": "question:7f3a",
+              "question": "7f3a",
+              "value": "No"
+            }
+          },
+          {
+            "label": "Other…",
+            "input": {
+              "placeholder": "Your answer"
+            },
+            "send": {
+              "do": "answer",
+              "note": "question:7f3a",
+              "question": "7f3a"
+            }
+          }
+        ],
+        "tap": {
+          "url": "http://localhost:3000/applications"
+        }
+      },
+      {
+        "id": "question:9b1c",
+        "channel": "needs-you",
+        "title": "Globex: Which timezone?",
+        "body": "Engineer · asked once",
+        "actions": [
+          {
+            "label": "Answer",
+            "input": {
+              "placeholder": "Your answer",
+              "choices": [
+                "UTC",
+                "UTC+1",
+                "UTC+2",
+                "UTC-3"
+              ]
+            },
+            "send": {
+              "do": "answer",
+              "note": "question:9b1c",
+              "question": "9b1c"
+            }
+          }
+        ],
+        "tap": {
+          "url": "http://localhost:3000/applications"
+        }
+      },
+      {
+        "id": "confirm:app1",
+        "channel": "needs-you",
+        "tap": {
+          "url": "http://localhost:3000/applications/app1"
+        },
+        "title": "Initech: did it go through?",
+        "body": "Platform Engineer: submit was pressed but jobs.initech.com never confirmed it.",
+        "actions": [
+          {
+            "label": "It went through",
+            "send": {
+              "do": "confirm",
+              "note": "confirm:app1",
+              "application": "app1"
+            }
+          },
+          {
+            "label": "It didn't",
+            "send": {
+              "do": "retry",
+              "note": "confirm:app1",
+              "application": "app1"
+            }
+          }
+        ]
+      },
+      {
+        "id": "captcha:app2",
+        "channel": "needs-you",
+        "tap": {
+          "url": "http://localhost:3000/applications/app2"
+        },
+        "title": "Hooli: solve a captcha",
+        "body": "SRE: hCaptcha on submit",
+        "actions": [
+          {
+            "label": "Open on the computer",
+            "send": {
+              "do": "handoff",
+              "note": "captcha:app2",
+              "application": "app2"
+            }
+          },
+          {
+            "label": "Details",
+            "open": {
+              "url": "http://localhost:3000/applications/app2"
+            }
+          }
+        ]
+      },
+      {
+        "id": "news:n1",
+        "channel": "news",
+        "title": "Acme replied",
+        "body": "Interview invitation",
+        "actions": [
+          {
+            "label": "Open",
+            "open": {
+              "url": "http://localhost:3000/applications/app9"
+            }
+          },
+          {
+            "label": "Dismiss",
+            "send": {
+              "do": "dismiss",
+              "note": "news:n1",
+              "news": "n1"
+            }
+          }
+        ],
+        "tap": {
+          "url": "http://localhost:3000/applications/app9"
+        }
+      },
+      {
+        "id": "test:t1",
+        "channel": "news",
+        "title": "Test from Settings",
+        "body": "If you see this, it works.",
+        "actions": [
+          {
+            "label": "Got it",
+            "send": {
+              "do": "dismiss",
+              "note": "test:t1",
+              "news": "t1"
+            }
+          },
+          {
+            "label": "Reply…",
+            "input": {
+              "placeholder": "Say something"
+            },
+            "send": {
+              "do": "test",
+              "note": "test:t1",
+              "news": "t1"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "t": "result",
+    "ref": "r81",
+    "ok": true
+  },
+  {
+    "t": "show",
+    "note": {
+      "id": "question:7f3a",
+      "channel": "needs-you",
+      "title": "Acme: Are you willing to relocate?",
+      "body": "Senior Backend Engineer · asked 3 times",
+      "actions": [],
+      "tap": {
+        "url": "http://localhost:3000/applications"
+      },
+      "status": "✅ Saved: Yes · 2 applications starting again"
+    }
+  },
+  {
+    "t": "result",
+    "ref": "r82",
+    "ok": false,
+    "error": "Write an answer first."
+  },
+  {
+    "t": "remove",
+    "id": "question:7f3a"
+  },
+  {
+    "t": "ping"
+  }
+]
