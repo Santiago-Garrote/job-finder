@@ -14,6 +14,8 @@ const API = "https://api.github.com";
 const RAW = "https://raw.githubusercontent.com";
 /** Repos read per user or organisation link: the most recently pushed. */
 const MAX_REPOS = 15;
+/** Repos read in one go (the AI reads them all at once). */
+export const MAX_PICKED_REPOS = 20;
 const README_CHARS = 5000;
 /** Files that say what a repo is built with, tried as raw files (they don't count against the API limit). */
 const MANIFESTS = ["package.json", "pom.xml", "build.gradle.kts", "build.gradle", "requirements.txt", "pyproject.toml", "go.mod", "Cargo.toml", "composer.json", "Gemfile"];
@@ -62,6 +64,8 @@ export interface GithubRepo {
   readme: string;
   /** File name → what it lists (dependency names, or the start of the file). */
   manifests: Record<string, string>;
+  /** With a connected account: what that account did in it. */
+  yours?: { login: string; ownsIt: boolean; commits: string[]; pullRequests: string[] };
 }
 
 export interface GithubRead {
@@ -72,29 +76,75 @@ export interface GithubRead {
 
 type Fetch = typeof fetch;
 
-export async function readGithub(links: string[], o: { fetch?: Fetch; token?: string; log?: (line: string) => void } = {}): Promise<GithubRead> {
+export interface GithubOptions {
+  fetch?: Fetch;
+  /** A connected account's token: private repos it may read, 5,000 reads an hour. */
+  token?: string;
+  /** The account's login: its own commits and pull requests in each repo are read too. */
+  login?: string;
+  log?: (line: string) => void;
+}
+
+type RepoRow = z.infer<typeof Repo>;
+
+function client(o: GithubOptions) {
   const f = o.fetch ?? fetch;
-  const log = o.log ?? (() => {});
-  const headers: Record<string, string> = { accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28", "user-agent": "job-finder" };
-  if (o.token) headers.authorization = `Bearer ${o.token}`;
-  const api = async (path: string) => {
-    const res = await f(`${API}${path}`, { headers });
+  const base: Record<string, string> = { "x-github-api-version": "2022-11-28", "user-agent": "job-finder" };
+  if (o.token) base.authorization = `Bearer ${o.token}`;
+  const request = async (path: string, accept = "application/vnd.github+json", init: RequestInit = {}) => {
+    const res = await f(path.startsWith("https://") ? path : `${API}${path}`, { ...init, headers: { ...base, accept, ...(init.headers as Record<string, string>) } });
     if (res.status === 404) return null;
-    if (res.status === 403 || res.status === 429) {
+    if (res.status === 401) throw new GithubAuthError("GitHub refused the connection: connect your account again in Settings.");
+    if ((res.status === 403 || res.status === 429) && res.headers.get("x-ratelimit-remaining") === "0") {
       const reset = Number(res.headers.get("x-ratelimit-reset"));
       const at = reset ? ` until ${new Date(reset * 1000).toLocaleTimeString()}` : "";
-      throw new Error(`GitHub's limit for reading without an account is used up${at}. Set GITHUB_TOKEN (any token, no scopes) to read more.`);
+      throw new Error(
+        o.token
+          ? `GitHub's hourly limit is used up${at}.`
+          : `GitHub's limit for reading without an account is used up${at}. Connect GitHub in Settings to read more.`,
+      );
     }
+    // 403 without the limit: a repo or file this account (or the app) can't read.
+    if (res.status === 403) return null;
     if (!res.ok) throw new Error(`GitHub answered ${res.status} for ${path}`);
-    return res.json() as Promise<unknown>;
+    return res;
   };
-  const raw = async (repo: z.infer<typeof Repo>, file: string) => {
-    const res = await f(`${RAW}/${repo.full_name}/${repo.default_branch}/${file}`, { headers: { "user-agent": "job-finder" } });
+  const api = async (path: string) => (await request(path))?.json() as Promise<unknown> | undefined;
+  const graphql = async (query: string, variables: Record<string, unknown> = {}) => {
+    const res = await request("/graphql", "application/json", { method: "POST", body: JSON.stringify({ query, variables }) });
+    const body = (await res?.json()) as { data?: unknown; errors?: { message: string }[] } | undefined;
+    if (!body?.data) throw new Error(`GitHub's GraphQL API: ${body?.errors?.map((e) => e.message).join("; ") ?? "no answer"}`);
+    return body.data;
+  };
+  /** A file's text; with a token through the API (private repos), else from raw.githubusercontent.com (no API limit). */
+  const file = async (r: RepoRow, name: string) => {
+    if (o.token) return (await request(`/repos/${r.full_name}/contents/${name}?ref=${encodeURIComponent(r.default_branch)}`, "application/vnd.github.raw+json"))?.text() ?? null;
+    const res = await f(`${RAW}/${r.full_name}/${r.default_branch}/${name}`, { headers: { "user-agent": "job-finder" } });
     return res.ok ? res.text() : null;
   };
+  const readme = async (r: RepoRow) => {
+    if (o.token) return (await request(`/repos/${r.full_name}/readme`, "application/vnd.github.raw+json"))?.text() ?? null;
+    return (await file(r, "README.md")) ?? (await file(r, "readme.md")) ?? (await file(r, "README"));
+  };
+  /** Which of MANIFESTS the repo has: with a token, its root listing (one read instead of ten). */
+  const manifests = async (r: RepoRow) => {
+    if (!o.token) return MANIFESTS;
+    const root = z.array(z.object({ name: z.string(), type: z.string() })).safeParse(await api(`/repos/${r.full_name}/contents/?ref=${encodeURIComponent(r.default_branch)}`));
+    return root.success ? MANIFESTS.filter((m) => root.data.some((e) => e.type === "file" && e.name === m)) : [];
+  };
+  return { api, graphql, file, readme, manifests };
+}
+type Client = ReturnType<typeof client>;
 
+/** The token is no good any more (revoked, expired): the account has to be connected again. */
+export class GithubAuthError extends Error {}
+
+/** Public repos from links: a user's or an organisation's (no forks, none empty, the most recently pushed), or single repos. */
+export async function readGithub(links: string[], o: GithubOptions = {}): Promise<GithubRead> {
+  const c = client(o);
+  const log = o.log ?? (() => {});
   const skipped: GithubRead["skipped"] = [];
-  const chosen = new Map<string, z.infer<typeof Repo>>();
+  const chosen = new Map<string, RepoRow>();
   for (const link of links.map((l) => l.trim()).filter(Boolean)) {
     const t = parseGithubLink(link);
     if (!t) {
@@ -102,13 +152,13 @@ export async function readGithub(links: string[], o: { fetch?: Fetch; token?: st
       continue;
     }
     if (t.kind === "repo") {
-      const r = await api(`/repos/${t.owner}/${t.repo}`);
-      if (!r) skipped.push({ what: link, reason: "no public repo there" });
+      const r = await c.api(`/repos/${t.owner}/${t.repo}`);
+      if (!r) skipped.push({ what: link, reason: "no repo there that can be read" });
       else chosen.set(Repo.parse(r).full_name.toLowerCase(), Repo.parse(r));
       continue;
     }
     // /users/<name>/repos lists an organisation's too.
-    const list = await api(`/users/${t.owner}/repos?per_page=100&sort=pushed&type=owner`);
+    const list = await c.api(`/users/${t.owner}/repos?per_page=100&sort=pushed&type=owner`);
     if (!list) {
       skipped.push({ what: link, reason: "no GitHub user or organisation by that name" });
       continue;
@@ -127,14 +177,79 @@ export async function readGithub(links: string[], o: { fetch?: Fetch; token?: st
     }
     log(`GitHub: ${t.owner} has ${repos.length} public repos; reading ${taken}`);
   }
+  return { repos: await readAll(c, [...chosen.values()], o), skipped };
+}
 
-  const repos = await Promise.all(
-    [...chosen.values()].map(async (r): Promise<GithubRepo> => {
-      const [langs, readme, ...manifests] = await Promise.all([
-        api(`/repos/${r.full_name}/languages`).catch(() => null),
-        raw(r, "README.md").then((t) => t ?? raw(r, "readme.md")).then((t) => t ?? raw(r, "README")),
-        ...MANIFESTS.map((m) => raw(r, m)),
+/** Repos picked by name (owner/name), from the connected account's list. */
+export async function readGithubRepos(names: string[], o: GithubOptions = {}): Promise<GithubRead> {
+  const c = client(o);
+  const skipped: GithubRead["skipped"] = [];
+  const rows: RepoRow[] = [];
+  for (const name of [...new Set(names.map((n) => n.trim()).filter(Boolean))]) {
+    const r = /^[\w.-]+\/[\w.-]+$/.test(name) ? await c.api(`/repos/${name}`) : null;
+    if (r) rows.push(Repo.parse(r));
+    else skipped.push({ what: name, reason: "no repo there that can be read" });
+  }
+  return { repos: await readAll(c, rows, o), skipped };
+}
+
+const PULL_REQUESTS = `query($after: String) { viewer { pullRequests(first: 100, after: $after, orderBy: {field: CREATED_AT, direction: DESC}) {
+  pageInfo { hasNextPage endCursor } nodes { title bodyText merged repository { nameWithOwner } } } } }`;
+const PullRequests = z.object({
+  viewer: z.object({
+    pullRequests: z.object({
+      pageInfo: z.object({ hasNextPage: z.boolean(), endCursor: z.string().nullable() }),
+      nodes: z.array(z.object({ title: z.string(), bodyText: z.string(), merged: z.boolean(), repository: z.object({ nameWithOwner: z.string() }) }).nullable()),
+    }),
+  }),
+});
+
+/** The account's own pull requests, by repo (lowercased owner/name): title and the start of the description. */
+async function pullRequestsByRepo(c: Client, log: (line: string) => void): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  try {
+    let after: string | null = null;
+    for (let page = 0; page < 3; page++) {
+      const { viewer } = PullRequests.parse(await c.graphql(PULL_REQUESTS, { after }));
+      for (const pr of viewer.pullRequests.nodes) {
+        if (!pr) continue;
+        const key = pr.repository.nameWithOwner.toLowerCase();
+        const body = pr.bodyText.replace(/\s+/g, " ").trim().slice(0, 300);
+        out.set(key, [...(out.get(key) ?? []), `${pr.title}${pr.merged ? "" : " (not merged)"}${body ? ` — ${body}` : ""}`]);
+      }
+      if (!viewer.pullRequests.pageInfo.hasNextPage) break;
+      after = viewer.pullRequests.pageInfo.endCursor;
+    }
+  } catch (e) {
+    log(`GitHub: couldn't read your pull requests (${e instanceof Error ? e.message : e})`);
+  }
+  return out;
+}
+
+const Commit = z.object({ commit: z.object({ message: z.string() }) });
+/** Commits read per repo, newest first. */
+const MAX_COMMITS = 100;
+/** Of those, the distinct ones the AI reads, each cut to its first line. */
+const COMMIT_LINES = 60;
+
+async function readAll(c: Client, rows: RepoRow[], o: GithubOptions): Promise<GithubRepo[]> {
+  const log = o.log ?? (() => {});
+  const prs = o.login ? await pullRequestsByRepo(c, log) : new Map<string, string[]>();
+  return Promise.all(
+    rows.map(async (r): Promise<GithubRepo> => {
+      const names = await c.manifests(r);
+      const [langs, readme, commits, ...files] = await Promise.all([
+        c.api(`/repos/${r.full_name}/languages`).catch(() => null),
+        c.readme(r).catch(() => null),
+        o.login ? c.api(`/repos/${r.full_name}/commits?author=${encodeURIComponent(o.login)}&per_page=${MAX_COMMITS}`).catch(() => null) : null,
+        ...names.map((m) => c.file(r, m).catch(() => null)),
       ]);
+      const messages = z.array(Commit).safeParse(commits ?? []);
+      // First lines are what a commit says it did; merges say nothing.
+      const yourCommits = messages.success
+        ? [...new Set(messages.data.map((x) => x.commit.message.split("\n")[0]!.trim()).filter((m) => m && !/^Merge (branch|pull request|remote)/i.test(m)).map((m) => m.slice(0, 160)))].slice(0, COMMIT_LINES)
+        : [];
+      const yourPrs = prs.get(r.full_name.toLowerCase()) ?? [];
       return {
         fullName: r.full_name,
         url: r.html_url,
@@ -149,15 +264,184 @@ export async function readGithub(links: string[], o: { fetch?: Fetch; token?: st
         pushed: r.pushed_at?.slice(0, 7) ?? null,
         readme: (readme ?? "").slice(0, README_CHARS),
         manifests: Object.fromEntries(
-          MANIFESTS.flatMap((name, i) => {
-            const text = manifests[i];
+          names.flatMap((name, i) => {
+            const text = files[i];
             return text ? [[name, summarizeManifest(name, text)]] : [];
           }),
         ),
+        ...(o.login ? { yours: { login: o.login, ownsIt: r.owner.login.toLowerCase() === o.login.toLowerCase(), commits: yourCommits, pullRequests: yourPrs } } : {}),
       };
     }),
   );
-  return { repos, skipped };
+}
+
+/** A repo the connected account can pick from: its own, its organisations', and others' it has contributed to. */
+export interface GithubRepoChoice {
+  fullName: string;
+  description: string;
+  private: boolean;
+  fork: boolean;
+  empty: boolean;
+  language: string | null;
+  pushed: string | null;
+  stars: number;
+  /** How it's yours. */
+  relation: "owner" | "member" | "contributed";
+}
+
+const CONTRIBUTED = `query { viewer { repositoriesContributedTo(first: 100, includeUserRepositories: false,
+  contributionTypes: [COMMIT, PULL_REQUEST, REPOSITORY], orderBy: {field: PUSHED_AT, direction: DESC}) {
+  nodes { nameWithOwner description isPrivate isFork pushedAt stargazerCount diskUsage primaryLanguage { name } } } } }`;
+const Contributed = z.object({
+  viewer: z.object({
+    repositoriesContributedTo: z.object({
+      nodes: z.array(
+        z
+          .object({
+            nameWithOwner: z.string(),
+            description: z.string().nullable(),
+            isPrivate: z.boolean(),
+            isFork: z.boolean(),
+            pushedAt: z.string().nullable(),
+            stargazerCount: z.number(),
+            diskUsage: z.number().nullable(),
+            primaryLanguage: z.object({ name: z.string() }).nullable(),
+          })
+          .nullable(),
+      ),
+    }),
+  }),
+});
+
+/** The connected account and every repo it could add: owned, through its organisations, and contributed to. */
+export async function listGithubRepos(o: GithubOptions & { token: string }): Promise<{ login: string; repos: GithubRepoChoice[] }> {
+  const c = client(o);
+  const me = z.object({ login: z.string() }).parse(await c.api("/user"));
+  const out = new Map<string, GithubRepoChoice>();
+  for (let page = 1; page <= 3; page++) {
+    const rows = z.array(Repo.extend({ private: z.boolean() })).parse((await c.api(`/user/repos?affiliation=owner,collaborator,organization_member&sort=pushed&per_page=100&page=${page}`)) ?? []);
+    for (const r of rows) {
+      out.set(r.full_name.toLowerCase(), {
+        fullName: r.full_name,
+        description: r.description ?? "",
+        private: r.private,
+        fork: r.fork,
+        empty: r.size === 0,
+        language: r.language ?? null,
+        pushed: r.pushed_at ?? null,
+        stars: r.stargazers_count ?? 0,
+        relation: r.owner.login.toLowerCase() === me.login.toLowerCase() ? "owner" : "member",
+      });
+    }
+    if (rows.length < 100) break;
+  }
+  try {
+    const { viewer } = Contributed.parse(await c.graphql(CONTRIBUTED));
+    for (const r of viewer.repositoriesContributedTo.nodes) {
+      if (!r || out.has(r.nameWithOwner.toLowerCase())) continue;
+      out.set(r.nameWithOwner.toLowerCase(), {
+        fullName: r.nameWithOwner,
+        description: r.description ?? "",
+        private: r.isPrivate,
+        fork: r.isFork,
+        empty: r.diskUsage === 0,
+        language: r.primaryLanguage?.name ?? null,
+        pushed: r.pushedAt,
+        stars: r.stargazerCount,
+        relation: "contributed",
+      });
+    }
+  } catch (e) {
+    o.log?.(`GitHub: couldn't list the repos you contributed to (${e instanceof Error ? e.message : e})`);
+  }
+  return { login: me.login, repos: [...out.values()].sort((a, b) => (b.pushed ?? "").localeCompare(a.pushed ?? "")) };
+}
+
+/** An account's token, as GitHub's device sign-in gives it (GitHub App tokens expire unless the app opts out). */
+export interface GithubToken {
+  accessToken: string;
+  /** ISO time; null when it doesn't expire. */
+  expiresAt: string | null;
+  refreshToken: string | null;
+  refreshExpiresAt: string | null;
+}
+
+export interface GithubDevice {
+  deviceCode: string;
+  /** What you type at verificationUri. */
+  userCode: string;
+  verificationUri: string;
+  expiresAt: string;
+  /** Seconds between polls. */
+  interval: number;
+}
+
+const form = async (f: Fetch, url: string, body: Record<string, string>) => {
+  const res = await f(url, { method: "POST", headers: { accept: "application/json", "content-type": "application/x-www-form-urlencoded", "user-agent": "job-finder" }, body: new URLSearchParams(body) });
+  const j = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  if (j.error === "device_flow_disabled") throw new Error("The GitHub App doesn't have Device Flow on: tick Enable Device Flow in its settings.");
+  if (res.status === 404) throw new Error("GitHub doesn't know that Client ID: check GITHUB_CLIENT_ID against the GitHub App's page.");
+  if (!res.ok) throw new Error(`GitHub answered ${res.status} to the sign-in${j.error ? ` (${String(j.error)})` : ""}`);
+  return j;
+};
+
+const tokenFrom = (j: Record<string, unknown>): GithubToken => {
+  const at = (s: unknown) => (typeof s === "number" && s > 0 ? new Date(Date.now() + s * 1000).toISOString() : null);
+  return {
+    accessToken: String(j.access_token),
+    expiresAt: at(j.expires_in),
+    refreshToken: typeof j.refresh_token === "string" ? j.refresh_token : null,
+    refreshExpiresAt: at(j.refresh_token_expires_in),
+  };
+};
+
+/** Start GitHub's device sign-in: a code for you to type at github.com/login/device. No callback address needed. */
+export async function startGithubDevice(clientId: string, f: Fetch = fetch): Promise<GithubDevice> {
+  const j = await form(f, "https://github.com/login/device/code", { client_id: clientId });
+  if (typeof j.device_code !== "string") throw new Error(`GitHub didn't start the sign-in: ${String(j.error_description ?? j.error ?? "no code")}`);
+  return {
+    deviceCode: j.device_code,
+    userCode: String(j.user_code),
+    verificationUri: String(j.verification_uri),
+    expiresAt: new Date(Date.now() + Number(j.expires_in ?? 900) * 1000).toISOString(),
+    interval: Number(j.interval ?? 5),
+  };
+}
+
+export type GithubDevicePoll = { status: "pending" } | { status: "slow_down"; interval: number } | { status: "expired" | "denied" } | { status: "ok"; token: GithubToken };
+
+/** Whether you've entered the code yet: once you have, the token. */
+export async function pollGithubDevice(clientId: string, deviceCode: string, f: Fetch = fetch): Promise<GithubDevicePoll> {
+  const j = await form(f, "https://github.com/login/oauth/access_token", {
+    client_id: clientId,
+    device_code: deviceCode,
+    grant_type: "urn:ietf:params:oauth:grant-type:device_code",
+  });
+  if (typeof j.access_token === "string") return { status: "ok", token: tokenFrom(j) };
+  switch (j.error) {
+    case "authorization_pending":
+      return { status: "pending" };
+    case "slow_down":
+      return { status: "slow_down", interval: Number(j.interval ?? 10) };
+    case "expired_token":
+      return { status: "expired" };
+    case "access_denied":
+      return { status: "denied" };
+    default:
+      throw new Error(`GitHub sign-in: ${String(j.error_description ?? j.error ?? "no token")}`);
+  }
+}
+
+/** A new token for an expiring one (needs the app's client secret). */
+export async function refreshGithubToken(clientId: string, clientSecret: string, refreshToken: string, f: Fetch = fetch): Promise<GithubToken> {
+  const j = await form(f, "https://github.com/login/oauth/access_token", {
+    client_id: clientId,
+    client_secret: clientSecret,
+    grant_type: "refresh_token",
+    refresh_token: refreshToken,
+  });
+  if (typeof j.access_token !== "string") throw new GithubAuthError(`GitHub didn't renew the connection (${String(j.error ?? "no token")}): connect it again in Settings.`);
+  return tokenFrom(j);
 }
 
 /** A dependency file, short: package.json's dependency names, the start of anything else. */
@@ -196,6 +480,7 @@ Use only what each repo shows: its description, README, languages, topics and de
 - One project per repo worth a CV entry: real software someone built (an app, a service, a library, a tool, infrastructure as code). Skip, with a reason, repos that are empty templates, config copies, forks of tutorials, or say nothing about what they do. The profile README repo (owner/owner) is never a project, but read it for skills.
 - description: what it is and what it does, one or two sentences. bullets: what was built, each a single concrete fact from the README ("Built a REST API in Spring Boot with JWT auth"), naming the technologies it uses. Write them as the developer's own CV lines, without "I".
 - skills on a project and on bullets: only technologies the repo shows (languages, frameworks and libraries from the dependency files, tools the README names). Use their usual names ("React", "Spring Boot", "PostgreSQL", "Docker"), not package names ("react-dom", "spring-boot-starter-web").
+- When a repo has <yours> (the developer's own commits and pull requests in it): the bullets describe what the developer did there, from those commits and pull requests, using the README only to say what the project is. In a repo they don't own, never credit them with the whole project: only with what their commits and pull requests show. Group many small commits into a few bullets about the work they add up to ("Built the order service's payment endpoints"), skip trivial ones (typos, formatting, version bumps). A repo where their commits and pull requests are all trivial is skipped, with that reason.
 - skills overall: every technology across all repos once, with a category such as "Languages", "Frameworks", "Databases", "Cloud", "Tools".
 - description and bullets are CV text: no notes about where a fact came from or what the repo lacks.
 - Write in the language of the developer's existing profile (given), whatever language the README is in.`;
@@ -219,6 +504,14 @@ export async function githubProjects(llm: LlmProvider, read: GithubRead, profile
           `Created ${r.created ?? "?"}, last pushed ${r.pushed ?? "?"}, ${r.stars} stars`,
           ...Object.entries(r.manifests).map(([f, t]) => `<file name="${f}">\n${t}\n</file>`),
           `<readme>\n${r.readme || "(none)"}\n</readme>`,
+          ...(r.yours
+            ? [
+                `<yours login="${r.yours.login}" owns_repo="${r.yours.ownsIt}">`,
+                `Commits by them (newest first): ${r.yours.commits.length ? `\n- ${r.yours.commits.join("\n- ")}` : "(none)"}`,
+                `Pull requests by them: ${r.yours.pullRequests.length ? `\n- ${r.yours.pullRequests.join("\n- ")}` : "(none)"}`,
+                "</yours>",
+              ]
+            : []),
           "</repo>",
         ]
           .filter(Boolean)

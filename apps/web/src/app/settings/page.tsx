@@ -6,9 +6,11 @@ import { Suspense } from "react";
 import { Loading, PageHeader } from "@/components/page-header";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { loadGithubStatus } from "@/server/github";
 import { phoneUrl } from "@/server/phone";
 import { loadApplyState, loadLlmSettings, loadLlmUsage, loadMailStatus, loadPhones } from "@/server/queries";
 import { ApplySettingsForm } from "./apply-settings-form";
+import { GithubConnect } from "./github-connect";
 import { LlmSettingsForm } from "./llm-settings-form";
 import { NotifyTest } from "./notify-test";
 import { PhoneList, PhonePairing } from "./phone-settings";
@@ -34,6 +36,9 @@ export default function SettingsPage() {
         </Suspense>
         <Suspense fallback={<Loading />}>
           <PhoneSection />
+        </Suspense>
+        <Suspense fallback={<Loading />}>
+          <GithubSection />
         </Suspense>
         <Suspense fallback={<Loading />}>
           <LlmSection />
@@ -124,6 +129,68 @@ async function PhoneSection() {
           <li>Turn off the app&apos;s &quot;Connected&quot; notification channel; the connection keeps running.</li>
           <li>Set Tailscale as the phone&apos;s always-on VPN, so the worker is always reachable.</li>
         </ol>
+      </CardContent>
+    </Card>
+  );
+}
+
+const code = (s: string) => <code className="font-mono text-xs">{s}</code>;
+
+/** The GitHub account Profile → Add from GitHub reads (its repos, contributions, commits and pull requests). */
+async function GithubSection() {
+  const status = await loadGithubStatus();
+  return (
+    <Card id="github">
+      <CardHeader>
+        <CardTitle>GitHub</CardTitle>
+        <CardDescription>
+          Connected, Profile → Add from GitHub lists your repos, your organisations&apos; and the ones you&apos;ve contributed to,
+          and writes each project from your own commits and pull requests, not just the README. Read-only: it never writes to
+          GitHub.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="grid gap-4 text-sm">
+        {status.configured ? (
+          <GithubConnect login={status.login} />
+        ) : (
+          <p className="text-warning">Not set up yet: follow the steps below, then restart the web app.</p>
+        )}
+        {status.expiresAt && (
+          <p className="text-xs text-muted-foreground">
+            This connection expires at {new Date(status.expiresAt).toLocaleString()}. To stop reconnecting, opt out of token
+            expiry in the app (step 6) and connect again, or set {code("GITHUB_CLIENT_SECRET")}.
+          </p>
+        )}
+        <details open={!status.configured}>
+          <summary className="cursor-pointer font-medium">Setting up (once, about two minutes)</summary>
+          <ol className="mt-2 grid list-decimal gap-1 pl-5 text-muted-foreground">
+            <li>
+              Open{" "}
+              <a className="text-primary underline-offset-4 hover:underline" href="https://github.com/settings/apps/new" target="_blank" rel="noreferrer">
+                github.com/settings/apps/new
+              </a>
+              . Name it anything (&quot;job-finder-yourname&quot;); Homepage URL can be your GitHub profile. Leave Callback URL empty.
+            </li>
+            <li>Tick <span className="text-foreground">Enable Device Flow</span>. Under Webhook, untick Active.</li>
+            <li>
+              Repository permissions: <span className="text-foreground">Contents: Read-only</span> and{" "}
+              <span className="text-foreground">Pull requests: Read-only</span> (Metadata is read-only by itself). Nothing else.
+            </li>
+            <li>Where can it be installed: Only on this account. Create it.</li>
+            <li>
+              Copy its <span className="text-foreground">Client ID</span> into {code("GITHUB_CLIENT_ID=")} in .env and restart the
+              web app. No secret is needed.
+            </li>
+            <li>
+              Optional features → opt out of <span className="text-foreground">User-to-server token expiration</span>, or you&apos;ll
+              reconnect every 8 hours. (Or generate a client secret and set {code("GITHUB_CLIENT_SECRET")} to renew by itself.)
+            </li>
+            <li>
+              Install App → install it on your account, on all repositories, so your private repos can be read. Public repos,
+              yours or anyone&apos;s, are read without it. An organisation&apos;s private repos need it installed there by an owner.
+            </li>
+          </ol>
+        </details>
       </CardContent>
     </Card>
   );

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { Loading, PageHeader } from "@/components/page-header";
+import { loadGithubRepos } from "@/server/github";
 import { loadLlmChoices } from "@/server/llm";
 import { GithubFlow } from "./github-flow";
 
@@ -11,7 +12,7 @@ export default function GithubPage() {
     <>
       <PageHeader
         title="Add from GitHub"
-        description="Paste your GitHub profile, an organisation you've built things in, or single repos. The AI reads each public repo's README, languages and dependency files and adds them to your profile as projects and skills. Nothing is saved until you review it and click Save."
+        description="Pick repos from your connected account, or paste links. The AI reads each repo's README, languages and dependency files, and with your account your own commits and pull requests, and adds them to your profile as projects and skills. Nothing is saved until you review it and click Save."
       />
       <Suspense fallback={<Loading />}>
         <Flow />
@@ -21,6 +22,6 @@ export default function GithubPage() {
 }
 
 async function Flow() {
-  const { choices, routes } = await loadLlmChoices();
-  return <GithubFlow choices={choices} automatic={routes.import ?? []} />;
+  const [{ choices, routes }, account] = await Promise.all([loadLlmChoices(), loadGithubRepos()]);
+  return <GithubFlow choices={choices} automatic={routes.import ?? []} account={account} />;
 }

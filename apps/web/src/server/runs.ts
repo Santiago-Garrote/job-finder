@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { extractRequirements, githubProjects, importProfile, mergeGithub, readGithub, requirementCoverage, tailorCv, type JobPosting, type JobRequirements } from "@jf/core";
+import { extractRequirements, githubProjects, importProfile, MAX_PICKED_REPOS, mergeGithub, readGithub, readGithubRepos, requirementCoverage, tailorCv, type JobPosting, type JobRequirements } from "@jf/core";
 import { applyToJob, cvFingerprint, readSessionInfo, type EasyApplyOutcome } from "@jf/apply";
 import { analyzePending, awaitingApplyCheck, awaitingDescription, describeJob, pausedUntil, runSearch } from "@jf/discovery";
 import { cvVersion, getApplySettings, job } from "@jf/db";
@@ -9,6 +9,7 @@ import { revalidatePath } from "next/cache";
 import { extractText } from "unpdf";
 import type { RunEvent } from "@/lib/run-events";
 import { db } from "./db";
+import { githubToken } from "./github";
 import { getLlm, overrideFrom } from "./llm";
 import { loadValidProfile } from "./queries";
 
@@ -30,15 +31,29 @@ export async function runImport(formData: FormData, emit: Emit) {
   emit({ type: "done", draft: await importProfile(llm, text) });
 }
 
-/** GitHub links (`links`, one per line) → the profile with their repos as projects and skills, for review. Nothing is saved. */
+/** Repos picked from the connected account (`repos`) and GitHub links (`links`, one per line) → the profile with their repos as projects and skills, for review. Nothing is saved. */
 export async function runGithub(formData: FormData, emit: Emit) {
   const stored = await loadValidProfile();
   if (!stored) return emit({ type: "error", message: "Save your profile first (or import your CV), then add GitHub to it." });
   const links = String(formData.get("links") ?? "").split(/[\s,]+/).filter(Boolean);
-  if (!links.length) return emit({ type: "error", message: "Paste a GitHub link first." });
+  const picked = formData.getAll("repos").map(String).filter(Boolean);
+  if (!links.length && !picked.length) return emit({ type: "error", message: "Pick some repos or paste a GitHub link first." });
+  if (picked.length > MAX_PICKED_REPOS) return emit({ type: "error", message: `Pick at most ${MAX_PICKED_REPOS} repos at a time.` });
 
   emit({ type: "step", label: "Reading GitHub" });
-  const read = await readGithub(links, { token: process.env.GITHUB_TOKEN || undefined, log: (label) => emit({ type: "info", label }) });
+  // Connected: private repos too, your own commits and pull requests, and 5,000 reads an hour.
+  const auth = await githubToken();
+  const o = { token: auth?.token ?? process.env.GITHUB_TOKEN ?? undefined, login: auth?.login, log: (label: string) => emit({ type: "info", label }) };
+  const [fromPicked, fromLinks] = await Promise.all([
+    picked.length ? readGithubRepos(picked, o) : { repos: [], skipped: [] },
+    links.length ? readGithub(links, o) : { repos: [], skipped: [] },
+  ]);
+  const seen = new Set<string>();
+  const read = {
+    repos: [...fromPicked.repos, ...fromLinks.repos].filter((r) => !seen.has(r.fullName.toLowerCase()) && seen.add(r.fullName.toLowerCase())),
+    skipped: [...fromPicked.skipped, ...fromLinks.skipped],
+  };
+  if (auth) emit({ type: "info", label: `Reading your commits and pull requests as ${auth.login}` });
   if (!read.repos.length) {
     const why = read.skipped.map((s) => `${s.what}: ${s.reason}`).join("; ");
     return emit({ type: "error", message: `No repos to read${why ? ` (${why})` : ""}.` });
