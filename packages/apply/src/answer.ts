@@ -129,7 +129,8 @@ Rules:
 - Something only the candidate can supply (a link to a video or recording, a file, references, a portfolio not in the facts): value = null.
 - Short factual fields: if unsure, value = null. Leaving a field for the candidate is always acceptable; a false answer is not.`;
 
-function facts(p: Profile): string {
+/** Everything the profile says, as plain lines for a prompt. */
+export function facts(p: Profile): string {
   const lines = [
     `Name: ${p.basics.name}`,
     p.basics.location && `Location: ${p.basics.location}`,

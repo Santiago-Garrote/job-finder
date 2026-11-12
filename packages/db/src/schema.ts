@@ -172,6 +172,32 @@ export interface Handoff {
   settledNotifiedAt?: string;
 }
 
+/**
+ * A Freelancer.com project as the AI judged it: bid or skip, the hours it would really
+ * take, the price and the proposal. Kept for skips too, so you can see how it judges.
+ */
+export interface Bid {
+  decision: "bid" | "skip";
+  /** Why, in a sentence or two. */
+  reason: string;
+  /** The AI's estimate of the work, in hours. */
+  hours: number;
+  /** In the project's currency: the whole price (fixed) or per hour (hourly). */
+  amount: number;
+  currency: string;
+  kind: "fixed" | "hourly";
+  /** Days to deliver. */
+  days: number;
+  /** What the bid earns per hour of the estimate, and the floor it had to clear (from the search's minimum pay). */
+  hourlyUsd: number | null;
+  floorUsd: number | null;
+  proposal: string;
+  /** Freelancer.com's id for the placed bid. */
+  bidId?: number;
+  /** What the client looked like when it was judged (with a token only). */
+  client?: { paymentVerified?: boolean; reviews?: number; rating?: number; country?: string };
+}
+
 export const application = pgTable(
   "application",
   {
@@ -201,6 +227,8 @@ export const application = pgTable(
     retryNow: boolean("retry_now").notNull().default(false),
     /** What it needs from you when it stopped; cleared when it's queued again. */
     handoff: jsonb("handoff").$type<Handoff>(),
+    /** Freelancer.com: the AI's bid decision (applications to other sources have none). */
+    bid: jsonb("bid").$type<Bid>(),
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex("application_job").on(t.jobId), index("application_status_idx").on(t.status)],

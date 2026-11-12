@@ -106,6 +106,39 @@ export function ApplySettingsForm({
           />
         </div>
 
+        <div className="grid gap-4 border-t pt-6">
+          <div className="grid gap-0.5 text-sm">
+            <span className="font-medium">Freelancer.com bids</span>
+            <span className="text-xs text-muted-foreground">
+              For searches with auto-apply on, the AI reads each project and decides whether to bid, the hours it really takes, the price
+              and the proposal. A bid must earn at least the search&apos;s minimum pay per hour of that estimate. Every decision, skips
+              included, is on the project&apos;s application page. Real bids need a token in <code className="font-mono">FREELANCER_TOKEN</code>{" "}
+              (accounts.freelancer.com/settings/develop, lasts 30 days).
+            </span>
+          </div>
+          <Toggle
+            label="Bidding"
+            hint="The on/off switch for judging and bidding on Freelancer.com projects."
+            checked={v.bidding.enabled}
+            onChange={(enabled) => set({ bidding: { ...v.bidding, enabled } })}
+          />
+          <Toggle
+            label="Bid dry run"
+            hint="Decide and write the proposal, but don't place the bid. Keep it on until its choices look right."
+            checked={v.bidding.dryRun}
+            onChange={(dryRun) => set({ bidding: { ...v.bidding, dryRun } })}
+          />
+          <TextField
+            label="Bids per day"
+            type="number"
+            min={1}
+            max={50}
+            hint="Bids placed or dry-run; skips don't count. Freelancer.com also limits bids per month by plan."
+            value={String(v.dailyCap.freelancer ?? 10)}
+            onChange={(n) => set({ dailyCap: { ...v.dailyCap, freelancer: Math.max(1, Math.min(50, Number(n) || 1)) } })}
+          />
+        </div>
+
         <Button
           className="w-fit"
           disabled={saving}

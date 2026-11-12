@@ -15,7 +15,16 @@ export const ApplySettings = z.object({
     lever: 30,
     ashby: 30,
     workable: 30,
+    freelancer: 10,
   }),
+  /** Freelancer.com bids: their own switch and dry run, since they're a different risk from applications. */
+  bidding: z
+    .object({
+      enabled: z.boolean().default(true),
+      /** Decide and write the proposal, but don't place the bid. */
+      dryRun: z.boolean().default(true),
+    })
+    .default({ enabled: true, dryRun: true }),
   /** Open a visible browser window while applying (local use). Off on a headless server. */
   showBrowser: z.boolean().default(true),
   /** Random pause between applications, seconds. */

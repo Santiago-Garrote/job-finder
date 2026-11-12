@@ -1,4 +1,4 @@
-import type { Engagement, Pay } from "@jf/core";
+import { HOURS_PER, type Engagement, type Pay } from "@jf/core";
 
 /**
  * Engagement and pay read from a posting's short text (a title, an HN header line).
@@ -59,8 +59,7 @@ export function withUsd(p: Omit<Pay, "minUsd" | "maxUsd">, usdPerUnit: number | 
   return { ...p, minUsd: usd(p.min), maxUsd: usd(p.max) };
 }
 
-/** Working hours in each pay period, for comparing an hourly rate with a monthly or yearly wage. */
-export const HOURS_PER = { hour: 1, day: 8, month: 160, year: 1920 } as const;
+export { HOURS_PER };
 
 /** Pay as USD per hour, or null for fixed budgets and unknown currencies. */
 export function hourlyUsd(p: Pay): number | null {

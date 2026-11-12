@@ -21,6 +21,9 @@ export const Pay = z.object({
 });
 export type Pay = z.infer<typeof Pay>;
 
+/** Working hours in each pay period, for comparing an hourly rate with a monthly or yearly wage. */
+export const HOURS_PER = { hour: 1, day: 8, month: 160, year: 1920 } as const;
+
 /** A job posting as discovered, before any analysis. */
 export const JobPosting = z.object({
   source: JobSource,

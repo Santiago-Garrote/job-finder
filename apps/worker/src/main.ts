@@ -3,11 +3,28 @@
  * becomes possible. Single process, the database is the queue. The steps (see PLAN.md,
  * "Pipeline"): run due searches → fetch descriptions and check how each job is applied
  * to → score against the profile → queue matches → apply (gap, daily cap) → re-queue
- * what can move on by itself → replies from the inbox → "no reply" after 30 days.
+ * what can move on by itself → bid on Freelancer.com projects → replies from the inbox
+ * → "no reply" after 30 days.
  */
 import path from "node:path";
 import { buildRouter } from "@jf/core/llm";
-import { applyToJob, attemptsToday, nextQueued, queueMatches, readSessionInfo, requeueStopped, runHandoff } from "@jf/apply";
+import {
+  applyToJob,
+  attemptsToday,
+  bidOnJob,
+  bidsToday,
+  FreelancerAuthError,
+  nextBid,
+  nextQueued,
+  queueBids,
+  queueMatches,
+  readSessionInfo,
+  requeueBids,
+  requeueStopped,
+  runHandoff,
+  TOKEN_DAYS,
+  tokenAgeDays,
+} from "@jf/apply";
 import { application, createDb, getApplySettings, getLlmConfig, pruneActivity, recordActivity, recordLlmCall, type ActivityLine } from "@jf/db";
 import { eq, sql } from "drizzle-orm";
 import { analyzePending, describeNext, dueSearches, runSearch } from "@jf/discovery";
@@ -45,6 +62,8 @@ let nextDescribeAt = 0;
 let nextApplyAt = 0;
 let nextAnyApplyAt = 0;
 let nextGhostCheck = 0;
+/** Next Freelancer.com project to judge: a minute after a skip, 10–30 minutes after a bid. */
+let nextBidAt = 0;
 /** Resolves the current idle sleep early (on shutdown). */
 let wake = () => {};
 
@@ -81,6 +100,7 @@ async function tick(): Promise<boolean> {
   }
 
   if (!stopping) await applyNext(llm);
+  if (!stopping) await bidNext(llm);
   // Tell you about new handoffs and replies (after applying, so a stop is told right away).
   await notify.announce().catch((e) => log(`notify failed: ${e instanceof Error ? e.message : e}`));
   await notify.summary().catch((e) => log(`daily summary failed: ${e instanceof Error ? e.message : e}`));
@@ -153,6 +173,67 @@ async function applyNext(llm: ReturnType<typeof buildRouter>): Promise<void> {
   if (!next.retryNow) {
     const gap = settings.minGapSeconds + Math.random() * Math.max(0, settings.maxGapSeconds - settings.minGapSeconds);
     nextApplyAt = Date.now() + gap * 1000;
+  }
+}
+
+/**
+ * Judge one Freelancer.com project and bid if the AI says so and it clears your minimum
+ * pay (see @jf/apply freelancer.ts). Its own switch, dry run and daily cap in Settings.
+ */
+async function bidNext(llm: ReturnType<typeof buildRouter>): Promise<void> {
+  if (Date.now() < nextBidAt) return;
+  const { bidding, dailyCap } = await getApplySettings(db);
+  if (!bidding.enabled) return;
+  const again = await requeueBids(db, { dryRun: bidding.dryRun });
+  if (again) log(`put ${again} Freelancer.com bid${again === 1 ? "" : "s"} back in the queue`);
+  const queued = await queueBids(db);
+  if (queued) log(`queued ${queued} Freelancer.com project${queued === 1 ? "" : "s"} to judge`);
+  const next = await nextBid(db);
+  if (!next) return;
+
+  if (!bidding.dryRun) {
+    const age = await tokenAgeDays(db);
+    if (age === null) {
+      nextBidAt = Date.now() + 60 * 60_000;
+      log(`"${next.title}" is waiting to be bid on, but FREELANCER_TOKEN isn't set in .env`);
+      await notify.problem("Freelancer.com token missing", "Bids are waiting. Put a Personal Access Token in FREELANCER_TOKEN in .env and restart the worker, or turn bid dry run back on.");
+      return;
+    }
+    if (age >= TOKEN_DAYS - 4) {
+      await notify.problem(
+        "Freelancer.com token expires soon",
+        `It's ${Math.floor(age)} days old and lasts ${TOKEN_DAYS}. Make a new one at accounts.freelancer.com/settings/develop, put it in FREELANCER_TOKEN in .env and restart the worker.`,
+      );
+    }
+  }
+  const cap = dailyCap.freelancer ?? 10;
+  if ((await bidsToday(db)) >= cap) {
+    nextBidAt = Date.now() + 30 * 60_000;
+    log(`daily limit of ${cap} Freelancer.com bids reached; "${next.title}" waits until tomorrow`);
+    return;
+  }
+
+  const about = { applicationId: next.id, jobId: next.jobId };
+  log(`judging "${next.title}" on Freelancer.com${bidding.dryRun ? " (dry run)" : ""}`, about);
+  try {
+    const r = await bidOnJob(db, llm, next.jobId, { dryRun: bidding.dryRun, log: (m) => log(`  ${m}`, about) });
+    const b = r.bid;
+    const terms = b ? `${b.amount} ${b.currency}${b.kind === "hourly" ? "/h" : ""}, ~${b.hours} h, ${b.days} days${b.hourlyUsd !== null ? ` ($${b.hourlyUsd}/h)` : ""}` : "";
+    const said = { placed: `bid placed: ${terms}`, dry_run: `would bid ${terms} (dry run)`, skipped: `skipped: ${b?.reason ?? ""}`, closed: "no longer open" }[r.outcome];
+    log(`  → ${said}`, { ...about, level: r.outcome === "placed" || r.outcome === "dry_run" ? "info" : "warn" });
+    nextBidAt = Date.now() + (r.outcome === "placed" ? (10 + Math.random() * 20) * 60_000 : 60_000);
+  } catch (e) {
+    if (e instanceof FreelancerAuthError) {
+      nextBidAt = Date.now() + 60 * 60_000;
+      log(`  ${e.message}`, { ...about, level: "error" });
+      await notify.problem(
+        "Freelancer.com refused the token",
+        "Bidding is paused. Make a new token at accounts.freelancer.com/settings/develop, put it in FREELANCER_TOKEN in .env and restart the worker.",
+      );
+      return;
+    }
+    log(`  failed: ${e instanceof Error ? e.message : String(e)}`, { ...about, level: "error" });
+    nextBidAt = Date.now() + 5 * 60_000;
   }
 }
 

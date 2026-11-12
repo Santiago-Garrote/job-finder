@@ -1,5 +1,5 @@
 import { SYSTEM_LABEL, type ApplySystem } from "@jf/apply";
-import type { Handoff } from "@jf/db";
+import type { Bid, Handoff } from "@jf/db";
 import { ExternalLink } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -118,45 +118,48 @@ async function ApplicationDetail({ params }: { params: PageProps<"/applications/
         )}
         {!app.error && <ApplicationActions id={app.id} status={app.status} />}
         <PendingQuestions questions={questions} title="Answer these to continue" />
+        {app.bid && <BidCard bid={app.bid} status={app.status} />}
 
         {app.status === "submitted" && <Timeline applicationId={app.id} appliedAt={app.submittedAt} events={timeline} />}
 
-        <Card>
-          <CardHeader>
-            <CardTitle>Answers ({answers.length})</CardTitle>
-            <CardDescription>
-              {app.status === "dry_run" ? "What would have been sent. " : ""}Where each answer came from, so you can spot anything wrong
-              before it reaches an employer.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            {answers.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No fields were filled.</p>
-            ) : (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Question</TableHead>
-                    <TableHead>Answer</TableHead>
-                    <TableHead className="hidden md:table-cell">From</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {answers.map((a, i) => (
-                    <TableRow key={i}>
-                      <TableCell className="whitespace-normal">{a.question}</TableCell>
-                      <TableCell className="whitespace-normal font-medium">{a.answer}</TableCell>
-                      <TableCell className="hidden whitespace-normal text-xs text-muted-foreground md:table-cell">
-                        {SOURCE_LABEL[a.source] ?? a.source}
-                        {a.basis && <span className="block opacity-80">{a.basis}</span>}
-                      </TableCell>
+        {!app.bid && (
+          <Card>
+            <CardHeader>
+              <CardTitle>Answers ({answers.length})</CardTitle>
+              <CardDescription>
+                {app.status === "dry_run" ? "What would have been sent. " : ""}Where each answer came from, so you can spot anything wrong
+                before it reaches an employer.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              {answers.length === 0 ? (
+                <p className="text-sm text-muted-foreground">No fields were filled.</p>
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Question</TableHead>
+                      <TableHead>Answer</TableHead>
+                      <TableHead className="hidden md:table-cell">From</TableHead>
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            )}
-          </CardContent>
-        </Card>
+                  </TableHeader>
+                  <TableBody>
+                    {answers.map((a, i) => (
+                      <TableRow key={i}>
+                        <TableCell className="whitespace-normal">{a.question}</TableCell>
+                        <TableCell className="whitespace-normal font-medium">{a.answer}</TableCell>
+                        <TableCell className="hidden whitespace-normal text-xs text-muted-foreground md:table-cell">
+                          {SOURCE_LABEL[a.source] ?? a.source}
+                          {a.basis && <span className="block opacity-80">{a.basis}</span>}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+            </CardContent>
+          </Card>
+        )}
 
         {shots.length > 0 && (
           <Card>
@@ -177,5 +180,47 @@ async function ApplicationDetail({ params }: { params: PageProps<"/applications/
         )}
       </div>
     </>
+  );
+}
+
+function BidCard({ bid, status }: { bid: Bid; status: string }) {
+  const price = `${bid.amount.toLocaleString()} ${bid.currency}${bid.kind === "hourly" ? " per hour" : ""}`;
+  const title = bid.decision === "skip" ? "Not bid" : status === "submitted" ? "Bid placed" : status === "dry_run" ? "Would bid (dry run)" : "Bid";
+  const client = bid.client;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{title}</CardTitle>
+        <CardDescription className="text-foreground">{bid.reason}</CardDescription>
+      </CardHeader>
+      <CardContent className="grid gap-4 text-sm">
+        <dl className="grid grid-cols-2 gap-x-6 gap-y-2 sm:grid-cols-4">
+          {[
+            ["Price", price],
+            ["Estimate", `${bid.hours} h, ${bid.days} day${bid.days === 1 ? "" : "s"}`],
+            ["Earns", bid.hourlyUsd !== null ? `$${bid.hourlyUsd}/h` : "?"],
+            ["Your minimum", bid.floorUsd !== null ? `$${Math.round(bid.floorUsd * 100) / 100}/h` : "not set"],
+          ].map(([k, v]) => (
+            <div key={k} className="grid gap-0.5">
+              <dt className="text-xs text-muted-foreground">{k}</dt>
+              <dd className="font-medium">{v}</dd>
+            </div>
+          ))}
+        </dl>
+        {client && (
+          <p className="text-xs text-muted-foreground">
+            Client: payment {client.paymentVerified ? "verified" : "not verified"}, {client.reviews ?? 0} reviews
+            {client.rating ? `, rated ${client.rating.toFixed(1)}/5` : ""}
+            {client.country ? `, ${client.country}` : ""}
+          </p>
+        )}
+        {bid.proposal && (
+          <div className="grid gap-1">
+            <span className="text-xs text-muted-foreground">Proposal{bid.decision === "skip" ? " (not sent)" : ""}</span>
+            <p className="whitespace-pre-wrap rounded-lg border p-3">{bid.proposal}</p>
+          </div>
+        )}
+      </CardContent>
+    </Card>
   );
 }

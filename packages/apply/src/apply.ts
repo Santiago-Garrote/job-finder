@@ -185,12 +185,13 @@ const startOfToday = () => {
   return d;
 };
 
-/** Attempts (real or dry run) started today; the daily cap counts every one, since each opens LinkedIn. */
+/** LinkedIn attempts (real or dry run) started today; the daily cap counts every one, since each opens LinkedIn. */
 export async function attemptsToday(db: Db): Promise<number> {
   const [row] = await db
     .select({ n: sql<number>`count(*)`.mapWith(Number) })
     .from(application)
-    .where(and(gte(application.lastAttemptAt, startOfToday()), ne(application.status, "queued")));
+    .innerJoin(job, eq(application.jobId, job.id))
+    .where(and(eq(job.source, "linkedin"), gte(application.lastAttemptAt, startOfToday()), ne(application.status, "queued")));
   return row?.n ?? 0;
 }
 
@@ -238,7 +239,7 @@ export const MAX_ATTEMPTS = 3;
  *   from before company sites were applied to (they have no error), otherwise up to
  *   MAX_ATTEMPTS
  * Not: needs you (a question, captcha or account; answering questions re-queues by
- * itself), sent, or cancelled.
+ * itself), sent, or cancelled. Freelancer.com bids have their own (requeueBids).
  */
 export async function requeueStopped(db: Db, opts: { dryRun: boolean }): Promise<number> {
   const stale = new Date(Date.now() - STALE_MS).toISOString();
@@ -248,11 +249,11 @@ export async function requeueStopped(db: Db, opts: { dryRun: boolean }): Promise
     .where(
       sql`${application.id} in (
         select a.id from ${application} a join ${job} j on j.id = a.job_id
-        where (a.status = 'failed' and a.attempts < ${MAX_ATTEMPTS}
+        where j.source <> 'freelancer' and ((a.status = 'failed' and a.attempts < ${MAX_ATTEMPTS}
                and a.last_attempt_at < now() - make_interval(mins => 30 * a.attempts))
            or (a.status = 'in_progress' and a.last_attempt_at < ${stale}::timestamptz)
            or (a.status = 'dry_run' and ${!opts.dryRun})
-           or (a.status = 'external' and j.apply_system is null and (a.error is null or a.attempts < ${MAX_ATTEMPTS}))
+           or (a.status = 'external' and j.apply_system is null and (a.error is null or a.attempts < ${MAX_ATTEMPTS})))
       )`,
     )
     .returning({ id: application.id });

@@ -2,6 +2,7 @@ export * from "./answer.ts";
 export * from "./apply.ts";
 export { openCompanySite, resolveCompanySite, type CompanyFillOptions, type OpenedSite } from "./company.ts";
 export * from "./cv.ts";
+export * from "./freelancer.ts";
 export * from "./questions.ts";
 export { BUILTIN_RULES, dbRuleStore, memoryRuleStore, RuleStep, runRule, type Rule, type RuleStore } from "./rules.ts";
 export * from "./systems.ts";
