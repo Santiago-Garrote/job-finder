@@ -3,15 +3,20 @@
  *
  *   POST /phone/pair   a pairing code from Settings → a device token, given this once
  *   GET  /phone/ws     the phone's socket (Authorization: Bearer <token>)
+ *   GET  /phone/app.apk   the app, to install from the phone (STORAGE_DIR/phone/app.apk)
  *
  * One loop, every few seconds, works out the notes from the database and sends each
  * phone what changed (`show` / `remove`); a phone that says `hello` gets the whole set
  * (`sync`). Changes from the worker, the web app and the mail watcher all reach the
  * phones this way: none of them need to know about phones.
  */
+import { createReadStream } from "node:fs";
+import { stat } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { hostname } from "node:os";
+import path from "node:path";
 import type { Duplex } from "node:stream";
+import { storageDir } from "@jf/apply";
 import { WebSocketServer, type WebSocket } from "ws";
 import { handleAct } from "./actions.ts";
 import { diffNotes } from "./diff.ts";
@@ -34,6 +39,27 @@ export interface PhoneServerOptions {
   name?: string;
   loopMs?: number;
   pingMs?: number;
+  /** The APK served at /phone/app.apk; STORAGE_DIR/phone/app.apk by default. */
+  apkPath?: string;
+}
+
+/** Where `pnpm phone:apk` (apps/android) puts the built app for the worker to serve. */
+export const defaultApkPath = () => path.join(storageDir(), "phone", "app.apk");
+
+/** The built app, streamed; 404 until one has been copied there. */
+async function serveApk(req: IncomingMessage, res: ServerResponse, file: string) {
+  const info = await stat(file).catch(() => null);
+  if (!info?.isFile()) return json(res, 404, { error: "No app built yet: see apps/android/README.md." });
+  res.writeHead(200, {
+    "content-type": "application/vnd.android.package-archive",
+    "content-length": info.size,
+    "content-disposition": 'attachment; filename="job-finder.apk"',
+    "cache-control": "no-store",
+  });
+  if (req.method === "HEAD") return res.end();
+  createReadStream(file)
+    .on("error", () => res.destroy())
+    .pipe(res);
 }
 
 interface Client {
@@ -159,6 +185,10 @@ export async function startPhoneServer(o: PhoneServerOptions) {
           json(res, 400, { error: "Couldn't read that." });
         }
       })();
+      return;
+    }
+    if ((req.method === "GET" || req.method === "HEAD") && url.pathname === "/phone/app.apk") {
+      void serveApk(req, res, o.apkPath ?? defaultApkPath());
       return;
     }
     json(res, 404, { error: "Not found" });

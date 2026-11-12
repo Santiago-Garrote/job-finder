@@ -108,9 +108,19 @@ async function PhoneSection() {
         <PhoneList phones={phones} />
         <PhonePairing />
         <ol className="grid list-decimal gap-0.5 pl-5 text-muted-foreground">
-          <li>Install the app on the phone (built from apps/android).</li>
+          <li>
+            Install the app: open{" "}
+            <a className="font-mono text-xs text-foreground underline underline-offset-2" href={`${phoneUrl()}/app.apk`}>
+              {phoneUrl()}/app.apk
+            </a>{" "}
+            on the phone (built with <code className="font-mono text-xs">pnpm phone:apk</code>; allow installing from the
+            browser when asked).
+          </li>
           <li>Pair a phone above and scan the code with the phone&apos;s camera.</li>
-          <li>Allow notifications and &quot;no battery restrictions&quot; when the app asks.</li>
+          <li>
+            Allow notifications and &quot;no battery restrictions&quot; when the app asks. On a Samsung, also add it to
+            Settings → Battery → Background usage limits → Never sleeping apps.
+          </li>
           <li>Turn off the app&apos;s &quot;Connected&quot; notification channel; the connection keeps running.</li>
           <li>Set Tailscale as the phone&apos;s always-on VPN, so the worker is always reachable.</li>
         </ol>

@@ -1,3 +1,6 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { WebSocket } from "ws";
 import type { NoteSources, QuestionRow } from "./notes.ts";
@@ -184,6 +187,26 @@ describe("phone server", () => {
     fake.devices.delete("tok");
     const closed = new Promise<number>((r) => phone.ws.once("close", (code) => r(code)));
     expect(await closed).toBe(4001);
+  });
+
+  it("serves the built app at /phone/app.apk, and 404 until there is one", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "jf-apk-"));
+    const apkPath = path.join(dir, "app.apk");
+    server = await startPhoneServer({ backend: fakeBackend().backend, port: 0, host: "127.0.0.1", log: () => {}, name: "test", apkPath });
+    const url = `http://127.0.0.1:${server.port}/phone/app.apk`;
+    try {
+      expect((await fetch(url)).status).toBe(404);
+      await writeFile(apkPath, "PK\x03\x04 not really an apk");
+      const res = await fetch(url);
+      expect(res.status).toBe(200);
+      expect(res.headers.get("content-type")).toBe("application/vnd.android.package-archive");
+      expect(res.headers.get("content-disposition")).toContain("job-finder.apk");
+      expect(await res.text()).toBe("PK\x03\x04 not really an apk");
+      expect((await fetch(url, { method: "HEAD" })).headers.get("content-length")).toBe("22");
+      expect((await fetch(url, { method: "POST" })).status).toBe(404);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   it("a frame it can't read is ignored, and the socket stays up", async () => {
