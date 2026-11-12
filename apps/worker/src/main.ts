@@ -29,6 +29,7 @@ import { application, createDb, getApplySettings, getLlmConfig, pruneActivity, r
 import { eq, sql } from "drizzle-orm";
 import { analyzePending, describeNext, dueSearches, runSearch } from "@jf/discovery";
 import { markGhosted, watchInbox } from "@jf/mail";
+import { startPhoneServer } from "@jf/phone";
 import { createWorkerNotifier } from "./notifications.ts";
 
 try {
@@ -273,6 +274,7 @@ async function main() {
     .set({ handoff: sql`${application.handoff} || '{"state":"waiting"}'::jsonb` })
     .where(sql`${application.handoff}->>'state' = 'open'`);
   startMail();
+  await startPhone();
   const handoffs = setInterval(() => void openRequestedHandoff().catch((e) => log(`handoff check failed: ${e}`)), 3_000);
   while (!stopping) {
     let busy = false;
@@ -291,6 +293,7 @@ async function main() {
   }
   clearInterval(handoffs);
   await stopMail();
+  await stopPhone();
   log("worker stopped");
   process.exit(0);
 }
@@ -310,6 +313,23 @@ function startMail() {
     },
     log,
   });
+}
+
+/**
+ * The phone app's server (PHONE_PORT, 3100 by default, "off" for none): notes for what
+ * needs you, kept in step with the database, and your answers back. See @jf/phone.
+ */
+let stopPhone = async () => {};
+async function startPhone() {
+  const raw = (process.env.PHONE_PORT ?? "3100").trim();
+  if (/^off$/i.test(raw)) return log("phone: PHONE_PORT is off; no phone server");
+  try {
+    // Phone lines go to the console only: connects and pings would flood the Activity page.
+    const server = await startPhoneServer({ db, port: Number(raw) || 3100, log: (m) => console.log(`${new Date().toISOString().slice(11, 19)} ${m}`) });
+    stopPhone = () => server.close();
+  } catch (e) {
+    log(`phone: couldn't start the phone server: ${e instanceof Error ? e.message : e}`, { level: "error" });
+  }
 }
 
 for (const sig of ["SIGINT", "SIGTERM"] as const) {

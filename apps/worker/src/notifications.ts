@@ -18,7 +18,7 @@ const localDate = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).pa
  */
 import { attemptsToday } from "@jf/apply";
 import { formatDailySummary, REPLY_EVENTS } from "@jf/core";
-import { application, applicationEvent, getApplySettings, job, search, setting, type Db, type Handoff } from "@jf/db";
+import { addPhoneNews, application, applicationEvent, getApplySettings, hasPhones, job, search, setting, type Db, type Handoff } from "@jf/db";
 import { createNotifier, type Notification } from "@jf/notify";
 import { and, eq, gte, isNull, sql } from "drizzle-orm";
 
@@ -70,8 +70,18 @@ export function createWorkerNotifier(db: Db, log: (m: string) => void) {
   log(notifier.channels.length ? `notify: ${notifier.channels.join(", ")}` : "notify: NOTIFY not set; notifications go nowhere");
   const lastProblem = new Map<string, number>();
 
+  /**
+   * The phone app's channel: a news note, once a phone is paired. Handoffs are notes of
+   * their own there (from the application itself), so they aren't repeated as news.
+   */
+  const toPhone = async (n: Notification) => {
+    if (n.event === "handoff" || !(await hasPhones(db))) return;
+    await addPhoneNews(db, { title: n.title, body: n.message, ...(n.url ? { url: n.url } : {}) });
+  };
+
   const send = async (n: Notification) => {
     for (const r of await notifier.notify(n)) if (!r.ok) log(`notify: ${r.channel} failed: ${r.error}`);
+    await toPhone(n).catch((e) => log(`notify: phone failed: ${e instanceof Error ? e.message : e}`));
   };
 
   return {
