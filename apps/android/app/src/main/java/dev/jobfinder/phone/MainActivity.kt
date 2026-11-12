@@ -12,7 +12,8 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import dev.jobfinder.phone.proto.linkFor
+import dev.jobfinder.phone.proto.Destination
+import dev.jobfinder.phone.proto.destinationOf
 import dev.jobfinder.phone.proto.resolveUrl
 
 /** Status: the server, the connection, the notes it has now, the setup shortcuts, and Unpair. */
@@ -27,33 +28,33 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        title = "job-finder"
+        title = getString(R.string.app_name)
         val pad = dp(this, 16)
         status = TextView(this).apply { setTextIsSelectable(true) }
         notes = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         setup = Setup(this)
         pairedViews = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            addView(heading("Notes"))
+            addView(heading(getString(R.string.main_notes)))
             addView(notes)
-            addView(heading("Setup"))
+            addView(heading(getString(R.string.main_setup)))
             addView(setup.view(this@MainActivity))
             addView(Button(this@MainActivity).apply {
-                text = "Reconnect now"
+                text = getString(R.string.main_reconnect)
                 setOnClickListener { ConnectionService.start(this@MainActivity) }
             })
             addView(Button(this@MainActivity).apply {
-                text = "Unpair"
+                text = getString(R.string.main_unpair)
                 setOnClickListener { confirmUnpair() }
             })
         }
         unpairedViews = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(TextView(this@MainActivity).apply {
-                text = "Not paired. In job-finder, open Settings → Phone → Pair a phone and scan the code with the camera, or:"
+                text = getString(R.string.main_not_paired)
             })
             addView(Button(this@MainActivity).apply {
-                text = "Enter server and code"
+                text = getString(R.string.main_enter_code)
                 setOnClickListener { startActivity(Intent(this@MainActivity, PairActivity::class.java)) }
             })
         }
@@ -101,21 +102,24 @@ class MainActivity : AppCompatActivity() {
             store.status.takeIf { it.startsWith("Removed") } ?: ""
         } else {
             listOfNotNull(
-                "Server: ${store.serverName?.takeIf { it.isNotEmpty() }?.let { "$it · " } ?: ""}${store.url}",
+                getString(R.string.main_server, "${store.serverName?.takeIf { it.isNotEmpty() }?.let { "$it · " } ?: ""}${store.url}"),
                 store.status,
-                last?.let { "Last message: $it" },
+                last?.let { getString(R.string.main_last_message, it) },
             ).joinToString("\n")
         }
 
         notes.removeAllViews()
         val current = Hub.notes()
-        if (current.isEmpty()) notes.addView(TextView(this).apply { text = "Nothing needs you." })
+        if (current.isEmpty()) notes.addView(TextView(this).apply { text = getString(R.string.main_nothing) })
         for (n in current) {
             notes.addView(TextView(this).apply {
                 text = listOfNotNull(n.title, n.body.takeIf { it.isNotEmpty() }, n.status?.let { "→ $it" }).joinToString("\n")
                 setPadding(0, dp(context, 6), 0, dp(context, 6))
-                val link = linkFor(n, n.tapTarget)
-                if (link != null) setOnClickListener { openLink(link) }
+                when (val to = destinationOf(n, n.tapTarget)) {
+                    is Destination.Bubble -> setOnClickListener { startActivity(BubbleActivity.intent(this@MainActivity, n)) }
+                    is Destination.Link -> setOnClickListener { openLink(to.url) }
+                    null -> {}
+                }
             })
         }
     }
@@ -125,19 +129,19 @@ class MainActivity : AppCompatActivity() {
         try {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(resolveUrl(base, link))))
         } catch (_: Exception) {
-            Toast.makeText(this, "No app opens $link", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, getString(R.string.no_app_opens, link), Toast.LENGTH_SHORT).show()
         }
     }
 
     private fun confirmUnpair() {
         AlertDialog.Builder(this)
-            .setTitle("Unpair?")
-            .setMessage("This phone forgets the server and stops getting notes. Remove it in Settings → Phone too.")
-            .setPositiveButton("Unpair") { _, _ ->
+            .setTitle(R.string.main_unpair_title)
+            .setMessage(R.string.main_unpair_message)
+            .setPositiveButton(R.string.main_unpair) { _, _ ->
                 Hub.unpair()
                 render()
             }
-            .setNegativeButton("Cancel", null)
+            .setNegativeButton(R.string.cancel, null)
             .show()
     }
 

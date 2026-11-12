@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">job-finder</string>
+    <!-- The phone's owner, in a conversation notification with job-finder. -->
+    <string name="you">You</string>
+
+    <string name="channel_needs_you">Needs you</string>
+    <string name="channel_needs_you_about">Questions and applications waiting on you</string>
+    <string name="channel_news">News</string>
+    <string name="channel_news_about">Replies, the daily summary, problems</string>
+    <string name="channel_connected">Connected</string>
+    <string name="channel_connected_about">Shown while the app keeps its connection to the server. Turn it off: the connection keeps running.</string>
+
+    <!-- Setup: each row is a title, a hint and an Open button. -->
+    <string name="setup_open">Open</string>
+    <string name="setup_notifications">Allow notifications</string>
+    <string name="setup_notifications_hint">So notes can show up at all.</string>
+    <string name="setup_battery">No battery restrictions</string>
+    <string name="setup_battery_hint">So Android doesn\'t put the connection to sleep.</string>
+    <string name="setup_samsung_sleep">Never sleeping apps (Samsung)</string>
+    <string name="setup_samsung_sleep_hint">Settings → Battery → Background usage limits → Never sleeping apps → add job-finder.\n(In Spanish: Ajustes → Batería → Límites de uso en segundo plano → Aplicaciones sin autosuspensión.)</string>
+    <string name="setup_samsung_sleep_covered">Covered: with no battery restrictions, One UI never puts job-finder to sleep, so it doesn\'t even list it under Never sleeping apps.</string>
+    <string name="setup_bubbles">Allow bubbles</string>
+    <string name="setup_bubbles_hint">So a question or a confirmation can open as a floating bubble over what you\'re doing: choose \"All conversations can bubble\".</string>
+    <string name="setup_bubbles_samsung">Samsung also needs floating notifications set to Bubbles (it starts on Smart pop-up view): Settings → Notifications → Advanced settings → Floating notifications → Bubbles.\n(In Spanish: Ajustes → Notificaciones → Configuración avanzada → Notificaciones flotantes → Burbujas.)</string>
+    <string name="setup_connected">Turn off \"Connected\"</string>
+    <string name="setup_connected_hint">Hides the always-there notification; the connection keeps running.</string>
+
+    <!-- The bubble (BubbleActivity). -->
+    <string name="bubble_retry">Try again</string>
+    <string name="bubble_gone">That\'s done already.</string>
+    <string name="bubble_not_paired">Not paired with a server: open job-finder and pair it first.</string>
+    <string name="bubble_offline">Couldn\'t reach the server (%1$s).</string>
+    <string name="no_app_opens">No app opens %1$s</string>
+
+    <!-- The main screen. -->
+    <string name="main_notes">Notes</string>
+    <string name="main_setup">Setup</string>
+    <string name="main_reconnect">Reconnect now</string>
+    <string name="main_unpair">Unpair</string>
+    <string name="main_not_paired">Not paired. In job-finder, open Settings → Phone → Pair a phone and scan the code with the camera, or:</string>
+    <string name="main_enter_code">Enter server and code</string>
+    <string name="main_nothing">Nothing needs you.</string>
+    <string name="main_server">Server: %1$s</string>
+    <string name="main_last_message">Last message: %1$s</string>
+    <string name="main_unpair_title">Unpair?</string>
+    <string name="main_unpair_message">This phone forgets the server and stops getting notes. Remove it in Settings → Phone too.</string>
+    <string name="cancel">Cancel</string>
+
+    <!-- Pairing (PairActivity). -->
+    <string name="pair_title">Pair with job-finder</string>
+    <string name="pair_server_hint">Server, e.g. https://home.tailnet.ts.net/phone</string>
+    <string name="pair_code_hint">Pairing code</string>
+    <string name="pair_button">Pair</string>
+    <string name="pair_intro">Scan the code in job-finder\'s Settings → Phone with the camera, or type the server and code shown under it.</string>
+    <string name="pair_bad_url">The server address starts with https:// (or http://), and ends in /phone.</string>
+    <string name="pair_no_code">Type the pairing code shown in Settings → Phone.</string>
+    <string name="pair_pairing">Pairing…</string>
+    <string name="pair_unreachable">Couldn\'t reach %1$s: %2$s</string>
+    <string name="pair_done">Paired with %1$s. A few one-time settings keep it connected:</string>
+    <string name="pair_finish">Done</string>
+</resources>

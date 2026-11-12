@@ -31,26 +31,26 @@ class PairActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        title = "Pair with job-finder"
+        title = getString(R.string.pair_title)
         val pad = dp(this, 16)
         url = EditText(this).apply {
-            hint = "Server, e.g. https://home.tailnet.ts.net/phone"
+            hint = getString(R.string.pair_server_hint)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
             setText(Hub.store.url ?: "")
         }
         code = EditText(this).apply {
-            hint = "Pairing code"
+            hint = getString(R.string.pair_code_hint)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
         }
         pairButton = Button(this).apply {
-            text = "Pair"
+            text = getString(R.string.pair_button)
             setOnClickListener { startPairing() }
         }
         message = TextView(this)
         form = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(TextView(this@PairActivity).apply {
-                text = "Scan the code in job-finder's Settings → Phone with the camera, or type the server and code shown under it."
+                text = getString(R.string.pair_intro)
             })
             addView(url)
             addView(code)
@@ -102,15 +102,15 @@ class PairActivity : AppCompatActivity() {
         val base = normalizeBase(url.text.toString())
         val c = code.text.toString().trim()
         if (!base.startsWith("http://", ignoreCase = true) && !base.startsWith("https://", ignoreCase = true)) {
-            message.text = "The server address starts with https:// (or http://), and ends in /phone."
+            message.text = getString(R.string.pair_bad_url)
             return
         }
         if (c.isEmpty()) {
-            message.text = "Type the pairing code shown in Settings → Phone."
+            message.text = getString(R.string.pair_no_code)
             return
         }
         pairButton.isEnabled = false
-        message.text = "Pairing…"
+        message.text = getString(R.string.pair_pairing)
         val device = "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}"
         Thread {
             val result = runCatching { pair(ConnectionService.http, base, c, device) }
@@ -124,7 +124,7 @@ class PairActivity : AppCompatActivity() {
                     showSetup(paired.server.ifEmpty { base })
                 }
                 result.onFailure { e ->
-                    message.text = if (e is PairingException) e.message else "Couldn't reach $base: ${e.message ?: e.javaClass.simpleName}"
+                    message.text = if (e is PairingException) e.message else getString(R.string.pair_unreachable, base, e.message ?: e.javaClass.simpleName)
                 }
             }
         }.start()
@@ -132,13 +132,13 @@ class PairActivity : AppCompatActivity() {
 
     private fun showSetup(server: String) {
         form.visibility = View.GONE
-        message.text = "Paired with $server. A few one-time settings keep it connected:"
+        message.text = getString(R.string.pair_done, server)
         after.removeAllViews()
         val s = Setup(this)
         setup = s
         after.addView(s.view(this))
         after.addView(Button(this).apply {
-            text = "Done"
+            text = getString(R.string.pair_finish)
             setOnClickListener {
                 startActivity(Intent(this@PairActivity, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP))
                 finish()

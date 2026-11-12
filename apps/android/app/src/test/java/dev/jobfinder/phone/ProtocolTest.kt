@@ -1,12 +1,13 @@
 package dev.jobfinder.phone
 
+import dev.jobfinder.phone.proto.Destination
 import dev.jobfinder.phone.proto.Frames
 import dev.jobfinder.phone.proto.Input
 import dev.jobfinder.phone.proto.Note
 import dev.jobfinder.phone.proto.NoteIds
 import dev.jobfinder.phone.proto.ServerFrame
 import dev.jobfinder.phone.proto.Target
-import dev.jobfinder.phone.proto.linkFor
+import dev.jobfinder.phone.proto.destinationOf
 import dev.jobfinder.phone.proto.resolveUrl
 import dev.jobfinder.phone.proto.socketUrl
 import org.json.JSONArray
@@ -49,7 +50,8 @@ class ProtocolTest {
         assertEquals("""{"do":"answer","note":"question:7f3a","question":"7f3a","value":"Yes"}""", q.actions[0].send)
         assertNull(q.actions[0].input)
         assertEquals(Input("Your answer"), q.actions[2].input)
-        assertEquals(Target.Url("http://localhost:3000/applications"), q.tap)
+        assertEquals(Target.Bubble, q.tap)
+        assertEquals("/phone/bubble/question:7f3a", q.bubble)
         assertNull(q.status)
     }
 
@@ -84,10 +86,14 @@ class ProtocolTest {
         assertEquals(Target.Bubble, n.tapTarget)
         assertEquals(Target.Bubble, n.actions[0].open)
         assertEquals(3, n.actions.size)
-        // No web link to fall back on: nothing opens (until step 3's BubbleActivity).
-        assertNull(linkFor(n, n.tapTarget))
-        val withLink = n.copy(tap = Target.Url("http://jf/applications"))
-        assertEquals("http://jf/applications", linkFor(withLink, Target.Bubble))
+        assertEquals(Destination.Bubble("question:1", "/phone/bubble/question:1"), destinationOf(n, n.tapTarget))
+        assertEquals(Destination.Bubble("question:1", "/phone/bubble/question:1"), destinationOf(n, n.actions[0].open))
+        assertNull(destinationOf(n, n.actions[1].open))
+        // A bubble target on a note without a bubble: its own link, or nowhere.
+        val noBubble = n.copy(bubble = null)
+        assertNull(destinationOf(noBubble, Target.Bubble))
+        assertEquals(Destination.Link("http://jf/applications"), destinationOf(noBubble.copy(tap = Target.Url("http://jf/applications")), Target.Bubble))
+        assertEquals(Destination.Link("http://x"), destinationOf(n, Target.Url("http://x")))
     }
 
     @Test

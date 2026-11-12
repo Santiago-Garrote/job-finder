@@ -33,9 +33,16 @@ data class Changes(val post: List<Post> = emptyList(), val cancel: List<String> 
  *
  * Not thread-safe: the caller serialises (Hub).
  */
-class NoteBook {
+class NoteBook(private val clock: () -> Long = System::currentTimeMillis) {
     /** In the server's order. */
     private val notes = LinkedHashMap<String, Note>()
+
+    /**
+     * Notes closed here because their bubble said they're done, with when: the server's
+     * `remove` is on its way over the other socket, and a `show` of the settled note that
+     * arrives after the bubble's answer mustn't bring it back (and buzz).
+     */
+    private val closed = HashMap<String, Long>()
 
     /** An action sent or waiting for a connection: the note as the server last had it, to put back on error. */
     private data class Pending(val ref: String, val original: Note)
@@ -48,6 +55,8 @@ class NoteBook {
     /** The full set from the server: shows the new ones, updates changed ones silently, removes the rest. */
     fun sync(list: List<Note>): Changes {
         val ids = list.map { it.id }.toSet()
+        // Gone on the server too: nothing left to wait for.
+        closed.keys.retainAll(ids)
         val gone = notes.keys.filter { it !in ids }
         gone.forEach { notes.remove(it); pending.remove(it) }
         val posts = list.mapNotNull { incoming(it) }
@@ -62,10 +71,28 @@ class NoteBook {
 
     fun remove(id: String): Changes {
         pending.remove(id)
+        closed.remove(id)
         return if (notes.remove(id) != null) Changes(cancel = listOf(id)) else Changes()
     }
 
+    /**
+     * Its bubble said it's done (`JobFinder.done()`): gone at once, and kept gone until the
+     * server's `remove` arrives (or a minute passes, should it never come).
+     */
+    fun close(id: String): Changes {
+        if (notes[id] == null) return Changes()
+        pending.remove(id)
+        notes.remove(id)
+        closed[id] = clock()
+        return Changes(cancel = listOf(id))
+    }
+
     private fun incoming(note: Note): Post? {
+        val closedAt = closed[note.id]
+        if (closedAt != null) {
+            if (clock() - closedAt < CLOSED_MS) return null
+            closed.remove(note.id)
+        }
         val p = pending[note.id]
         val before = notes[note.id]
         if (p != null) {
@@ -115,6 +142,7 @@ class NoteBook {
         val ids = notes.keys.toList()
         notes.clear()
         pending.clear()
+        closed.clear()
         return Changes(cancel = ids)
     }
 
@@ -126,6 +154,9 @@ class NoteBook {
     }
 
     companion object {
+        /** How long a note closed by its bubble stays closed without the server's `remove`. */
+        const val CLOSED_MS = 60_000L
+
         fun fromJson(o: JSONObject?): NoteBook {
             val book = NoteBook()
             if (o == null) return book

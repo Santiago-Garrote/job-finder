@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.NotificationManager
 import android.content.ActivityNotFoundException
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -24,36 +25,60 @@ import android.widget.TextView
  * "what · done? · button". PairActivity walks through it and MainActivity keeps it at hand.
  */
 class Setup(private val activity: Activity) {
-    private class Step(val title: String, val hint: String, val done: () -> Boolean?, val go: () -> Unit)
+    /** `hint` and `done` are read again on every refresh: the settings screens report nothing back. */
+    private class Step(val title: Int, val hint: () -> String, val done: () -> Boolean?, val go: () -> Unit)
+
+    private val samsung = Build.MANUFACTURER.equals("samsung", ignoreCase = true)
+    private fun text(id: Int) = activity.getString(id)
 
     private val steps = buildList {
         if (Build.VERSION.SDK_INT >= 33) {
-            add(Step("Allow notifications", "So notes can show up at all.", ::notificationsAllowed, ::askNotifications))
+            add(Step(R.string.setup_notifications, { text(R.string.setup_notifications_hint) }, ::notificationsAllowed, ::askNotifications))
         }
-        add(Step("No battery restrictions", "So Android doesn't put the connection to sleep.", ::batteryExempt, ::askBattery))
-        if (Build.MANUFACTURER.equals("samsung", ignoreCase = true)) {
-            add(Step("Never sleeping apps (Samsung)", "Battery → Background usage limits → Never sleeping apps → add job-finder.", { null }, ::openSamsungBattery))
+        add(Step(R.string.setup_battery, { text(R.string.setup_battery_hint) }, ::batteryExempt, ::askBattery))
+        if (samsung) {
+            // One UI leaves apps that are already exempt from battery optimisation out of its
+            // "Never sleeping apps" picker: they're never put to sleep anyway.
+            add(
+                Step(
+                    R.string.setup_samsung_sleep,
+                    { text(if (batteryExempt()) R.string.setup_samsung_sleep_covered else R.string.setup_samsung_sleep_hint) },
+                    { if (batteryExempt()) true else null },
+                    ::openSamsungBattery,
+                ),
+            )
         }
-        add(Step("Turn off \"Connected\"", "Hides the always-there notification; the connection keeps running.", ::connectedChannelOff, ::openConnectedChannel))
+        add(
+            Step(
+                R.string.setup_bubbles,
+                { text(R.string.setup_bubbles_hint) + if (samsung) "\n" + text(R.string.setup_bubbles_samsung) else "" },
+                ::bubblesAllowed,
+                ::openBubbles,
+            ),
+        )
+        add(Step(R.string.setup_connected, { text(R.string.setup_connected_hint) }, ::connectedChannelOff, ::openConnectedChannel))
     }
 
-    private val rows = mutableListOf<Pair<Step, TextView>>()
+    private class Row(val step: Step, val state: TextView, val hint: TextView)
+
+    private val rows = mutableListOf<Row>()
 
     fun view(context: Context): View = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         for (s in steps) {
             val state = TextView(context).apply { setTypeface(typeface, Typeface.BOLD) }
+            val hint = TextView(context)
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(0, dp(context, 8), 0, dp(context, 8))
                 addView(state)
-                addView(TextView(context).apply { text = s.hint })
+                addView(hint)
                 addView(Button(context).apply {
-                    text = "Open"
+                    text = context.getString(R.string.setup_open)
                     setOnClickListener { s.go() }
                 })
             }
-            rows += s to state
+            rows += Row(s, state, hint)
             addView(row)
         }
         refresh()
@@ -61,12 +86,14 @@ class Setup(private val activity: Activity) {
 
     /** Call from onResume: the settings screens report nothing back. */
     fun refresh() {
-        for ((s, state) in rows) {
-            state.text = when (s.done()) {
-                true -> "✓ ${s.title}"
-                false -> "• ${s.title}"
-                null -> "? ${s.title}"
+        for (r in rows) {
+            val mark = when (r.step.done()) {
+                true -> "✓"
+                false -> "•"
+                null -> "?"
             }
+            r.state.text = "$mark ${text(r.step.title)}"
+            r.hint.text = r.step.hint()
         }
     }
 
@@ -100,9 +127,23 @@ class Setup(private val activity: Activity) {
     }
 
     private fun openSamsungBattery() {
-        // One UI's "Background usage limits" page; else the app's own settings page.
-        val ok = start(Intent(Intent.ACTION_VIEW, Uri.parse("devicecare://dc.app_power_management/app_power_management_dashboard")))
-        if (!ok) start(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${activity.packageName}")))
+        // One UI's Battery page (its "Background usage limits" is on it); else Android's battery settings.
+        val ok = start(Intent().setComponent(ComponentName("com.samsung.android.lool", "com.samsung.android.sm.battery.ui.BatteryActivity")))
+        if (!ok && !start(Intent(Intent.ACTION_POWER_USAGE_SUMMARY))) {
+            start(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${activity.packageName}")))
+        }
+    }
+
+    /** Bubbles for every conversation of this app (Android 11: allowed at all). */
+    @Suppress("DEPRECATION")
+    private fun bubblesAllowed(): Boolean {
+        val nm = activity.getSystemService(NotificationManager::class.java)
+        return if (Build.VERSION.SDK_INT >= 31) nm.bubblePreference == NotificationManager.BUBBLE_PREFERENCE_ALL else nm.areBubblesAllowed()
+    }
+
+    private fun openBubbles() {
+        val ok = start(Intent(Settings.ACTION_APP_NOTIFICATION_BUBBLE_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName))
+        if (!ok) start(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName))
     }
 
     private fun connectedChannelOff(): Boolean =

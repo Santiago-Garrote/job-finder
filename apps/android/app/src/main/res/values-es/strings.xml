@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="you">Tú</string>
+
+    <string name="channel_needs_you">Te necesita</string>
+    <string name="channel_needs_you_about">Preguntas y postulaciones que te esperan</string>
+    <string name="channel_news">Novedades</string>
+    <string name="channel_news_about">Respuestas, el resumen diario, problemas</string>
+    <string name="channel_connected">Conectado</string>
+    <string name="channel_connected_about">Se muestra mientras la app mantiene su conexión con el servidor. Desactívala: la conexión sigue funcionando.</string>
+
+    <string name="setup_open">Abrir</string>
+    <string name="setup_notifications">Permitir notificaciones</string>
+    <string name="setup_notifications_hint">Para que las notas puedan aparecer.</string>
+    <string name="setup_battery">Sin restricciones de batería</string>
+    <string name="setup_battery_hint">Para que Android no duerma la conexión.</string>
+    <string name="setup_samsung_sleep">Aplicaciones sin autosuspensión (Samsung)</string>
+    <string name="setup_samsung_sleep_hint">Ajustes → Batería → Límites de uso en segundo plano → Aplicaciones sin autosuspensión → agrega job-finder.\n(En inglés: Settings → Battery → Background usage limits → Never sleeping apps.)</string>
+    <string name="setup_samsung_sleep_covered">Listo: sin restricciones de batería, One UI nunca suspende job-finder, por eso ni lo muestra en Aplicaciones sin autosuspensión.</string>
+    <string name="setup_bubbles">Permitir burbujas</string>
+    <string name="setup_bubbles_hint">Para que una pregunta o una confirmación se abra como burbuja flotante sobre lo que estés haciendo: elige \"Todas las conversaciones pueden usar burbujas\".</string>
+    <string name="setup_bubbles_samsung">Samsung además necesita las notificaciones flotantes en Burbujas (viene en Vista emergente inteligente): Ajustes → Notificaciones → Configuración avanzada → Notificaciones flotantes → Burbujas.\n(En inglés: Settings → Notifications → Advanced settings → Floating notifications → Bubbles.)</string>
+    <string name="setup_connected">Desactivar \"Conectado\"</string>
+    <string name="setup_connected_hint">Oculta la notificación fija; la conexión sigue funcionando.</string>
+
+    <string name="bubble_retry">Reintentar</string>
+    <string name="bubble_gone">Eso ya está hecho.</string>
+    <string name="bubble_not_paired">No está vinculado con un servidor: abre job-finder y vincúlalo primero.</string>
+    <string name="bubble_offline">No se pudo conectar con el servidor (%1$s).</string>
+    <string name="no_app_opens">Ninguna app abre %1$s</string>
+
+    <string name="main_notes">Notas</string>
+    <string name="main_setup">Configuración</string>
+    <string name="main_reconnect">Reconectar ahora</string>
+    <string name="main_unpair">Desvincular</string>
+    <string name="main_not_paired">Sin vincular. En job-finder, abre Settings → Phone → Pair a phone y escanea el código con la cámara, o:</string>
+    <string name="main_enter_code">Ingresar servidor y código</string>
+    <string name="main_nothing">Nada te necesita.</string>
+    <string name="main_server">Servidor: %1$s</string>
+    <string name="main_last_message">Último mensaje: %1$s</string>
+    <string name="main_unpair_title">¿Desvincular?</string>
+    <string name="main_unpair_message">Este teléfono olvida el servidor y deja de recibir notas. Quítalo también en Settings → Phone.</string>
+    <string name="cancel">Cancelar</string>
+
+    <string name="pair_title">Vincular con job-finder</string>
+    <string name="pair_server_hint">Servidor, p. ej. https://home.tailnet.ts.net/phone</string>
+    <string name="pair_code_hint">Código de vinculación</string>
+    <string name="pair_button">Vincular</string>
+    <string name="pair_intro">Escanea con la cámara el código de Settings → Phone en job-finder, o escribe el servidor y el código que aparecen debajo.</string>
+    <string name="pair_bad_url">La dirección del servidor empieza con https:// (o http://) y termina en /phone.</string>
+    <string name="pair_no_code">Escribe el código de vinculación que aparece en Settings → Phone.</string>
+    <string name="pair_pairing">Vinculando…</string>
+    <string name="pair_unreachable">No se pudo conectar con %1$s: %2$s</string>
+    <string name="pair_done">Vinculado con %1$s. Unos ajustes de una sola vez lo mantienen conectado:</string>
+    <string name="pair_finish">Listo</string>
+</resources>

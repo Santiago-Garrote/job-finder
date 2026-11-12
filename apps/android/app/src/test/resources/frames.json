@@ -43,9 +43,10 @@
             }
           }
         ],
-        "tap": {
-          "url": "http://localhost:3000/applications"
-        }
+        "bubble": {
+          "href": "/phone/bubble/question:7f3a"
+        },
+        "tap": "bubble"
       },
       {
         "id": "question:9b1c",
@@ -71,15 +72,17 @@
             }
           }
         ],
-        "tap": {
-          "url": "http://localhost:3000/applications"
-        }
+        "bubble": {
+          "href": "/phone/bubble/question:9b1c"
+        },
+        "tap": "bubble"
       },
       {
         "id": "confirm:app1",
         "channel": "needs-you",
-        "tap": {
-          "url": "http://localhost:3000/applications/app1"
+        "tap": "bubble",
+        "bubble": {
+          "href": "/phone/bubble/confirm:app1"
         },
         "title": "Initech: did it go through?",
         "body": "Platform Engineer: submit was pressed but jobs.initech.com never confirmed it.",
@@ -157,6 +160,10 @@
         "channel": "news",
         "title": "Test from Settings",
         "body": "If you see this, it works.",
+        "bubble": {
+          "href": "/phone/bubble/test:t1"
+        },
+        "tap": "bubble",
         "actions": [
           {
             "label": "Got it",
@@ -176,6 +183,10 @@
               "note": "test:t1",
               "news": "t1"
             }
+          },
+          {
+            "label": "Bubble",
+            "open": "bubble"
           }
         ]
       }
@@ -194,9 +205,10 @@
       "title": "Acme: Are you willing to relocate?",
       "body": "Senior Backend Engineer · asked 3 times",
       "actions": [],
-      "tap": {
-        "url": "http://localhost:3000/applications"
+      "bubble": {
+        "href": "/phone/bubble/question:7f3a"
       },
+      "tap": "bubble",
       "status": "✅ Saved: Yes · 2 applications starting again"
     }
   },

@@ -15,7 +15,7 @@ const val PROTOCOL_VERSION = 1
 
 /** Where an action or a tap leads instead of sending. */
 sealed interface Target {
-    /** The note's bubble (step 3; until then the app falls back to the note's web link). */
+    /** The note's bubble (BubbleActivity); see destinationOf in Bubbles.kt. */
     data object Bubble : Target
     data class Url(val url: String) : Target
 }
@@ -202,14 +202,4 @@ fun resolveUrl(base: String, url: String): String = try {
     java.net.URI(normalizeBase(base) + "/").resolve(url.trim()).toString()
 } catch (_: Exception) {
     url
-}
-
-/**
- * The web page an action's or a tap's target opens, or null for none. Bubbles come in
- * step 3 (BubbleActivity); until then a bubble falls back to the note's own link (`tap`).
- */
-fun linkFor(note: Note, target: Target?): String? = when (target) {
-    null -> null
-    is Target.Url -> target.url
-    Target.Bubble -> (note.tap as? Target.Url)?.url
 }
