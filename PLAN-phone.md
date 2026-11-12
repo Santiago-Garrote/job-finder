@@ -222,8 +222,41 @@ Each step is usable on its own.
      arrives).
 2. **App v1:** pairing, the service, notes with buttons and reply boxes, actions, `remove` / `sync`. Tested on the phone with
    "Send test" and real questions from a dry run.
-3. **Bubbles:** `BubbleActivity`, the htmx bubble pages for questions, confirm and test.
+3. **Bubbles:** `BubbleActivity`, the htmx bubble pages for questions, confirm and test. **Done**; see
+   "Step 3 as built" below.
 4. **Live browser view** as above.
+
+### Step 3 as built (differences from the above)
+
+- **Which notes have a bubble:** `question:`, `confirm:` and `test:` (with `tap: "bubble"`; test also
+  gets a third action, "Bubble" → `open: "bubble"`). `captcha:` / `account:` / `finish:` keep their
+  step-1 actions and web link until phase 4, and `manual:` / `news:` have none, as the table says.
+  The page route still serves any open note: a details page with its text, its own buttons and reply
+  boxes as forms, and its link.
+- **Forms carry the action's `send` verbatim** (a hidden field) plus `value`, exactly like a
+  notification button; the server refuses one whose `send.note` isn't the page's note, then runs it
+  through `handleAct` in line with the loop's checks, like the phone socket.
+- **The server checks at once after a bubble action**, so the page knows whether its note is done:
+  the phones get the settled note then its `remove` right away (instead of on the next loop tick),
+  and the page gets the `data-done` fragment; a note that stays (a test reply) gets the page again.
+  An open page whose note is done elsewhere gets the `data-done` fragment from the loop, which now
+  also runs while only bubbles are open.
+- **The app keeps a note its bubble closed gone** (`NoteBook.close`) until the server's `remove`
+  (or a minute): the settled `show` comes over the other socket and may arrive after the page's
+  answer, which would otherwise bring it back with a buzz.
+- **Auth:** cookie `jf_phone`, host-only, `Path=<PHONE_URL path>`, HttpOnly, SameSite=Strict
+  (Secure on https), set by the app's `CookieManager` and cleared on unpair. The bubble socket also
+  refuses an `Origin` that isn't the server's. Pages send a CSP allowing only the server's own
+  scripts, styles and socket.
+- **An `open: "bubble"` button opens the page full screen**: Android can't expand a bubble from a
+  notification action. Tapping a bubbled notification expands its bubble (Android does that).
+- **The confirm page has no screenshot** yet (what was sent: the fields and answers, and the site).
+- **Setup on Samsung (One UI 7):** "Never sleeping apps" is ✓ whenever battery optimisation is off
+  (One UI hides exempt apps from that list) and opens One UI's Battery page; a new "Allow bubbles"
+  row (✓ when the app's bubble preference is All) explains Samsung's system-wide floating
+  notification style. Strings are resources, in English and Spanish.
+- **Edge to edge:** from Android 15 the theme's action bar covered the top of each screen, so the
+  app draws its own toolbar and pads for the system bars.
 
 ## Testing
 

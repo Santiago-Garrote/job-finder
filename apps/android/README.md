@@ -5,9 +5,10 @@ what needs you as notifications you act on in place: buttons, reply boxes, and l
 the protocol, not job-finder (see [PLAN-phone.md](../../PLAN-phone.md)). Kotlin, plain Views,
 minSdk 30, target/compile SDK 37 (Android 17). Not part of the pnpm workspace.
 
-v1 has no bubbles: an action with `open: "bubble"` (or a tap on a note whose `tap` is the bubble)
-opens the note's web link (`tap.url`) in the browser, or isn't shown when there's none. Step 3
-adds `BubbleActivity` (see `linkFor` in `proto/Protocol.kt` and `NoteRenderer.action`).
+Notes with a bubble page (questions, "did it go through?", the test note) open it in
+`BubbleActivity`: a floating bubble when bubbles are allowed, else full screen from the tap. The
+page is server-rendered HTML with htmx, talking to the server over its own socket; the app only
+hosts it. The UI is in English and Spanish (`res/values-es`).
 
 ## Build
 
@@ -45,9 +46,17 @@ the old one uninstalled first.
    ✓ once done (they're also on the main screen):
    - **Allow notifications** (Android 13+).
    - **No battery restrictions**, so Android doesn't put the connection to sleep.
-   - **Samsung only: Never sleeping apps**: Settings → Battery → Background usage limits → Never
-     sleeping apps → add job-finder. One UI kills background apps beyond stock Android without it.
-     The app can't check this one (it shows `?`).
+   - **Samsung only: Never sleeping apps** (es: Aplicaciones sin autosuspensión): One UI kills
+     background apps beyond stock Android. Once battery restrictions are off, One UI already never
+     puts the app to sleep and even leaves it out of that list, so the row shows ✓ by then.
+     Otherwise it shows `?` with the path, Settings → Battery → Background usage limits → Never
+     sleeping apps (es: Ajustes → Batería → Límites de uso en segundo plano → Aplicaciones sin
+     autosuspensión), and **Open** goes to One UI's Battery page.
+   - **Allow bubbles**: the app's bubble setting → **All** (✓ when it is). Samsung also needs the
+     system-wide floating notification style set to Bubbles: Settings → Notifications → Advanced
+     settings → Floating notifications → Bubbles (es: Ajustes → Notificaciones → Configuración
+     avanzada → Notificaciones flotantes → Burbujas); it starts on Smart pop-up view. The app can't
+     read that one. With bubbles off, a tap opens the same page full screen.
    - **Turn off "Connected"**: the foreground service's notification channel. The connection keeps
      running with it off.
 3. Set Tailscale as Android's always-on VPN (Settings → Network → VPN → Tailscale → Always-on), so
@@ -78,10 +87,12 @@ adb logcat -s JobFinder                             # connection states
 
 | Piece | Does |
 |---|---|
-| `proto/` | Plain Kotlin (no Android), unit-tested: `Protocol.kt` (frames, `Note`), `NoteBook.kt` (what's shown: sync diffing, no re-buzz, "Sending…", notification ids), `ActionQueue.kt` (actions waiting for a connection, the backoff), `PhoneClient.kt` (OkHttp WebSocket: hello, pong, reconnects, idle check, close 4001; pairing) |
+| `proto/` | Plain Kotlin (no Android), unit-tested: `Protocol.kt` (frames, `Note`), `NoteBook.kt` (what's shown: sync diffing, no re-buzz, "Sending…", notification ids, notes closed by their bubble), `Bubbles.kt` (which notes get a bubble, where taps and actions lead, shortcut ids, the server origin and token cookie), `ActionQueue.kt` (actions waiting for a connection, the backoff), `PhoneClient.kt` (OkHttp WebSocket: hello, pong, reconnects, idle check, close 4001; pairing) |
 | `Hub` | The process's shared state: the note book and queue (saved in private SharedPreferences, as is the token), the running client |
 | `ConnectionService` | Foreground service (`specialUse`), runs `PhoneClient`, reconnects on network changes |
-| `NoteRenderer` | Note → notification: channels `needs-you` / `news`, status, ≤3 actions, `RemoteInput` with smart replies |
+| `NoteRenderer` | Note → notification: channels `needs-you` / `news`, status, ≤3 actions, `RemoteInput` with smart replies. A note with a bubble is a conversation (`MessagingStyle` from job-finder as a `Person`) with a long-lived dynamic shortcut of its own (removed with the note) and `BubbleMetadata` (not auto-expanded, notification kept) |
+| `BubbleActivity` | A note's bubble page: resizable, embeddable, a document per note. A WebView on `<server><bubble.href>` with the token as an HttpOnly cookie for the server's origin and path only (never in a URL). Bridge `JobFinder.done()` (close it and its notification) and `JobFinder.openExternal(url)`; pages off the server open in the browser. Closes when its note is removed |
+| `Bars.kt` | Toolbar + system-bar insets: Android 15+ draws apps edge to edge, so screens lay out their own bar |
 | `ActionReceiver` | A pressed button/reply → `act` (`send` verbatim + `value`), "Sending…" or "Waiting for connection…" at once |
 | `BootReceiver` | Starts the service after a reboot or an app update |
 | `PairActivity`, `MainActivity`, `Setup` | Pairing, status, one-time setup |
@@ -97,3 +108,30 @@ PHONE_IT_URL=http://127.0.0.1:3199/phone PHONE_IT_CODE=<fresh code> PHONE_IT_UNP
 
 It needs a test note on the server (Settings → Phone → Send test): it replies to it, dismisses it,
 reconnects, and with `PHONE_IT_UNPAIR` checks that a removed phone stops.
+
+## Checking it on the phone
+
+The rest is checked by hand (paired, setup rows done):
+
+1. **Send test** in Settings → Phone: a "Test from Settings" notification with **Got it**,
+   **Reply…** and **Bubble**, shown as a conversation from job-finder.
+2. With bubbles allowed (setup row ✓, and on Samsung floating notifications → Bubbles): the
+   notification has a bubble button / floats as a bubble icon. Open it: the page loads (light or
+   dark like the phone), with no sign-in prompt.
+3. In the page, type a reply and press **Reply**: the page updates in place to "You said: …" and the
+   notification shows the same status. Press **Got it**: "✅ Done", the bubble closes after a moment
+   and the notification goes.
+4. A question (a dry run that stops on one, or a pending question): tapping it opens its page with
+   the whole question, the jobs asking it, a dropdown (or a text box), and **Save answer** →
+   "✅ Saved…", it closes, the notification goes, and the answer is in the profile.
+5. A "did it go through?" note: its page shows what was sent; **It went through** settles it.
+6. With a page open, answer the same thing in the web app: within a few seconds the page says
+   it's done and closes, and the notification goes.
+7. Bubbles off (the app's bubble setting → None): tapping a note, or its **Bubble** button, opens the
+   same page full screen; Back closes it.
+8. A link in a page (**Open in job-finder**, the job's site) opens in the browser, not in the page.
+9. **Unpair**: then a page opened from the recents can't load (the cookie is gone).
+
+The setup rows on Samsung: **Never sleeping apps** is ✓ once battery restrictions are off, and its
+**Open** lands on One UI's Battery page (Background usage limits is on it); **Allow bubbles** opens
+the app's bubble setting (All / Selected / None).
