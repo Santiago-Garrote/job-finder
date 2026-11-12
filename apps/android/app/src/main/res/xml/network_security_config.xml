@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Cleartext (http:// and ws://) is allowed everywhere: the server is your own, reached over
+  Tailscale (100.64.0.0/10, which a domain-config can't express as an IP range) or, in dev,
+  localhost through `adb reverse`. Tailscale already encrypts the traffic; use https://
+  (Tailscale certs or nginx) when the server has it. User-installed CAs are trusted too, for
+  a home server with a certificate of its own.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>
