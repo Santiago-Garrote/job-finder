@@ -28,5 +28,6 @@ pnpm migrate user@host[:dir] [--linkedin]   # code + data to another machine, in
 | `packages/discovery` | Job sources (LinkedIn guest search, Greenhouse, Lever, Ashby), filters, search pipeline, requirement analysis |
 | `packages/apply` | LinkedIn Easy Apply: browser session, form filler, answer resolution, application queue and caps; Freelancer.com bidding (AI decision, pay floor, truth-checked proposal) |
 | `packages/mail` | Inbox watcher (Gmail IMAP IDLE, read-only): matches replies to applications, classifies them (patterns, AI fallback) and records them as events |
+| `packages/phone` | Phone companion server (see [PLAN-phone.md](PLAN-phone.md)): notes derived from questions, handoffs and news, kept in step over one WebSocket; pairing; `pnpm phone:client <url> <code>` to try it from a terminal |
 | `apps/web` | Next.js UI: profile, searches, jobs inbox, tailoring, CV preview, settings, dashboard |
 | `apps/worker` | Runs due searches, fetches and reads new job offers, sends queued applications and Freelancer.com bids within the caps |

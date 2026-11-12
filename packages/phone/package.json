@@ -1,0 +1,23 @@
+{
+  "name": "@jf/phone",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "client": "tsx src/client.ts"
+  },
+  "dependencies": {
+    "@jf/apply": "workspace:*",
+    "@jf/db": "workspace:*",
+    "drizzle-orm": "^0.44.0",
+    "ws": "^8.18.0",
+    "zod": "^4.1.0"
+  },
+  "devDependencies": {
+    "@types/ws": "^8.18.0",
+    "tsx": "^4.20.0"
+  }
+}
