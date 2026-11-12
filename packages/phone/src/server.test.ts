@@ -22,6 +22,8 @@ function fakeBackend() {
       const q = sources.questions.find((x) => x.id === id);
       return q ? { ...q, askers: [{ title: "Engineer", company: "Acme" }, { title: "Designer", company: "Initech" }] } : null;
     },
+    draft: async (id) =>
+      id === "q2" ? { answer: null, reason: "Only you can record a video." } : { answer: "I built <APIs> at Acme.", basis: "Acme experience" },
     application: async (id) => {
       const a = sources.handoffs.find((x) => x.id === id);
       return a ? { id, title: a.title, company: a.company, url: a.handoff.url, answers: [{ question: "Email", answer: "me@example.com" }] } : null;
@@ -349,6 +351,32 @@ describe("bubbles", () => {
     expect(b.got).toHaveLength(1);
     b.ws.close();
     phone.ws.close();
+  });
+
+  it("Write with AI: the draft goes in the box to check, nothing is saved; no answer says why", async () => {
+    const s = await bubbleServer();
+    s.sources.questions.push({ ...question("q1", "Describe a project"), kind: "textarea", options: [] }, { ...question("q2", "Video link"), kind: "text", options: [] });
+    const page = await (await s.page("question:q1")).text();
+    expect(page).toContain("Write with AI");
+    expect(page).toContain('data-busy="Writing…"');
+    const b = bubbleSocket(s.port, "question:q1");
+    await b.opened;
+    b.submit({ do: "draft", note: "question:q1", question: "q1" });
+    const drafted = await b.next();
+    expect(drafted).toContain(">I built &lt;APIs&gt; at Acme.</textarea>");
+    expect(drafted).toContain("AI draft from your profile: Acme experience");
+    expect(drafted).toContain("Write it again");
+    expect(drafted).not.toContain("data-done");
+    expect(s.answers).toEqual([]);
+    b.submit({ do: "draft", note: "question:q1", question: "q2" });
+    expect(await b.next()).toContain("That isn&#39;t this note&#39;s.");
+    b.ws.close();
+
+    const b2 = bubbleSocket(s.port, "question:q2");
+    await b2.opened;
+    b2.submit({ do: "draft", note: "question:q2", question: "q2" });
+    expect(await b2.next()).toContain("No answer from your profile: Only you can record a video.");
+    b2.ws.close();
   });
 
   it("an action that fails, or isn't the page's note, answers with the error and changes nothing", async () => {

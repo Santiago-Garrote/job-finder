@@ -1,9 +1,10 @@
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { allIds, IdMaker, Profile } from "@jf/core";
-import { application, pendingQuestion, profile, type Db } from "@jf/db";
+import type { LlmProvider } from "@jf/core/llm";
+import { application, job, pendingQuestion, profile, type Db } from "@jf/db";
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
-import { matchScreening } from "./answer.ts";
+import { answerFields, matchScreening, type FieldKind } from "./answer.ts";
 import type { UnansweredQuestion } from "./easy-apply.ts";
 import { DOCUMENT_PREFIX, documentsDir } from "./storage.ts";
 
@@ -59,6 +60,31 @@ export async function answerPendingQuestion(db: Db, id: string, answer: string):
   await db.update(profile).set({ data: next, version: sql`${profile.version} + 1`, updatedAt: new Date() }).where(eq(profile.id, 1));
   await db.delete(pendingQuestion).where(eq(pendingQuestion.id, id));
   return { requeued: await requeueAnswered(db, next) };
+}
+
+/** A draft answer for you to check before saving, or why there's none. */
+export type DraftAnswer = { answer: string; basis: string | null } | { answer: null; reason: string };
+
+/**
+ * The AI's answer to a pending question, written from your profile the way an
+ * application form's would be (answerFields, with the job that asked it last). Nothing is
+ * saved: you read it, change it if needed, and save it as your answer.
+ */
+export async function draftPendingAnswer(db: Db, llm: LlmProvider, id: string): Promise<DraftAnswer> {
+  const [q] = await db
+    .select({ question: pendingQuestion.question, kind: pendingQuestion.kind, options: pendingQuestion.options, title: job.title, company: job.company })
+    .from(pendingQuestion)
+    .leftJoin(job, eq(pendingQuestion.lastJobId, job.id))
+    .where(eq(pendingQuestion.id, id));
+  if (!q) throw new Error("That question was already answered.");
+  if (q.kind === "file") return { answer: null, reason: "This one needs a file: upload it." };
+  const [row] = await db.select().from(profile).where(eq(profile.id, 1));
+  const parsed = Profile.safeParse(row?.data);
+  if (!parsed.success) throw new Error("Save your profile first.");
+  const field = { key: "q", label: q.question, kind: q.kind as FieldKind, options: q.options, required: true, value: "" };
+  const [r] = await answerFields([field], { profile: parsed.data, llm, job: { title: q.title ?? "", company: q.company ?? "" } });
+  if (!r || r.value === null) return { answer: null, reason: r?.reason ?? "Your profile has nothing to answer it with." };
+  return { answer: r.value, basis: r.basis ?? null };
 }
 
 /** Applications stopped on unanswered questions whose questions all have answers now → started again by the worker. */

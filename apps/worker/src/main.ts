@@ -325,7 +325,16 @@ async function startPhone() {
   if (/^off$/i.test(raw)) return log("phone: PHONE_PORT is off; no phone server");
   try {
     // Phone lines go to the console only: connects and pings would flood the Activity page.
-    const server = await startPhoneServer({ db, port: Number(raw) || 3100, log: (m) => console.log(`${new Date().toISOString().slice(11, 19)} ${m}`) });
+    const server = await startPhoneServer({
+      db,
+      port: Number(raw) || 3100,
+      // For "Write with AI" on a question.
+      llm: async () => {
+        const { config } = await getLlmConfig(db);
+        return buildRouter(config, process.env, { onCall: (r) => recordLlmCall(db, r).catch(() => {}) });
+      },
+      log: (m) => console.log(`${new Date().toISOString().slice(11, 19)} ${m}`),
+    });
     stopPhone = () => server.close();
   } catch (e) {
     log(`phone: couldn't start the phone server: ${e instanceof Error ? e.message : e}`, { level: "error" });

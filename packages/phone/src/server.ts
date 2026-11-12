@@ -30,13 +30,15 @@ import { bubblePage, doneFragment, errorFragment, messagePage, pageFragment, sta
 import { diffNotes } from "./diff.ts";
 import { renderNotes, type RenderOptions } from "./notes.ts";
 import { parsePhoneFrame, PROTOCOL_VERSION, type ActFrame, type Note, type ServerFrame } from "./protocol.ts";
-import { dbBackend, type PhoneBackend } from "./store.ts";
+import { dbBackend, type PhoneBackend, type PhoneLlm } from "./store.ts";
 import type { Db } from "@jf/db";
 
 export interface PhoneServerOptions {
   /** The database, or a backend standing in for it (tests). */
   db?: Db;
   backend?: PhoneBackend;
+  /** For "Write with AI" on a question's bubble (with `db`). */
+  llm?: PhoneLlm;
   /** 0 picks a free port (tests); see `port` on the result. */
   port: number;
   host?: string;
@@ -198,7 +200,7 @@ interface Bubble {
 }
 
 export async function startPhoneServer(o: PhoneServerOptions) {
-  const backend = o.backend ?? (o.db ? dbBackend(o.db) : null);
+  const backend = o.backend ?? (o.db ? dbBackend(o.db, o.llm) : null);
   if (!backend) throw new Error("startPhoneServer needs a db or a backend");
   const render: RenderOptions = { appUrl: (o.appUrl ?? process.env.APP_URL ?? "http://localhost:3000").replace(/\/$/, "") };
   const name = o.name ?? hostname();
@@ -279,7 +281,7 @@ export async function startPhoneServer(o: PhoneServerOptions) {
   };
 
   /** What a bubble page shows for a note: the note as the phones have it, and what its kind needs from the database. */
-  const bubbleView = async (noteId: string, note: Note | null): Promise<BubbleView> => {
+  const bubbleView = async (noteId: string, note: Note | null, draft?: BubbleView["draft"]): Promise<BubbleView> => {
     const [kind, id = ""] = [noteId.slice(0, noteId.indexOf(":")), noteId.slice(noteId.indexOf(":") + 1)];
     return {
       noteId,
@@ -287,6 +289,7 @@ export async function startPhoneServer(o: PhoneServerOptions) {
       appUrl: render.appUrl,
       question: note && kind === "question" ? await backend.question(id) : null,
       application: note && kind === "confirm" ? await backend.application(id) : null,
+      ...(draft ? { draft } : {}),
     };
   };
 
@@ -305,6 +308,7 @@ export async function startPhoneServer(o: PhoneServerOptions) {
     const form = parseBubbleForm(raw);
     if (!form) return toBubble(b, errorFragment("That form couldn't be read. Reload the page."));
     if (form.send.note !== b.noteId) return toBubble(b, errorFragment("That isn't this note's."));
+    if (form.send.do === "draft") return draftInBubble(b, String(form.send.question ?? ""));
     b.acting = true;
     try {
       const frame: ActFrame = { t: "act", ref: `bubble-${++bubbleRefs}`, send: form.send, ...(form.value === undefined ? {} : { value: form.value }) };
@@ -317,6 +321,24 @@ export async function startPhoneServer(o: PhoneServerOptions) {
       toBubble(b, note ? pageFragment(await bubbleView(b.noteId, note)) : doneFragment(settled?.status ?? "✅ Done"));
     } finally {
       b.acting = false;
+    }
+  };
+
+  /**
+   * "Write with AI": the page again with the AI's answer in the box, for you to check and
+   * save (or why there's none). Outside the checks' queue: the model takes seconds, and
+   * nothing changes until you save.
+   */
+  const draftInBubble = async (b: Bubble, questionId: string) => {
+    if (b.noteId !== `question:${questionId}`) return toBubble(b, errorFragment("That isn't this note's."));
+    try {
+      const draft = await backend.draft(questionId);
+      o.log(`phone: draft from a bubble ${draft.answer === null ? "had no answer" : "done"}`);
+      const note = last.find((n) => n.id === b.noteId) ?? null;
+      toBubble(b, note ? pageFragment(await bubbleView(b.noteId, note, draft)) : doneFragment("✅ Done"));
+    } catch (e) {
+      o.log(`phone: draft from a bubble failed: ${e instanceof Error ? e.message : e}`);
+      toBubble(b, errorFragment(e instanceof Error ? e.message : "The AI couldn't write one. Try again."));
     }
   };
 

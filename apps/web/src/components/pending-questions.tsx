@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Loader2 } from "lucide-react";
+import { Check, Loader2, Sparkles } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -8,7 +8,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { DocumentUpload } from "@/components/document-upload";
 import { Input } from "@/components/ui/input";
-import { answerQuestion } from "@/server/actions";
+import { Textarea } from "@/components/ui/textarea";
+import { answerQuestion, draftQuestionAnswer } from "@/server/actions";
 
 export interface PendingQuestion {
   id: string;
@@ -29,6 +30,17 @@ function QuestionRow({ q }: { q: PendingQuestion }) {
   // Distinct, real choices ("on" is a browser default for unlabelled options, not a choice).
   const options = [...new Set(q.options.filter((o) => o && o !== "on"))];
   const [saving, start] = useTransition();
+  const [drafting, startDraft] = useTransition();
+  /** What the AI's draft rests on, shown under it until you change it. */
+  const [basis, setBasis] = useState<{ for: string; text: string } | null>(null);
+  const draft = () =>
+    startDraft(async () => {
+      const res = await draftQuestionAnswer(q.id);
+      if (!res.ok) return void toast.error(res.error);
+      if (res.answer === null) return void toast.info(`No answer from your profile: ${res.reason}`);
+      setAnswer(res.answer);
+      setBasis(res.basis ? { for: res.answer, text: res.basis } : null);
+    });
   const save = () =>
     start(async () => {
       const res = await answerQuestion(q.id, answer);
@@ -67,20 +79,24 @@ function QuestionRow({ q }: { q: PendingQuestion }) {
                 <option key={o}>{o}</option>
               ))}
             </select>
+          ) : q.kind === "number" ? (
+            <Input id={id} className="max-w-md" value={answer} onChange={(e) => setAnswer(e.target.value)} placeholder="A number" inputMode="decimal" />
           ) : (
-            <Input
-              id={id}
-              className="max-w-md"
-              value={answer}
-              onChange={(e) => setAnswer(e.target.value)}
-              placeholder={q.kind === "number" ? "A number" : "Your answer"}
-              inputMode={q.kind === "number" ? "decimal" : undefined}
-            />
+            // Grows with the answer: a written one from the AI runs to a paragraph.
+            <Textarea id={id} className="min-h-8 max-w-2xl" rows={1} value={answer} onChange={(e) => setAnswer(e.target.value)} placeholder="Your answer" />
           )}
-          <Button type="submit" size="sm" disabled={saving || !answer.trim()}>
-            {saving ? <Loader2 className="animate-spin" /> : <Check />} Save
-          </Button>
+          <div className="flex flex-wrap items-start gap-2">
+            <Button type="button" variant="outline" size="sm" disabled={drafting || saving} onClick={draft}>
+              {drafting ? <Loader2 className="animate-spin" /> : <Sparkles />} Write with AI
+            </Button>
+            <Button type="submit" size="sm" disabled={saving || drafting || !answer.trim()}>
+              {saving ? <Loader2 className="animate-spin" /> : <Check />} Save
+            </Button>
+          </div>
         </div>
+      )}
+      {basis && basis.for === answer && (
+        <p className="text-xs text-muted-foreground">AI draft from your profile: {basis.text}. Check it, edit it if needed, then Save.</p>
       )}
     </form>
   );

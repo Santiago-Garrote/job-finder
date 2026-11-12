@@ -89,6 +89,8 @@ export function questionNote(q: QuestionRow, o: RenderOptions): Note {
   } else {
     const placeholder = q.kind === "number" ? "A number" : "Your answer";
     actions = [{ label: "Answer", input: { placeholder, ...(choices.length ? { choices: choices.slice(0, 10) } : {}) }, send: answer() }];
+    // Its bubble has "Write with AI": the answer from your profile, to check before saving.
+    if (!choices.length && q.kind !== "number") actions.push({ label: "Write with AI", open: "bubble" });
   }
   return {
     id,

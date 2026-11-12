@@ -4,7 +4,7 @@ import { addSkills, classifySkills, Profile, withReferencedSkills, type ProfileI
 import { profile } from "@jf/db";
 import { eq, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
-import { answerPendingQuestion, answerPendingQuestionWithFile, syncPendingQuestions } from "@jf/apply";
+import { answerPendingQuestion, answerPendingQuestionWithFile, draftPendingAnswer, syncPendingQuestions, type DraftAnswer } from "@jf/apply";
 import { rescoreAll } from "@jf/discovery";
 import { db } from "./db";
 import { getLlm } from "./llm";
@@ -64,6 +64,15 @@ export async function answerQuestion(id: string, answer: string): Promise<{ ok: 
     const { requeued } = await answerPendingQuestion(db, id, answer);
     revalidatePath("/", "layout");
     return { ok: true, requeued };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/** The AI's answer to a pending question, from your profile. Nothing is saved: it goes in the box for you to check. */
+export async function draftQuestionAnswer(id: string): Promise<({ ok: true } & DraftAnswer) | { ok: false; error: string }> {
+  try {
+    return { ok: true, ...(await draftPendingAnswer(db, await getLlm(), id)) };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
   }

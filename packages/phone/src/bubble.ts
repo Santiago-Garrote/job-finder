@@ -12,6 +12,7 @@
  */
 import { createRequire } from "node:module";
 import { answerSend, applicationSend, choicesOf, hostOf, type QuestionRow } from "./notes.ts";
+import type { DraftAnswer } from "@jf/apply";
 import type { Note, NoteAction } from "./protocol.ts";
 
 /** HTML that's safe as is: built by `html`, or trusted with `raw`. */
@@ -65,6 +66,8 @@ export interface BubbleView {
   note: Note | null;
   question?: QuestionDetail | null;
   application?: ApplicationDetail | null;
+  /** A question's answer from "Write with AI", put in its box (or why there's none). */
+  draft?: DraftAnswer;
   /** The web app (APP_URL), for "Open in job-finder". */
   appUrl: string;
 }
@@ -75,11 +78,11 @@ export const bubbleSocketPath = (noteId: string) => `/phone/bubble/${encodeURICo
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 /** A form sent over the bubble's socket: the action's `send`, verbatim, plus what's typed into `value`. */
-function actForm(send: Record<string, unknown>, label: string, o: { fields?: Html; primary?: boolean } = {}) {
+function actForm(send: Record<string, unknown>, label: string, o: { fields?: Html; primary?: boolean; busy?: string } = {}) {
   return html`<form class="act" ws-send>
   <input type="hidden" name="send" value="${JSON.stringify(send)}">
   ${o.fields}
-  <button type="submit"${raw(o.primary ? ' class="primary"' : "")}>${label}</button>
+  <button type="submit"${raw(o.primary ? ' class="primary"' : "")}${o.busy ? html` data-busy="${o.busy}"` : null}>${label}</button>
 </form>`;
 }
 
@@ -101,8 +104,9 @@ const status = (note: Note | null) => (note?.status ? html`<p class="status">${n
 const error = html`<p id="error" class="error" role="alert"></p>`;
 const foot = (href: string, label = "Open in job-finder") => html`<p class="foot"><a href="${href}">${label}</a></p>`;
 
-function questionContent(note: Note, q: QuestionDetail, appUrl: string) {
+function questionContent(note: Note, q: QuestionDetail, appUrl: string, draft?: DraftAnswer) {
   const choices = choicesOf(q.options);
+  const drafted = draft?.answer ?? "";
   const askers = q.askers.length ? q.askers : q.company && q.jobTitle ? [{ company: q.company, title: q.jobTitle }] : [];
   let form: Html;
   if (q.kind === "file") {
@@ -112,17 +116,23 @@ function questionContent(note: Note, q: QuestionDetail, appUrl: string) {
     const field =
       choices.length > 0
         ? html`<select id="value" name="value" required>
-  <option value="" disabled selected>Choose…</option>
-  ${choices.map((c) => html`<option>${c}</option>`)}
+  <option value="" disabled${raw(drafted && choices.includes(drafted) ? "" : " selected")}>Choose…</option>
+  ${choices.map((c) => html`<option${raw(c === drafted ? " selected" : "")}>${c}</option>`)}
 </select>`
         : q.kind === "number"
-          ? html`<input id="value" name="value" required inputmode="decimal" autocomplete="off">`
-          : html`<textarea id="value" name="value" required rows="4" maxlength="5000"></textarea>`;
+          ? html`<input id="value" name="value" required inputmode="decimal" autocomplete="off" value="${drafted}">`
+          : html`<textarea id="value" name="value" required rows="${drafted ? 10 : 4}" maxlength="5000">${drafted}</textarea>`;
+    const said = !draft
+      ? null
+      : draft.answer === null
+        ? html`<p class="status">No answer from your profile: ${draft.reason}</p>`
+        : html`<p class="status">AI draft from your profile${draft.basis ? html`: ${draft.basis}` : null}. Check it, edit it if needed, then save.</p>`;
     form = actForm(answerSend(q.id), "Save answer", {
       primary: true,
       fields: html`<label for="value">Your answer${choices.length ? null : html` <span class="muted">(saved to your profile for next time)</span>`}</label>
   ${field}`,
     });
+    form = html`${said}${form}${actForm({ do: "draft", note: note.id, question: q.id }, drafted ? "Write it again" : "Write with AI", { busy: "Writing…" })}`;
   }
   return html`<p class="eyebrow">Question · asked ${q.timesAsked === 1 ? "once" : `${q.timesAsked} times`}</p>
 <h1>${q.question}</h1>
@@ -184,7 +194,7 @@ function page(v: BubbleView, oob = false) {
   if (!n) return html`<div id="page"${swap} data-done="1">${doneContent("✅ Done")}</div>`;
   const content =
     n.id.startsWith("question:") && v.question
-      ? questionContent(n, v.question, v.appUrl)
+      ? questionContent(n, v.question, v.appUrl, v.draft)
       : n.id.startsWith("confirm:") && v.application
         ? confirmContent(n, v.application, v.appUrl)
         : noteContent(n, v.appUrl);
@@ -322,7 +332,7 @@ const JS = `(function () {
   function buttons(root, on) {
     root.querySelectorAll("button").forEach(function (b) {
       if (on) { b.disabled = false; if (b.dataset.label) b.textContent = b.dataset.label; }
-      else { b.dataset.label = b.textContent; b.textContent = "Sending…"; b.disabled = true; }
+      else { b.dataset.label = b.textContent; b.textContent = b.dataset.busy || "Sending…"; b.disabled = true; }
     });
   }
   document.addEventListener("DOMContentLoaded", closeIfDone);

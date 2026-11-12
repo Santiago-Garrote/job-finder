@@ -60,7 +60,10 @@ describe("bubble pages", () => {
     expect([...page.matchAll(/<option>([^<]*)<\/option>/g)].map((m) => m[1])).toEqual(["Yes", "No", "Only for remote"]);
     expect(page).not.toContain("<textarea");
     expect(page).toContain("ws-send");
-    expect(sends(page)).toEqual([{ do: "answer", note: "question:7f3a", question: "7f3a" }]);
+    expect(sends(page)).toEqual([
+      { do: "answer", note: "question:7f3a", question: "7f3a" },
+      { do: "draft", note: "question:7f3a", question: "7f3a" },
+    ]);
     expect(page).toContain('<p id="error" class="error" role="alert"></p>');
   });
 

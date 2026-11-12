@@ -3,7 +3,7 @@
  * changes (the same functions the web app's buttons call), and paired devices. The
  * server only talks to this interface, so tests run it on a fake.
  */
-import { answerPendingQuestion } from "@jf/apply";
+import { answerPendingQuestion, draftPendingAnswer, type DraftAnswer } from "@jf/apply";
 import {
   application,
   confirmSubmitted,
@@ -33,6 +33,8 @@ export interface PhoneBackend {
   ops: PhoneOps;
   /** What a bubble page shows beyond its note: the whole question and the jobs asking it. */
   question(id: string): Promise<QuestionDetail | null>;
+  /** The AI's answer to a question, for you to check in its bubble; nothing is saved. */
+  draft(questionId: string): Promise<DraftAnswer>;
   /** An application as its bubble shows it: the job and what was sent. */
   application(id: string): Promise<ApplicationDetail | null>;
   /** A pairing code → a new device and its token, or null. */
@@ -126,11 +128,18 @@ export async function openNotes(db: Db, o: RenderOptions): Promise<Note[]> {
   return renderNotes(await loadNoteSources(db), o);
 }
 
-export function dbBackend(db: Db): PhoneBackend {
+/** The model answers are written with; without one, "Write with AI" says so. */
+export type PhoneLlm = () => Promise<Parameters<typeof draftPendingAnswer>[1]>;
+
+export function dbBackend(db: Db, llm?: PhoneLlm): PhoneBackend {
   return {
     sources: () => loadNoteSources(db),
     question: (id) => loadQuestion(db, id),
     application: (id) => loadApplication(db, id),
+    draft: async (id) => {
+      if (!llm) throw new Error("The phone server has no AI set up.");
+      return draftPendingAnswer(db, await llm(), id);
+    },
     ops: {
       answer: (id, value) => answerPendingQuestion(db, id, value),
       confirm: (id) => confirmSubmitted(db, id, "you"),
