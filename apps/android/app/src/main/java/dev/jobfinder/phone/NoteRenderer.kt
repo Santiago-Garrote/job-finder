@@ -11,6 +11,7 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.Person
 import androidx.core.app.RemoteInput
+import androidx.core.content.ContextCompat
 import androidx.core.content.LocusIdCompat
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
@@ -86,6 +87,7 @@ class NoteRenderer(private val context: Context) {
         val big = listOfNotNull(note.body.takeIf { it.isNotEmpty() }, note.status).joinToString("\n\n")
         val b = NotificationCompat.Builder(context, note.channel)
             .setSmallIcon(R.drawable.ic_note)
+            .setColor(ContextCompat.getColor(context, R.color.notification_accent))
             .setContentTitle(note.title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(big))

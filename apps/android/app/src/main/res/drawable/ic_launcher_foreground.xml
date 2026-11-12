@@ -1,17 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The briefcase of ic_note, inside an adaptive icon's 66dp safe zone. -->
+<!-- The launcher icon: a briefcase with a done badge, inside the adaptive icon's safe zone. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <group
-        android:scaleX="2"
-        android:scaleY="2"
-        android:translateX="30"
-        android:translateY="30">
+    <group android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.8"
+        android:scaleY="0.8"
+        android:translateX="-1.6">
+        <path
+            android:fillType="evenOdd"
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M33,42H62A14,14 0,0 0,76 56V69A7,7 0,0 1,69 76H33A7,7 0,0 1,26 69V49A7,7 0,0 1,33 42ZM46,55h8v6h-8z" />
         <path
             android:fillColor="#FFFFFFFF"
-            android:pathData="M10,3h4a2,2 0,0 1,2 2v1h4a2,2 0,0 1,2 2v3H2V8a2,2 0,0 1,2,-2h4V5a2,2 0,0 1,2,-2zM10,5v1h4V5h-4zM2,13h8v2h4v-2h8v6a2,2 0,0 1,-2 2H4a2,2 0,0 1,-2,-2v-6z" />
+            android:pathData="M43,31h14a4,4 0,0 1,4 4v7h-4v-7h-14v7h-4v-7a4,4 0,0 1,4 -4z" />
+        <path
+            android:fillColor="#FFC857"
+            android:pathData="M66,42a10,10 0,1 0,20 0a10,10 0,1 0,-20 0z" />
+        <path
+            android:fillColor="#1A237E"
+            android:pathData="M69.6,42.4l1.8,-1.8l3.1,3.1l6.1,-6.1l1.8,1.8l-7.9,7.9z" />
     </group>
 </vector>

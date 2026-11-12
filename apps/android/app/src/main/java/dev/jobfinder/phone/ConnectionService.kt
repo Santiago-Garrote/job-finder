@@ -15,6 +15,8 @@ import android.os.IBinder
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import com.google.android.material.color.DynamicColors
 import dev.jobfinder.phone.proto.Act
 import dev.jobfinder.phone.proto.Frames
 import dev.jobfinder.phone.proto.NoteIds
@@ -27,6 +29,8 @@ import okhttp3.OkHttpClient
 class App : Application() {
     override fun onCreate() {
         super.onCreate()
+        // Material You: the wallpaper's colours where Android has them, else the theme's palette.
+        DynamicColors.applyToActivitiesIfAvailable(this)
         Channels.create(this)
         Hub.init(this)
     }
@@ -132,6 +136,7 @@ class ConnectionService : Service() {
         )
         return NotificationCompat.Builder(this, Channels.CONNECTED)
             .setSmallIcon(R.drawable.ic_note)
+            .setColor(ContextCompat.getColor(this, R.color.notification_accent))
             .setContentTitle("job-finder")
             .setContentText(text)
             .setContentIntent(open)

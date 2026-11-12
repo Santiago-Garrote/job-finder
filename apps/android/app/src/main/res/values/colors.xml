@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The fallback palette, a Material 3 scheme from an indigo seed: used where there's no dynamic
+  colour (Material You). The bubble pages' CSS (packages/phone/src/bubble.ts) uses the same
+  tones, so the pages and the app match.
+-->
+<resources>
+    <color name="jf_primary">#4355B9</color>
+    <color name="jf_on_primary">#FFFFFF</color>
+    <color name="jf_primary_container">#DEE0FF</color>
+    <color name="jf_on_primary_container">#00105C</color>
+    <color name="jf_secondary">#5B5D72</color>
+    <color name="jf_on_secondary">#FFFFFF</color>
+    <color name="jf_secondary_container">#E0E1F9</color>
+    <color name="jf_on_secondary_container">#181A2C</color>
+    <color name="jf_tertiary">#77536D</color>
+    <color name="jf_on_tertiary">#FFFFFF</color>
+    <color name="jf_tertiary_container">#FFD7F1</color>
+    <color name="jf_on_tertiary_container">#2D1228</color>
+    <color name="jf_error">#BA1A1A</color>
+    <color name="jf_on_error">#FFFFFF</color>
+    <color name="jf_error_container">#FFDAD6</color>
+    <color name="jf_on_error_container">#410002</color>
+    <color name="jf_surface">#FBF8FF</color>
+    <color name="jf_on_surface">#1B1B21</color>
+    <color name="jf_on_surface_variant">#46464F</color>
+    <color name="jf_outline">#767680</color>
+    <color name="jf_outline_variant">#C7C5D0</color>
+    <color name="jf_surface_container_lowest">#FFFFFF</color>
+    <color name="jf_surface_container_low">#F5F2FA</color>
+    <color name="jf_surface_container">#EFEDF4</color>
+    <color name="jf_surface_container_high">#E9E7EF</color>
+    <color name="jf_surface_container_highest">#E4E1E9</color>
+
+    <!-- The connection's state on the main screen (harmonised with the primary colour in code). -->
+    <color name="status_ok">#1E8E3E</color>
+    <color name="status_wait">#B26A00</color>
+
+    <!-- The bubble page's background (bubble.ts's bg), behind the bars around it. -->
+    <color name="page_background">#FBF8FF</color>
+
+    <!-- Notifications' accent. -->
+    <color name="notification_accent">#4355B9</color>
+</resources>

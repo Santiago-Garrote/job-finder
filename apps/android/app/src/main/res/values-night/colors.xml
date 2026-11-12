@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="jf_primary">#BAC3FF</color>
+    <color name="jf_on_primary">#08218A</color>
+    <color name="jf_primary_container">#293CA0</color>
+    <color name="jf_on_primary_container">#DEE0FF</color>
+    <color name="jf_secondary">#C3C5DD</color>
+    <color name="jf_on_secondary">#2D2F42</color>
+    <color name="jf_secondary_container">#434659</color>
+    <color name="jf_on_secondary_container">#E0E1F9</color>
+    <color name="jf_tertiary">#E6BAD7</color>
+    <color name="jf_on_tertiary">#44263D</color>
+    <color name="jf_tertiary_container">#5D3C55</color>
+    <color name="jf_on_tertiary_container">#FFD7F1</color>
+    <color name="jf_error">#FFB4AB</color>
+    <color name="jf_on_error">#690005</color>
+    <color name="jf_error_container">#93000A</color>
+    <color name="jf_on_error_container">#FFDAD6</color>
+    <color name="jf_surface">#131318</color>
+    <color name="jf_on_surface">#E4E1E9</color>
+    <color name="jf_on_surface_variant">#C7C5D0</color>
+    <color name="jf_outline">#90909A</color>
+    <color name="jf_outline_variant">#46464F</color>
+    <color name="jf_surface_container_lowest">#0E0E13</color>
+    <color name="jf_surface_container_low">#1B1B21</color>
+    <color name="jf_surface_container">#1F1F25</color>
+    <color name="jf_surface_container_high">#2A292F</color>
+    <color name="jf_surface_container_highest">#35343A</color>
+
+    <color name="status_ok">#6DD58C</color>
+    <color name="status_wait">#FFB95C</color>
+
+    <color name="page_background">#131318</color>
+</resources>

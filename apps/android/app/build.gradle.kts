@@ -43,6 +43,8 @@ android {
 dependencies {
     implementation("androidx.core:core-ktx:1.19.1")
     implementation("androidx.appcompat:appcompat:1.8.0")
+    // Material 3 components and dynamic colour (a plain library: no Google Play services).
+    implementation("com.google.android.material:material:1.14.0")
     implementation("androidx.webkit:webkit:1.18.0")
     implementation("com.squareup.okhttp3:okhttp:5.5.1")
 

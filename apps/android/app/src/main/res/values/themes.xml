@@ -1,15 +1,69 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="brand">#2F5BD3</color>
-
     <!--
-      No action bar from the theme: drawn edge to edge (enforced from Android 15), it would cover
-      the top of the content. Screens put their own toolbar in their layout (Bars.kt); a bubble
-      page has none (its page names itself).
+      Material 3, light or dark like the phone. App.onCreate applies dynamic colour (Material
+      You) over this where Android has it; the indigo palette in colors.xml is the fallback.
+
+      No action bar from the theme: drawn edge to edge, it would cover the top of the content.
+      Screens put their own toolbar in their layout (Bars.kt); a bubble page has none (its page
+      names itself).
     -->
-    <style name="Theme.JobFinder" parent="Theme.AppCompat.DayNight.NoActionBar">
-        <item name="colorPrimary">@color/brand</item>
-        <item name="colorPrimaryDark">@color/brand</item>
-        <item name="colorAccent">@color/brand</item>
+    <style name="Theme.JobFinder" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/jf_primary</item>
+        <item name="colorOnPrimary">@color/jf_on_primary</item>
+        <item name="colorPrimaryContainer">@color/jf_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/jf_on_primary_container</item>
+        <item name="colorSecondary">@color/jf_secondary</item>
+        <item name="colorOnSecondary">@color/jf_on_secondary</item>
+        <item name="colorSecondaryContainer">@color/jf_secondary_container</item>
+        <item name="colorOnSecondaryContainer">@color/jf_on_secondary_container</item>
+        <item name="colorTertiary">@color/jf_tertiary</item>
+        <item name="colorOnTertiary">@color/jf_on_tertiary</item>
+        <item name="colorTertiaryContainer">@color/jf_tertiary_container</item>
+        <item name="colorOnTertiaryContainer">@color/jf_on_tertiary_container</item>
+        <item name="colorError">@color/jf_error</item>
+        <item name="colorOnError">@color/jf_on_error</item>
+        <item name="colorErrorContainer">@color/jf_error_container</item>
+        <item name="colorOnErrorContainer">@color/jf_on_error_container</item>
+        <item name="android:colorBackground">@color/jf_surface</item>
+        <item name="colorOnBackground">@color/jf_on_surface</item>
+        <item name="colorSurface">@color/jf_surface</item>
+        <item name="colorOnSurface">@color/jf_on_surface</item>
+        <item name="colorOnSurfaceVariant">@color/jf_on_surface_variant</item>
+        <item name="colorOutline">@color/jf_outline</item>
+        <item name="colorOutlineVariant">@color/jf_outline_variant</item>
+        <item name="colorSurfaceContainerLowest">@color/jf_surface_container_lowest</item>
+        <item name="colorSurfaceContainerLow">@color/jf_surface_container_low</item>
+        <item name="colorSurfaceContainer">@color/jf_surface_container</item>
+        <item name="colorSurfaceContainerHigh">@color/jf_surface_container_high</item>
+        <item name="colorSurfaceContainerHighest">@color/jf_surface_container_highest</item>
+    </style>
+
+    <!-- A bubble page: the page's own background behind it while it loads, and around it. -->
+    <style name="Theme.JobFinder.Bubble">
+        <item name="android:windowBackground">@color/page_background</item>
+    </style>
+
+    <!-- A section's label on the main and pairing screens. -->
+    <style name="JobFinder.SectionLabel" parent="">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginTop">24dp</item>
+        <item name="android:layout_marginBottom">8dp</item>
+        <item name="android:paddingStart">4dp</item>
+        <item name="android:paddingEnd">4dp</item>
+        <item name="android:textAppearance">?attr/textAppearanceTitleSmall</item>
+        <item name="android:textColor">?attr/colorPrimary</item>
+        <item name="android:accessibilityHeading">true</item>
+    </style>
+
+    <!-- The round tonal tile behind a list item's leading icon. -->
+    <style name="JobFinder.LeadingIcon" parent="">
+        <item name="android:layout_width">40dp</item>
+        <item name="android:layout_height">40dp</item>
+        <item name="android:padding">8dp</item>
+        <item name="android:background">@drawable/bg_circle</item>
+        <item name="android:backgroundTint">?attr/colorSecondaryContainer</item>
+        <item name="tint">?attr/colorOnSecondaryContainer</item>
     </style>
 </resources>
