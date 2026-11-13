@@ -2,6 +2,7 @@
 
 import { Pause, Play, Trash2 } from "lucide-react";
 import { useTransition } from "react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { deleteSearch, setSearchEnabled } from "@/server/search-actions";
 
@@ -23,7 +24,15 @@ export function SearchRowActions({ id, enabled }: { id: string; enabled: boolean
         variant="ghost"
         size="icon-sm"
         disabled={pending}
-        onClick={() => confirm("Delete this search? Jobs it found are kept.") && start(() => deleteSearch(id))}
+        onClick={() =>
+          confirm(
+            "Delete this search and the jobs it found, with their queued applications? Jobs you've applied to, or that are waiting on you, are kept.",
+          ) &&
+          start(async () => {
+            const { deleted, kept } = await deleteSearch(id);
+            toast.success(`Deleted the search and ${deleted} job${deleted === 1 ? "" : "s"}${kept ? `; kept ${kept} you've applied to or that wait on you` : ""}.`);
+          })
+        }
         aria-label="Delete search"
       >
         <Trash2 className="text-destructive" />

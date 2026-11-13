@@ -2,7 +2,7 @@
 
 import { Profile } from "@jf/core";
 import { draftSearches, parseSearchQuery, type SearchDraft } from "@jf/discovery";
-import { job, profile, search } from "@jf/db";
+import { deleteSearchAndJobs, job, profile, search } from "@jf/db";
 import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -48,9 +48,11 @@ export async function saveSearch(input: SearchInput): Promise<SearchResult> {
   return { ok: true, id: row.id };
 }
 
-export async function deleteSearch(id: string) {
-  await db.delete(search).where(eq(search.id, id));
-  revalidatePath("/searches");
+/** Delete a search and the jobs it found; jobs with application history stay (deleteSearchAndJobs). */
+export async function deleteSearch(id: string): Promise<{ deleted: number; kept: number }> {
+  const result = await deleteSearchAndJobs(db, id);
+  revalidatePath("/", "layout");
+  return result;
 }
 
 export async function setSearchEnabled(id: string, enabled: boolean) {
