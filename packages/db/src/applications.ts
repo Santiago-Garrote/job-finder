@@ -1,6 +1,32 @@
 import { and, eq, sql } from "drizzle-orm";
 import type { Db } from "./client.ts";
-import { application, job } from "./schema.ts";
+import { application, job, pendingQuestion } from "./schema.ts";
+
+/**
+ * Questions no application is waiting on any more: the ones that asked them were
+ * cancelled, sent, deleted with their search, or got past them. A question several
+ * applications ask stays while any of them still waits (queued, running or on you).
+ * Keys match questionKey in @jf/apply: lowercased, whitespace collapsed.
+ */
+export async function dropStrayQuestions(db: Db): Promise<number> {
+  const gone = await db
+    .delete(pendingQuestion)
+    .where(
+      sql`not exists (
+        select 1 from ${application} a, jsonb_array_elements_text(coalesce(a.missing, '[]'::jsonb)) m
+        where a.status in ('needs_attention', 'queued', 'in_progress')
+          and trim(regexp_replace(lower(m), '\\s+', ' ', 'g')) = ${pendingQuestion.key}
+      )`,
+    )
+    .returning({ id: pendingQuestion.id });
+  return gone.length;
+}
+
+/** You don't want this one any more: cancelled, and the questions only it asked go with it. */
+export async function cancelApplication(db: Db, applicationId: string) {
+  await db.update(application).set({ status: "cancelled", handoff: null }).where(eq(application.id, applicationId));
+  await dropStrayQuestions(db);
+}
 
 /** Submit was pressed but the site never confirmed it: waiting for an email from the company, or for you. */
 export const unconfirmedSubmit = () => sql`(${application.status} = 'needs_attention' and ${application.handoff}->>'kind' = 'confirm')`;
@@ -39,6 +65,7 @@ export async function markApplicationSubmitted(db: Db, applicationId: string) {
     .where(eq(application.id, applicationId))
     .returning({ jobId: application.jobId });
   if (row) await db.update(job).set({ status: "applied" }).where(eq(job.id, row.jobId));
+  await dropStrayQuestions(db);
 }
 
 /**

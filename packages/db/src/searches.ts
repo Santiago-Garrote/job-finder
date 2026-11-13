@@ -1,5 +1,6 @@
 import { and, eq, sql } from "drizzle-orm";
 import type { Db } from "./client.ts";
+import { dropStrayQuestions } from "./applications.ts";
 import { application, job, search } from "./schema.ts";
 
 /** Applications that are history, not just plans: sent, being sent, waiting on you, or handed to you. */
@@ -15,7 +16,7 @@ export async function deleteSearchAndJobs(db: Db, id: string): Promise<{ deleted
     KEEP_STATUSES.map((s) => sql`${s}`),
     sql`, `,
   )})))`;
-  return db.transaction(async (tx) => {
+  const result = await db.transaction(async (tx) => {
     const gone = await tx
       .delete(job)
       .where(and(eq(job.searchId, id), sql`not ${kept}`))
@@ -24,4 +25,7 @@ export async function deleteSearchAndJobs(db: Db, id: string): Promise<{ deleted
     await tx.delete(search).where(eq(search.id, id));
     return { deleted: gone.length, kept: left?.n ?? 0 };
   });
+  // Questions only those jobs asked.
+  await dropStrayQuestions(db);
+  return result;
 }

@@ -2,6 +2,7 @@
 
 import {
   application,
+  cancelApplication as cancelApplicationInDb,
   ApplySettings,
   markApplicationSubmitted as markSubmitted,
   requestHandoff,
@@ -49,7 +50,7 @@ export async function openHandoff(id: string) {
 }
 
 export async function cancelApplication(id: string) {
-  await db.update(application).set({ status: "cancelled" }).where(eq(application.id, id));
+  await cancelApplicationInDb(db, id);
   revalidatePath("/applications");
   revalidatePath(`/applications/${id}`);
 }

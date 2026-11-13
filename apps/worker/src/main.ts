@@ -25,7 +25,7 @@ import {
   TOKEN_DAYS,
   tokenAgeDays,
 } from "@jf/apply";
-import { application, createDb, getApplySettings, getLlmConfig, pruneActivity, recordActivity, recordLlmCall, type ActivityLine } from "@jf/db";
+import { application, createDb, dropStrayQuestions, getApplySettings, getLlmConfig, pruneActivity, recordActivity, recordLlmCall, type ActivityLine } from "@jf/db";
 import { eq, sql } from "drizzle-orm";
 import { analyzePending, describeNext, dueSearches, runSearch } from "@jf/discovery";
 import { markGhosted, watchInbox } from "@jf/mail";
@@ -156,6 +156,9 @@ async function refillQueue() {
   if (again) log(`put ${again} stopped application${again === 1 ? "" : "s"} back in the queue`);
   const queued = await queueMatches(db);
   if (queued) log(`queued ${queued} job${queued === 1 ? "" : "s"} for auto-apply`);
+  // Whatever way an application stopped needing its questions (another attempt got past them, it was deleted…).
+  const stray = await dropStrayQuestions(db);
+  if (stray) log(`dropped ${stray} question${stray === 1 ? "" : "s"} no application is waiting on any more`);
 }
 
 /**
