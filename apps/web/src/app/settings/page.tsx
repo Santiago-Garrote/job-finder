@@ -74,13 +74,12 @@ async function NotifySection() {
             Sending to: <span className="font-medium">{channels.map((c) => c.name).join(", ")}</span>
           </p>
         ) : (
-          <p className="text-muted-foreground">No channels yet.</p>
+          <p className="text-muted-foreground">Only the phone app (below). Add a channel here only if you want to be told somewhere else too.</p>
         )}
         {unknown.length > 0 && <p className="text-warning">Not recognised: {unknown.join(", ")}</p>}
         <div className="grid gap-1 text-muted-foreground">
           <p>Channels you can add, space-separated:</p>
           <ul className="grid gap-0.5 font-mono text-xs">
-            <li>ntfy://ntfy.sh/a-long-random-topic · push to your phone with the ntfy app, no account</li>
             <li>telegram://BOT_TOKEN@CHAT_ID · a Telegram bot</li>
             <li>https://discord.com/api/webhooks/… · a Discord channel</li>
             <li>https://hooks.slack.com/services/… · a Slack channel</li>

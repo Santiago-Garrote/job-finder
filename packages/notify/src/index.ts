@@ -3,7 +3,6 @@
  * and every configured channel delivers it its own way. Channels are URLs, one per
  * adapter, listed in NOTIFY (space- or comma-separated):
  *
- *   ntfy://ntfy.sh/my-secret-topic     push to the ntfy app (ntfys:// for https on your own server)
  *   telegram://<bot token>@<chat id>   a Telegram bot message
  *   discord://<webhook id>/<token>     a Discord channel webhook (or the full https URL)
  *   slack://hooks.slack.com/services/… a Slack incoming webhook (or the full https URL)
@@ -52,33 +51,12 @@ async function post(deps: NotifyDeps, url: string, init: RequestInit) {
 
 const json = (body: unknown): RequestInit => ({ headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 const plain = (n: Notification) => [n.title, n.message, n.url].filter(Boolean).join("\n");
-/** HTTP headers must be Latin-1; ntfy reads RFC 2047 encoded words for the rest. */
-const header = (s: string) => (/^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${Buffer.from(s).toString("base64")}?=`);
 
 /** One adapter per URL scheme. Null when the URL isn't one of them. */
 export function adapterFor(raw: string, deps: NotifyDeps = defaultDeps): Notifier | null {
   const url = raw.trim();
   let m: RegExpMatchArray | null;
 
-  if ((m = url.match(/^ntfy(s?):\/\/([^/]+)\/([^/?#]+)$/i))) {
-    const [, secure, host, topic] = m as unknown as [string, string, string, string];
-    // ntfys:// is always https; plain ntfy:// is http only for a server on your network.
-    const local = /^(localhost|127\.|192\.168\.|10\.)/.test(host);
-    const endpoint = `${secure || !local ? "https" : "http"}://${host}/${topic}`;
-    return {
-      name: `ntfy (${host})`,
-      send: (n) =>
-        post(deps, endpoint, {
-          headers: {
-            Title: header(n.title),
-            Priority: n.priority === "high" ? "high" : n.priority === "low" ? "low" : "default",
-            Tags: n.event,
-            ...(n.url ? { Click: n.url } : {}),
-          },
-          body: n.message,
-        }),
-    };
-  }
   if ((m = url.match(/^telegram:\/\/([^@]+)@(-?\d+)$/i))) {
     const [, token, chat] = m;
     return {

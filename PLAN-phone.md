@@ -151,7 +151,7 @@ editing the profile; an email settled a confirm; a handoff done; an application 
 
 - `main.ts` starts `startPhoneServer` on `PHONE_PORT` (default 3100).
 - The notifier gets a phone channel: every `Notification` it sends today is also written to `phone_news` as a `news:` note.
-  `ntfy://` and the other channels in `NOTIFY` keep working; you can drop ntfy from `NOTIFY` once the app is set up.
+  The other channels in `NOTIFY` keep working. (ntfy was one until the app replaced it, and it's gone now.)
 
 ### Web app (`apps/web`): Settings → Phone
 

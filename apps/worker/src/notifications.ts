@@ -67,7 +67,7 @@ function handoffMessage(h: Handoff, j: { title: string; company: string }, missi
 export function createWorkerNotifier(db: Db, log: (m: string) => void) {
   const notifier = createNotifier(process.env.NOTIFY);
   if (notifier.unknown.length) log(`notify: not recognised in NOTIFY: ${notifier.unknown.join(", ")}`);
-  log(notifier.channels.length ? `notify: ${notifier.channels.join(", ")}` : "notify: NOTIFY not set; notifications go nowhere");
+  log(`notify: the phone app${notifier.channels.length ? `, and ${notifier.channels.join(", ")}` : " (no other channels in NOTIFY)"}`);
   const lastProblem = new Map<string, number>();
 
   /**
