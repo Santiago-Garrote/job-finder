@@ -131,7 +131,7 @@ export async function loadPipeline() {
   await connection();
   const n = (q: ReturnType<typeof sql>) => sql<number>`(${q})`.mapWith(Number);
   const open = sql`${job.status} not in ('closed', 'skipped')`;
-  const [[row], settings, today] = await Promise.all([
+  const [[row], settings, today, todayOther] = await Promise.all([
     db
       .select({
         nextSearch: sql<Date | null>`(select min(coalesce(${search.lastRunAt}, now()) + make_interval(hours => ${search.intervalHours})) from ${search} where ${search.enabled})`.mapWith(
@@ -153,9 +153,10 @@ export async function loadPipeline() {
       })
       .from(sql`(select 1) as one`),
     getApplySettings(db),
-    attemptsToday(db),
+    attemptsToday(db, "linkedin"),
+    attemptsToday(db, "other"),
   ]);
-  return { ...row!, settings, today };
+  return { ...row!, settings, today, todayOther };
 }
 
 /** The funnel and rates for the dashboard: every job, application and event, computed in memory. */
