@@ -1,8 +1,10 @@
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
+import type { LlmProvider } from "@jf/core/llm";
 import type { FormAnswer } from "@jf/db";
 import type { Locator, Page } from "playwright";
-import type { FormField, Resolution } from "./answer.ts";
+import { similarity, type FormField, type Resolution } from "./answer.ts";
+import { checkPage } from "./check.ts";
 import { hostOf, jobIdOf, sameSite } from "./systems.ts";
 import { errorQuestions, fill, OptionError, readFields, RE, uploadTo, type EasyApplyOutcome, type UnansweredQuestion } from "./easy-apply.ts";
 
@@ -31,6 +33,8 @@ export interface SiteRun {
   jobId: string | null;
   /** Dry run: requests to the company that would have sent something, held back. */
   held: string[];
+  /** For looking at the page after a submit it can't read (checkPage). */
+  llm?: LlmProvider;
 }
 
 /** What ends a run: sent, stopped before sending (dry run), or a person has to look. */
@@ -107,13 +111,16 @@ export function record(run: SiteRun, a: FormAnswer) {
   else run.answers[i] = a;
 }
 
-export async function shot(run: SiteRun, name: string, target?: Locator) {
+/** A screenshot of the page (or one element), kept with the application; its path, or null if it failed. */
+export async function shot(run: SiteRun, name: string, target?: Locator): Promise<string | null> {
   const file = `${String(run.screenshots.length + 1).padStart(2, "0")}-site-${name}.png`;
   try {
     await (target ?? run.page).screenshot({ path: path.join(run.dir, file), fullPage: !target });
     run.screenshots.push(file);
+    return path.join(run.dir, file);
   } catch {
     // A failed screenshot shouldn't fail the application.
+    return null;
   }
 }
 
@@ -216,8 +223,16 @@ export async function fillPage(run: SiteRun): Promise<{ filled: number } | SiteO
     await shot(run, `step-${run.step}-unanswered`);
     return { status: "needs_attention", reason: `No truthful answer in your profile for: ${questions.map((q) => q.question).join("; ")}`, questions };
   }
+  const done = await fillResolved(run, toFill, resolved);
+  return typeof done === "number" ? { filled: filled + done } : done;
+}
+
+/** Put the answers in their fields; how many were filled, or an outcome when a choice wouldn't stick. */
+async function fillResolved(run: SiteRun, fields: FormField[], resolved: Resolution[]): Promise<number | SiteOutcome> {
+  const root = body(run.page);
+  let filled = 0;
   for (const r of resolved) {
-    const f = toFill.find((x) => x.key === r.key)!;
+    const f = fields.find((x) => x.key === r.key)!;
     if (r.value === null) continue;
     // Re-read and find the field by question: filling can re-render parts of the page.
     const target = (await readFields(root)).find((x) => x.label === f.label && x.kind === f.kind) ?? f;
@@ -233,7 +248,93 @@ export async function fillPage(run: SiteRun): Promise<{ filled: number } | SiteO
       return { status: "needs_attention", reason: e.message };
     }
   }
-  return { filled };
+  return filled;
+}
+
+/** Keys (data-jf-key) of fields the page marks invalid: the browser's own validity, or aria-invalid. */
+async function invalidKeys(page: Page): Promise<Set<string>> {
+  const keys = await page
+    .locator("[data-jf-key]")
+    .evaluateAll((els) =>
+      els
+        .filter((el) => el.matches(":invalid, [aria-invalid=true]") || !!el.querySelector(":invalid, [aria-invalid=true]"))
+        .map((el) => el.getAttribute("data-jf-key") ?? ""),
+    )
+    .catch(() => [] as string[]);
+  return new Set(keys.filter(Boolean));
+}
+
+/** A field label the AI read off the screenshot, matched to the one read from the page. */
+const sameLabel = (seen: string, label: string) => {
+  const a = seen.toLowerCase().replace(/[*:]/g, "").trim();
+  const b = label.toLowerCase().replace(/[*:]/g, "").trim();
+  return a === b || (a.length > 3 && (b.includes(a) || a.includes(b))) || similarity(a, b) >= 0.6;
+};
+
+const confirmed = (run: SiteRun, confirmation: RegExp) =>
+  run.page
+    .getByText(confirmation)
+    .first()
+    .waitFor({ timeout: 20_000 })
+    .then(() => true)
+    .catch(() => false);
+
+/**
+ * After a submit the page didn't confirm and showed no "required" message it could read:
+ * fields still marked invalid or required and empty (from the page itself, no AI), else
+ * what the AI sees on the screenshot. Fields it names are answered from the profile and
+ * Submit is pressed again, twice at most. Null when there's nothing it can fix (with what
+ * the page said, for the reason).
+ */
+async function lookAgain(run: SiteRun, button: Locator, confirmation: RegExp): Promise<SiteOutcome | { said: string }> {
+  let said = "";
+  for (let round = 1; round <= 2; round++) {
+    const fields = (await readFields(body(run.page))).filter(answerable);
+    const invalid = await invalidKeys(run.page);
+    let wrong = fields.filter((f) => invalid.has(f.key) || (f.required && !f.value));
+    const screenshot = await shot(run, `after-submit${round > 1 ? `-${round}` : ""}`);
+    if (!wrong.length && run.llm && screenshot) {
+      const seen = await checkPage(run.llm, screenshot, fields.map((f) => f.label)).catch((e) => {
+        run.log(`Couldn't have the page checked: ${e instanceof Error ? e.message : e}`);
+        return null;
+      });
+      if (!seen) break;
+      said = seen.message;
+      run.log(`The page after submitting: ${seen.state}. ${seen.message}`);
+      if (seen.state === "sent") return { status: "submitted" };
+      if (seen.state === "captcha") {
+        return { status: "needs_attention", reason: `The site showed a captcha when submitting, so it wasn't sent; apply yourself at ${run.page.url()}` };
+      }
+      if (seen.state !== "fields") break;
+      wrong = fields.filter((f) => seen.fields.some((s) => sameLabel(s, f.label)));
+      if (!wrong.length) {
+        return {
+          status: "needs_attention",
+          reason: `The site wants: ${seen.fields.join("; ")}, and the form has no field by that name it could fill. Finish it at ${run.page.url()}`,
+        };
+      }
+    }
+    if (!wrong.length) break;
+    run.log(`The page still wants: ${wrong.map((f) => f.label).join("; ")}. Filling them and submitting again`);
+    const resolved = await run.answer(wrong);
+    const missing = resolved.filter((r) => r.value === null);
+    if (missing.length) {
+      const questions = missing.map((m) => {
+        const f = wrong.find((x) => x.key === m.key)!;
+        return { question: f.label, kind: f.kind, options: f.options };
+      });
+      return { status: "needs_attention", reason: `No truthful answer in your profile for: ${questions.map((q) => q.question).join("; ")}`, questions };
+    }
+    const filled = await fillResolved(run, wrong, resolved);
+    if (typeof filled !== "number") return filled;
+    await button.click();
+    if (await confirmed(run, confirmation)) {
+      await shot(run, "sent");
+      return { status: "submitted" };
+    }
+    if ((await errorQuestions(body(run.page))).length) return await flagged(run, "The site rejected an answer");
+  }
+  return { said };
 }
 
 /**
@@ -251,13 +352,7 @@ export async function submit(run: SiteRun, button: Locator, expect?: RegExp): Pr
   run.log("Submitting");
   await button.click();
   const confirmation = expect ?? SITE.sent;
-  const sent = await run.page
-    .getByText(confirmation)
-    .first()
-    .waitFor({ timeout: 20_000 })
-    .then(() => true)
-    .catch(() => false);
-  if (sent) {
+  if (await confirmed(run, confirmation)) {
     await shot(run, "sent");
     return { status: "submitted" };
   }
@@ -268,8 +363,12 @@ export async function submit(run: SiteRun, button: Locator, expect?: RegExp): Pr
   }
   // Still on the form with "required" messages: those are questions to answer.
   if ((await errorQuestions(body(run.page))).length) return await flagged(run, "The site rejected an answer");
-  await shot(run, "after-submit");
-  return { status: "needs_attention", reason: "Submitted, but the site didn't confirm it. Check the company's page or your email." };
+  const looked = await lookAgain(run, button, confirmation);
+  if ("status" in looked) return looked;
+  return {
+    status: "needs_attention",
+    reason: `Submitted, but the site didn't confirm it${looked.said ? ` (the page: "${looked.said}")` : ""}. Check the company's page or your email.`,
+  };
 }
 
 /**

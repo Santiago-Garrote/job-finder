@@ -216,6 +216,32 @@ export async function loadLlmUsage(days = 7) {
     .orderBy(desc(count()));
 }
 
+/** The same, per step (what the calls were for); calls from before steps were recorded count under their task. */
+export async function loadLlmUsageBySteps(days = 7) {
+  await connection();
+  const since = new Date(Date.now() - days * 86_400_000);
+  const dayStart = new Date();
+  dayStart.setHours(0, 0, 0, 0);
+  const step = sql<string>`coalesce(${llmCall.step}, 'task:' || ${llmCall.task})`;
+  return db
+    .select({
+      step,
+      calls: count(),
+      today: sql<number>`count(*) filter (where ${llmCall.at} >= ${dayStart.toISOString()}::timestamptz)`.mapWith(Number),
+      failures: sql<number>`count(*) filter (where not ${llmCall.ok})`.mapWith(Number),
+      tokens: sql<number>`coalesce(sum(${llmCall.inputTokens}), 0) + coalesce(sum(${llmCall.outputTokens}), 0)`.mapWith(Number),
+      costUsd: sql<number>`coalesce(sum(${llmCall.costUsd}) filter (where not ${llmCall.costIsNominal}), 0)`.mapWith(Number),
+      nominalUsd: sql<number>`coalesce(sum(${llmCall.costUsd}) filter (where ${llmCall.costIsNominal}), 0)`.mapWith(Number),
+      avgLatencyMs: sql<number>`coalesce(avg(${llmCall.latencyMs}) filter (where ${llmCall.ok}), 0)`.mapWith(Number),
+      /** Which models answered, most used first. */
+      models: sql<string[]>`array_agg(distinct ${llmCall.model}) filter (where ${llmCall.ok})`,
+    })
+    .from(llmCall)
+    .where(gte(llmCall.at, since))
+    .groupBy(step)
+    .orderBy(desc(sql`coalesce(sum(${llmCall.costUsd}), 0)`), desc(count()));
+}
+
 export async function loadSearches() {
   await connection();
   return db

@@ -491,6 +491,7 @@ export async function githubProjects(llm: LlmProvider, read: GithubRead, profile
   const sample = [profile.basics.headline, ...profile.experiences.flatMap((e) => e.bullets.slice(0, 1).map((b) => b.text))].filter(Boolean).slice(0, 3);
   const res = await llm.generateObject({
     task: "import",
+    step: "github",
     system: GITHUB_SYSTEM,
     prompt: [
       `The developer's existing profile is written like this: ${JSON.stringify(sample)}`,

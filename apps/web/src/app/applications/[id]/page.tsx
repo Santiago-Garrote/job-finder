@@ -1,5 +1,5 @@
 import { SYSTEM_LABEL, type ApplySystem } from "@jf/apply";
-import type { Bid, Handoff } from "@jf/db";
+import type { Bid, Handoff, SentEmail } from "@jf/db";
 import { ExternalLink } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -119,10 +119,11 @@ async function ApplicationDetail({ params }: { params: PageProps<"/applications/
         {!app.error && <ApplicationActions id={app.id} status={app.status} />}
         <PendingQuestions questions={questions} title="Answer these to continue" />
         {app.bid && <BidCard bid={app.bid} status={app.status} />}
+        {app.email && <EmailCard email={app.email} />}
 
         {app.status === "submitted" && <Timeline applicationId={app.id} appliedAt={app.submittedAt} events={timeline} />}
 
-        {!app.bid && (
+        {!app.bid && !app.email && (
           <Card>
             <CardHeader>
               <CardTitle>Answers ({answers.length})</CardTitle>
@@ -180,6 +181,32 @@ async function ApplicationDetail({ params }: { params: PageProps<"/applications/
         )}
       </div>
     </>
+  );
+}
+
+function EmailCard({ email }: { email: SentEmail }) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{email.sentAt ? "Email sent" : "Email (dry run: not sent)"}</CardTitle>
+        <CardDescription>
+          {email.sentAt
+            ? `Sent from your Gmail on ${new Date(email.sentAt).toLocaleString()}; the company's reply shows up here when it arrives.`
+            : "What would be sent. Turn off Email dry run in Settings once these read right."}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="grid gap-3 text-sm">
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+          <dt className="text-muted-foreground">To</dt>
+          <dd className="font-medium">{email.to}</dd>
+          <dt className="text-muted-foreground">Subject</dt>
+          <dd className="font-medium">{email.subject}</dd>
+          <dt className="text-muted-foreground">Attached</dt>
+          <dd>{email.attachments.join(", ")}</dd>
+        </dl>
+        <p className="whitespace-pre-wrap rounded-lg border p-3">{email.body}</p>
+      </CardContent>
+    </Card>
   );
 }
 

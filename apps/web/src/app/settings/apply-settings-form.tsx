@@ -108,6 +108,32 @@ export function ApplySettingsForm({
 
         <div className="grid gap-4 border-t pt-6">
           <div className="grid gap-0.5 text-sm">
+            <span className="font-medium">Outside LinkedIn</span>
+            <span className="text-xs text-muted-foreground">
+              Jobs from other searches (Hacker News, We Work Remotely, Greenhouse, Lever, Ashby) with auto-apply on. The AI reads each
+              posting for how to apply: an application page is filled like LinkedIn&apos;s company sites (following Dry run above); an
+              &quot;email us&quot; posting gets an email written from your profile with your tailored CV attached, sent from your Gmail.
+            </span>
+          </div>
+          <Toggle
+            label="Email dry run"
+            hint="Write the email, but don't send it: read a few on their application pages first. An email can't be taken back."
+            checked={v.email.dryRun}
+            onChange={(dryRun) => set({ email: { ...v.email, dryRun } })}
+          />
+          <TextField
+            label="Applications per day outside LinkedIn"
+            type="number"
+            min={1}
+            max={50}
+            hint="Company sites and emails together. Dry runs count too."
+            value={String(v.dailyCap.other ?? 10)}
+            onChange={(n) => set({ dailyCap: { ...v.dailyCap, other: Math.max(1, Math.min(50, Number(n) || 1)) } })}
+          />
+        </div>
+
+        <div className="grid gap-4 border-t pt-6">
+          <div className="grid gap-0.5 text-sm">
             <span className="font-medium">Freelancer.com bids</span>
             <span className="text-xs text-muted-foreground">
               For searches with auto-apply on, the AI reads each project and decides whether to bid, the hours it really takes, the price

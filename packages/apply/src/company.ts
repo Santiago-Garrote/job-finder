@@ -126,7 +126,7 @@ export async function openCompanySite(page: Page, opts: CompanySiteOptions): Pro
     system,
     done: null,
     fill: async (fill) => {
-      Object.assign(run, { cvPath: fill.cvPath, dryRun: fill.dryRun, answer: fill.answer, document: fill.document });
+      Object.assign(run, { cvPath: fill.cvPath, dryRun: fill.dryRun, answer: fill.answer, document: fill.document, llm: fill.llm });
       if (fill.dryRun && !fill.prefill) await holdSends(run);
       return result(await applyThrough(run, { ...opts, system, llm: fill.llm }));
     },
@@ -342,6 +342,7 @@ async function aiNavigate(
 
     const res = await opts.llm.generateObject({
       task: "answer",
+      step: "navigate-site",
       system: NAVIGATE_SYSTEM,
       prompt: `<page>\n${snapshot}\n</page>`,
       schema: NavAction,

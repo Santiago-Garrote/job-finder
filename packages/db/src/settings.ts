@@ -16,7 +16,16 @@ export const ApplySettings = z.object({
     ashby: 30,
     workable: 30,
     freelancer: 10,
+    /** Outside LinkedIn: company sites and emails together. */
+    other: 10,
   }),
+  /** Applications by email (postings that say "email us"): their own dry run, since an email can't be taken back. */
+  email: z
+    .object({
+      /** Write the email, but don't send it. */
+      dryRun: z.boolean().default(true),
+    })
+    .default({ dryRun: true }),
   /** Freelancer.com bids: their own switch and dry run, since they're a different risk from applications. */
   bidding: z
     .object({

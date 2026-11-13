@@ -3,7 +3,9 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "exports": { ".": "./src/index.ts" },
+  "exports": {
+    ".": "./src/index.ts"
+  },
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
@@ -14,9 +16,11 @@
     "drizzle-orm": "^0.44.0",
     "imapflow": "^1.0.0",
     "mailparser": "^3.7.0",
+    "nodemailer": "^10.5.0",
     "zod": "^4.1.0"
   },
   "devDependencies": {
-    "@types/mailparser": "^3.4.0"
+    "@types/mailparser": "^3.4.0",
+    "@types/nodemailer": "^8.0.2"
   }
 }

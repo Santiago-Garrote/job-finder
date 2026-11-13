@@ -5,12 +5,14 @@ import {
   type LlmErrorReason,
   type LlmProvider,
   type LlmResponse,
+  type LlmStep,
   type LlmTask,
   type LlmUsage,
 } from "./types.ts";
 
 export interface LlmCallRecord {
   task: LlmTask;
+  step?: LlmStep;
   /** Backend id from the config, e.g. "claude". */
   backend: string;
   provider: string;
@@ -75,13 +77,14 @@ export class LlmRouter implements LlmProvider {
       const started = this.now();
       try {
         const res = await backend.generateObject(req);
-        await this.hooks.onCall?.({ task: req.task, backend: id, provider: res.provider, model: res.model, ok: true, latencyMs: this.now() - started, usage: res.usage });
+        await this.hooks.onCall?.({ task: req.task, step: req.step, backend: id, provider: res.provider, model: res.model, ok: true, latencyMs: this.now() - started, usage: res.usage });
         return res;
       } catch (e) {
         const reason: LlmErrorReason = e instanceof LlmError ? e.reason : "unavailable";
         const message = e instanceof Error ? e.message : String(e);
         await this.hooks.onCall?.({
           task: req.task,
+          step: req.step,
           backend: id,
           provider: backend.name,
           model: backend.model,

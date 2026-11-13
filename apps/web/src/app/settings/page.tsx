@@ -1,4 +1,4 @@
-import { PRESETS, TASK_INFO } from "@jf/core/llm";
+import { LLM_STEPS, PRESETS, TASK_INFO, type LlmStep } from "@jf/core/llm";
 import { parseChannels } from "@jf/notify";
 import type { Metadata } from "next";
 import { connection } from "next/server";
@@ -8,7 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { loadGithubStatus } from "@/server/github";
 import { phoneUrl } from "@/server/phone";
-import { loadApplyState, loadLlmSettings, loadLlmUsage, loadMailStatus, loadPhones } from "@/server/queries";
+import { loadApplyState, loadLlmSettings, loadLlmUsage, loadLlmUsageBySteps, loadMailStatus, loadPhones } from "@/server/queries";
 import { ApplySettingsForm } from "./apply-settings-form";
 import { GithubConnect } from "./github-connect";
 import { LlmSettingsForm } from "./llm-settings-form";
@@ -245,8 +245,17 @@ async function LlmSection() {
 
 const usd = (n: number) => (n === 0 ? "—" : n < 0.01 ? "<$0.01" : `$${n.toFixed(2)}`);
 
+/** A step's name; calls from before steps were recorded show their task. */
+function stepLabel(step: string) {
+  if (step.startsWith("task:")) {
+    const task = step.slice(5);
+    return `${TASK_INFO[task as keyof typeof TASK_INFO]?.label ?? task} (before steps were recorded)`;
+  }
+  return LLM_STEPS[step as LlmStep] ?? step;
+}
+
 async function UsageSection() {
-  const rows = await loadLlmUsage(7);
+  const [rows, steps] = await Promise.all([loadLlmUsage(7), loadLlmUsageBySteps(7)]);
   return (
     <Card>
       <CardHeader>
@@ -257,6 +266,43 @@ async function UsageSection() {
         </CardDescription>
       </CardHeader>
       <CardContent>
+        {steps.length > 0 && (
+          <>
+            <h3 className="mb-2 text-sm font-medium">By step</h3>
+            <Table className="mb-6">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Step</TableHead>
+                  <TableHead className="text-right">Today</TableHead>
+                  <TableHead className="text-right">7 days</TableHead>
+                  <TableHead className="text-right">Failed</TableHead>
+                  <TableHead className="text-right">Avg time</TableHead>
+                  <TableHead className="text-right">Tokens</TableHead>
+                  <TableHead className="text-right">Spent</TableHead>
+                  <TableHead className="text-right">Equivalent</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {steps.map((r) => (
+                  <TableRow key={r.step}>
+                    <TableCell className="whitespace-normal">
+                      <span className="font-medium">{stepLabel(r.step)}</span>
+                      {r.models?.length ? <span className="block text-xs text-muted-foreground">{r.models.join(", ")}</span> : null}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">{r.today}</TableCell>
+                    <TableCell className="text-right tabular-nums">{r.calls}</TableCell>
+                    <TableCell className="text-right tabular-nums">{r.failures}</TableCell>
+                    <TableCell className="text-right tabular-nums">{r.avgLatencyMs ? `${(r.avgLatencyMs / 1000).toFixed(1)}s` : "—"}</TableCell>
+                    <TableCell className="text-right tabular-nums">{r.tokens.toLocaleString()}</TableCell>
+                    <TableCell className="text-right tabular-nums">{usd(r.costUsd)}</TableCell>
+                    <TableCell className="text-right tabular-nums text-muted-foreground">{usd(r.nominalUsd)}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+            <h3 className="mb-2 text-sm font-medium">By provider</h3>
+          </>
+        )}
         {rows.length === 0 ? (
           <p className="text-sm text-muted-foreground">No calls yet.</p>
         ) : (

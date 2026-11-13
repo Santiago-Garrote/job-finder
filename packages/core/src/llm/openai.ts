@@ -1,7 +1,7 @@
 import OpenAI from "openai";
 import { zodResponseFormat } from "openai/helpers/zod";
 import { z } from "zod";
-import { LlmError, type GenerateObjectRequest, type LlmProvider, type LlmResponse } from "./types.ts";
+import { imageData, LlmError, type GenerateObjectRequest, type LlmProvider, type LlmResponse } from "./types.ts";
 
 export type JsonMode =
   /** Server enforces the schema (OpenAI, Gemini, OpenRouter models with `structured_outputs`). */
@@ -34,9 +34,18 @@ export class OpenAiCompatibleProvider implements LlmProvider {
       this.jsonMode === "json_object"
         ? `${req.system}\n\nRespond with only a JSON object matching this JSON Schema:\n${JSON.stringify(z.toJSONSchema(req.schema))}`
         : req.system;
+    const images = await Promise.all((req.images ?? []).map(imageData));
     const messages: OpenAI.ChatCompletionMessageParam[] = [
       { role: "system", content: system },
-      { role: "user", content: req.prompt },
+      {
+        role: "user",
+        content: images.length
+          ? [
+              ...images.map((i): OpenAI.ChatCompletionContentPartImage => ({ type: "image_url", image_url: { url: `data:${i.mediaType};base64,${i.base64}` } })),
+              { type: "text", text: req.prompt },
+            ]
+          : req.prompt,
+      },
     ];
 
     let inputTokens = 0;

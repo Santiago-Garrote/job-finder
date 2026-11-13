@@ -71,6 +71,7 @@ For each bullet, list only the skills/technologies it explicitly names. Put ever
 export async function importProfile(llm: LlmProvider, cvText: string): Promise<Profile> {
   const res = await llm.generateObject({
     task: "import",
+    step: "import-cv",
     system: IMPORT_SYSTEM,
     prompt: `<cv>\n${cvText}\n</cv>`,
     schema: ProfileDraft,

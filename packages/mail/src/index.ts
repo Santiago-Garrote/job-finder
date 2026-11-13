@@ -1,4 +1,5 @@
 export * from "./classify.ts";
 export * from "./match.ts";
 export * from "./process.ts";
+export * from "./send.ts";
 export { getMailSync, watchInbox, type WatcherOptions } from "./watcher.ts";

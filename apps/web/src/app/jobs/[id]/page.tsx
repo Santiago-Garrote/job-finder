@@ -103,11 +103,17 @@ async function JobDetail({ params }: { params: PageProps<"/jobs/[id]">["params"]
               )}
             </CardContent>
           </Card>
-          {job.source === "linkedin" && (
+          {job.source !== "freelancer" && (
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center justify-between gap-2">
-                  {job.applyMethod === "offsite" ? "Apply on the company's site" : "Apply on LinkedIn"}
+                  {job.source !== "linkedin"
+                    ? job.applyHow?.method === "email"
+                      ? "Apply by email"
+                      : "Apply"
+                    : job.applyMethod === "offsite"
+                      ? "Apply on the company's site"
+                      : "Apply on LinkedIn"}
                   {application && (
                     <Link
                       href={`/applications/${application.id}`}
@@ -118,13 +124,20 @@ async function JobDetail({ params }: { params: PageProps<"/jobs/[id]">["params"]
                   )}
                 </CardTitle>
                 <CardDescription>
-                  {apply.settings.dryRun
-                    ? "Dry run is on: fills in every step with a tailored CV, then discards instead of sending. Turn it off in Settings once the answers look right."
-                    : "Sends a real application with a CV tailored to this job."}
+                  {job.source !== "linkedin" && !job.applyHow
+                    ? "Reads the posting for how to apply (an email address, or an application page), then emails it or fills the page, with a CV tailored to this job. "
+                    : ""}
+                  {job.applyHow?.method === "email"
+                    ? apply.settings.dryRun || apply.settings.email.dryRun
+                      ? "Email dry run is on: writes the email with your tailored CV attached, without sending it."
+                      : "Sends a real email from your Gmail with a CV tailored to this job."
+                    : apply.settings.dryRun
+                      ? "Dry run is on: fills in every step with a tailored CV, then discards instead of sending. Turn it off in Settings once the answers look right."
+                      : "Sends a real application with a CV tailored to this job."}
                 </CardDescription>
               </CardHeader>
               <CardContent>
-                {!apply.session ? (
+                {job.source === "linkedin" && !apply.session ? (
                   <p className="text-sm text-muted-foreground">
                     Connect LinkedIn first: in a terminal, run <code className="font-mono text-xs">nix develop -c pnpm linkedin:login</code>{" "}
                     and log in.
@@ -149,7 +162,15 @@ async function JobDetail({ params }: { params: PageProps<"/jobs/[id]">["params"]
                   </p>
                 ) : (
                   <div className="grid gap-3">
-                    {job.applyMethod === "offsite" && (
+                    {job.applyHow && job.applyHow.method !== "site" && (
+                      <p className="text-sm text-muted-foreground">
+                        {job.applyHow.method === "email"
+                          ? `By email to ${job.applyHow.email}${job.applyHow.subject ? `, with "${job.applyHow.subject}" in the subject` : ""}.`
+                          : "The posting doesn't say how to apply; this one is yours."}
+                        {job.applyHow.instructions && ` It asks: ${job.applyHow.instructions}`}
+                      </p>
+                    )}
+                    {job.applyMethod === "offsite" && job.source === "linkedin" && (
                       <p className="text-sm text-muted-foreground">
                         Applies on the company&apos;s site
                         {job.applySystem && ` (${SYSTEM_LABEL[job.applySystem as ApplySystem] ?? job.applySystem})`}: it follows
@@ -161,6 +182,7 @@ async function JobDetail({ params }: { params: PageProps<"/jobs/[id]">["params"]
                       jobId={job.id}
                       dryRun={apply.settings.dryRun}
                       companySite={job.applyMethod === "offsite"}
+                      outside={job.source !== "linkedin"}
                       choices={llm.choices}
                       automatic={llm.routes.answer ?? []}
                     />

@@ -120,8 +120,10 @@ async function tick(): Promise<boolean> {
 /**
  * Send one application if one is due. Applications you asked to run again (answered
  * their questions, "Queue again") start right away, even with auto-apply off. The rest
- * need auto-apply on and the random gap since the last one. Either way: LinkedIn logged
- * in, today's cap not reached, and at least a minute since the previous application.
+ * need auto-apply on and the random gap since the last one. Either way: today's cap for
+ * its kind not reached (LinkedIn's, or the one for company sites and emails outside it),
+ * LinkedIn logged in for LinkedIn jobs, and at least a minute since the previous one. A
+ * full or logged-out LinkedIn doesn't hold up the others.
  */
 async function applyNext(llm: ReturnType<typeof buildRouter>): Promise<void> {
   if (Date.now() < nextAnyApplyAt) return;
@@ -135,18 +137,25 @@ async function applyNext(llm: ReturnType<typeof buildRouter>): Promise<void> {
     const queued = await queueMatches(db);
     if (queued) log(`queued ${queued} job${queued === 1 ? "" : "s"} for auto-apply`);
   }
-  const next = await nextQueued(db, { retryOnly: !autoDue });
-  if (!next) return;
-  if (!(await readSessionInfo())) {
-    nextAnyApplyAt = Date.now() + 10 * 60_000;
-    log(`"${next.title}" is waiting to be applied to, but LinkedIn isn't logged in; run \`pnpm linkedin:login\``);
-    await notify.problem("LinkedIn is logged out", "Applications are waiting. Run `pnpm linkedin:login` on the machine running job-finder.");
-    return;
-  }
   const cap = settings.dailyCap.linkedin ?? 15;
-  if ((await attemptsToday(db)) >= cap) {
+  const otherCap = settings.dailyCap.other ?? 10;
+  const loggedIn = !!(await readSessionInfo());
+  const linkedinFull = (await attemptsToday(db, "linkedin")) >= cap;
+  const othersFull = (await attemptsToday(db, "other")) >= otherCap;
+  const next = await nextQueued(db, { retryOnly: !autoDue, linkedin: loggedIn && !linkedinFull, others: !othersFull });
+  if (!next) {
+    // Nothing that can go now: say why, if something is waiting.
+    const waiting = await nextQueued(db, { retryOnly: !autoDue });
+    if (!waiting) return;
+    if (waiting.source === "linkedin" && !loggedIn) {
+      nextAnyApplyAt = Date.now() + 10 * 60_000;
+      log(`"${waiting.title}" is waiting to be applied to, but LinkedIn isn't logged in; run \`pnpm linkedin:login\``);
+      await notify.problem("LinkedIn is logged out", "Applications are waiting. Run `pnpm linkedin:login` on the machine running job-finder.");
+      return;
+    }
     nextAnyApplyAt = Date.now() + 30 * 60_000;
-    log(`daily limit of ${cap} reached; "${next.title}" waits until tomorrow`);
+    const limit = waiting.source === "linkedin" ? `daily limit of ${cap}` : `daily limit of ${otherCap} outside LinkedIn`;
+    log(`${limit} reached; "${waiting.title}" waits until tomorrow`);
     return;
   }
 
@@ -155,6 +164,7 @@ async function applyNext(llm: ReturnType<typeof buildRouter>): Promise<void> {
   try {
     const r = await applyToJob(db, llm, next.jobId, {
       dryRun: settings.dryRun,
+      emailDryRun: settings.dryRun || settings.email.dryRun,
       // A visible window needs a display; the home server has none.
       headless: !settings.showBrowser || (!process.env.DISPLAY && !process.env.WAYLAND_DISPLAY),
       log: (m) => log(`  ${m}`, about),

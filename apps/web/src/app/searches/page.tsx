@@ -90,7 +90,7 @@ async function SearchList() {
                   {s.name}
                   <Badge variant="outline">{SOURCE_LABEL[s.source] ?? s.source}</Badge>
                   {!s.enabled && <Badge variant="secondary">Paused</Badge>}
-                  {s.autoApply && <Badge variant="outline">Auto-apply ≥ {s.minScore}%</Badge>}
+                  {s.autoApply && <Badge variant="outline">{s.source === "freelancer" ? "Auto-bid" : "Auto-apply"} ≥ {s.minScore}%</Badge>}
                   {paused.has(s.source) && (
                     <Badge variant="outline" className="text-warning">
                       Waiting for {SOURCE_LABEL[s.source] ?? s.source} until{" "}

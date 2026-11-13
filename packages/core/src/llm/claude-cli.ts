@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { z } from "zod";
@@ -11,7 +11,8 @@ import { LlmError, type GenerateObjectRequest, type LlmProvider, type LlmRespons
  * can't be used to serve other people's requests.
  *
  * Runs with no tools, no settings, no MCP servers and no saved session, from an
- * empty directory, so only our prompt reaches the model.
+ * empty directory, so only our prompt reaches the model. With images, they're copied into
+ * a fresh directory of their own and the model may use the Read tool there, to see them.
  */
 export class ClaudeCliProvider implements LlmProvider {
   readonly name = "claude-cli";
@@ -34,12 +35,29 @@ export class ClaudeCliProvider implements LlmProvider {
       "--json-schema", JSON.stringify(cliSchema(req.schema)),
       "--system-prompt", req.system,
       "--model", this.model,
-      "--tools", "",
+      ...(req.images?.length ? ["--tools", "Read", "--allowedTools", "Read"] : ["--tools", ""]),
       "--no-session-persistence",
       "--setting-sources", "",
       "--strict-mcp-config",
     ];
-    const { stdout, stderr, code } = await this.run(args, req.prompt);
+    let cwd: string | undefined;
+    let prompt = req.prompt;
+    if (req.images?.length) {
+      cwd = mkdtempSync(path.join(tmpdir(), "jf-claude-img-"));
+      const names = req.images.map((file, i) => {
+        const name = `image-${i + 1}${path.extname(file) || ".png"}`;
+        copyFileSync(file, path.join(cwd!, name));
+        return name;
+      });
+      prompt = `Look at ${names.length === 1 ? "this image" : "these images"} first, with the Read tool: ${names.map((n) => path.join(cwd!, n)).join(", ")}\n\n${prompt}`;
+    }
+    let result;
+    try {
+      result = await this.run(args, prompt, cwd);
+    } finally {
+      if (cwd) rmSync(cwd, { recursive: true, force: true });
+    }
+    const { stdout, stderr, code } = result;
 
     let out: CliResult;
     try {
@@ -71,11 +89,11 @@ export class ClaudeCliProvider implements LlmProvider {
     };
   }
 
-  private run(args: string[], input: string): Promise<{ stdout: string; stderr: string; code: number | null }> {
+  private run(args: string[], input: string, cwd = emptyDir()): Promise<{ stdout: string; stderr: string; code: number | null }> {
     // An API key in the environment would take precedence over the subscription login.
     const { ANTHROPIC_API_KEY: _key, CLAUDECODE: _nested, ...env } = process.env;
     return new Promise((resolve, reject) => {
-      const child = spawn(this.bin, args, { cwd: emptyDir(), env, stdio: ["pipe", "pipe", "pipe"] });
+      const child = spawn(this.bin, args, { cwd, env, stdio: ["pipe", "pipe", "pipe"] });
       let stdout = "";
       let stderr = "";
       const timer = setTimeout(() => {

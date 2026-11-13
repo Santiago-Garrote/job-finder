@@ -19,6 +19,7 @@ export async function classifySkills(
 ): Promise<Map<string, string>> {
   const res = await llm.generateObject({
     task: "import",
+    step: "skill-categories",
     system: CLASSIFY_SYSTEM,
     prompt: [
       `Existing categories: ${input.existing.length ? input.existing.join(", ") : "(none)"}`,

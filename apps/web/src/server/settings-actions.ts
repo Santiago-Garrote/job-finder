@@ -40,6 +40,7 @@ export async function testBackend(input: BackendConfig): Promise<TestResult> {
   try {
     const res = await createBackend(parsed.data, process.env).generateObject({
       task: "extract",
+      step: "provider-test",
       system: "You are a connectivity check.",
       prompt: 'Return {"ok": true, "skill": "PostgreSQL"}.',
       schema: z.object({ ok: z.boolean(), skill: z.string() }),

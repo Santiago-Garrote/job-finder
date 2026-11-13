@@ -13,6 +13,7 @@ export * from "./validate.ts";
 export async function extractRequirements(llm: LlmProvider, job: JobPosting): Promise<JobRequirements> {
   const res = await llm.generateObject({
     task: "extract",
+    step: "read-offer",
     system: EXTRACT_SYSTEM,
     prompt: extractPrompt(job),
     schema: JobRequirements,
@@ -43,6 +44,7 @@ export async function tailorCv(
   const req = requirements ?? (await extractRequirements(llm, job));
   const res = await llm.generateObject({
     task: "tailor",
+    step: "tailor-cv",
     system: TAILOR_SYSTEM,
     prompt: tailorPrompt(profile, job, req),
     schema: TailorPlan,

@@ -82,7 +82,7 @@ export async function draftPendingAnswer(db: Db, llm: LlmProvider, id: string): 
   const parsed = Profile.safeParse(row?.data);
   if (!parsed.success) throw new Error("Save your profile first.");
   const field = { key: "q", label: q.question, kind: q.kind as FieldKind, options: q.options, required: true, value: "" };
-  const [r] = await answerFields([field], { profile: parsed.data, llm, job: { title: q.title ?? "", company: q.company ?? "" } });
+  const [r] = await answerFields([field], { profile: parsed.data, llm, job: { title: q.title ?? "", company: q.company ?? "" }, step: "draft-answer" });
   if (!r || r.value === null) return { answer: null, reason: r?.reason ?? "Your profile has nothing to answer it with." };
   return { answer: r.value, basis: r.basis ?? null };
 }

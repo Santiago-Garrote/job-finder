@@ -17,6 +17,7 @@ export async function setLlmConfig(db: Db, config: LlmConfig): Promise<void> {
 export async function recordLlmCall(db: Db, r: LlmCallRecord): Promise<void> {
   await db.insert(llmCall).values({
     task: r.task,
+    step: r.step,
     backend: r.backend,
     provider: r.provider,
     model: r.model,

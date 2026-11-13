@@ -16,7 +16,7 @@ export interface SearchInput {
   query: unknown;
   intervalHours: number;
   enabled: boolean;
-  /** Apply automatically (Easy Apply) to jobs scoring at least `minScore`. */
+  /** Apply automatically (or, for Freelancer.com, let the AI bid) to jobs scoring at least `minScore`. */
   autoApply: boolean;
   minScore: number;
 }
@@ -37,7 +37,7 @@ export async function saveSearch(input: SearchInput): Promise<SearchResult> {
     query: parsed.query,
     intervalHours: Math.min(168, Math.max(1, Math.round(input.intervalHours))),
     enabled: input.enabled,
-    autoApply: input.autoApply && parsed.source === "linkedin",
+    autoApply: input.autoApply,
     minScore: Math.min(100, Math.max(0, Math.round(input.minScore))),
   };
   const [row] = input.id

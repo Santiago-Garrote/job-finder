@@ -221,7 +221,7 @@ export async function decideBid(
 ): Promise<Omit<Bid, "client" | "bidId">> {
   let prompt = input.prompt;
   for (let tries = 1; ; tries++) {
-    const res = await llm.generateObject({ task: "answer", system: DECIDE_SYSTEM, prompt, schema: Decision, schemaName: "freelancer_bid", maxTokens: 3000 });
+    const res = await llm.generateObject({ task: "answer", step: "freelancer-bid", system: DECIDE_SYSTEM, prompt, schema: Decision, schemaName: "freelancer_bid", maxTokens: 3000 });
     const settled = settleDecision(res.object, input.settle);
     if (settled.decision === "skip") return settled;
     const problems = proposalProblems(input.profile, settled.proposal, {

@@ -127,6 +127,13 @@
       "when": 1794491528074,
       "tag": "0017_phone",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1794533172869,
+      "tag": "0018_steps_and_email_applications",
+      "breakpoints": true
     }
   ]
 }

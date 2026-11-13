@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { totalYearsOfExperience, type Profile, type ScreeningAnswer } from "@jf/core";
-import type { LlmProvider } from "@jf/core/llm";
+import type { LlmProvider, LlmStep } from "@jf/core/llm";
 import type { FormAnswer } from "@jf/db";
 import { z } from "zod";
 import { DOCUMENT_PREFIX, documentsDir } from "./storage.ts";
@@ -165,7 +165,7 @@ export function facts(p: Profile): string {
  */
 export async function answerFields(
   fields: FormField[],
-  ctx: { profile: Profile; llm: LlmProvider; job: { title: string; company: string } },
+  ctx: { profile: Profile; llm: LlmProvider; job: { title: string; company: string }; step?: LlmStep },
 ): Promise<Resolution[]> {
   const out = new Map<string, Resolution>();
   const rest: FormField[] = [];
@@ -210,6 +210,7 @@ export async function answerFields(
   if (rest.length) {
     const res = await ctx.llm.generateObject({
       task: "answer",
+      step: ctx.step ?? "answer-form",
       system: ANSWER_SYSTEM,
       prompt: [
         `Job: ${ctx.job.title} at ${ctx.job.company}`,

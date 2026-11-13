@@ -76,7 +76,7 @@ export async function draftSearches(
   ]
     .filter(Boolean)
     .join("\n\n");
-  const res = await llm.generateObject({ task: "extract", system: SYSTEM, prompt, schema: DraftsOut, schemaName: "search_drafts", maxTokens: 3000 });
+  const res = await llm.generateObject({ task: "extract", step: "draft-search", system: SYSTEM, prompt, schema: DraftsOut, schemaName: "search_drafts", maxTokens: 3000 });
   // A draft that doesn't make a valid search (no keywords, no boards) is dropped, not saved half-made.
   const drafts = res.object.searches.flatMap((d) => {
     try {

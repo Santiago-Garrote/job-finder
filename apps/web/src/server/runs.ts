@@ -293,10 +293,11 @@ export async function runFetchAll(formData: FormData, emit: Emit, kind: keyof ty
   emit({ type: "done" });
 }
 
-/** Apply to one LinkedIn job now with Easy Apply, following the dry-run setting. */
+/** Apply to one job now (Easy Apply, a company site, or by email), following the dry-run settings. */
 export async function runApply(formData: FormData, emit: Emit) {
   const jobId = String(formData.get("jobId") ?? "");
-  if (!(await readSessionInfo())) {
+  const [target] = await db.select({ source: job.source }).from(job).where(eq(job.id, jobId));
+  if (target?.source === "linkedin" && !(await readSessionInfo())) {
     return emit({ type: "error", message: "LinkedIn isn't connected. In a terminal, run `nix develop -c pnpm linkedin:login` and log in." });
   }
   const settings = await getApplySettings(db);
@@ -304,6 +305,7 @@ export async function runApply(formData: FormData, emit: Emit) {
   const llm = await getLlm({ override: overrideFrom(formData), emit });
   const r = await applyToJob(db, llm, jobId, {
     dryRun: settings.dryRun,
+    emailDryRun: settings.dryRun || settings.email.dryRun,
     // A visible window needs a screen; a server has none.
     headless: !settings.showBrowser || (!process.env.DISPLAY && !process.env.WAYLAND_DISPLAY),
     log: (label) => emit({ type: "info", label }),

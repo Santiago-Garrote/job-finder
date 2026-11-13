@@ -86,6 +86,8 @@ export const job = pgTable(
     /** Where a company-site posting applies (resolved by clicking LinkedIn's Apply), and the hiring system there. */
     applyUrl: text("apply_url"),
     applySystem: text("apply_system"),
+    /** Outside LinkedIn: how the posting says to apply, as read from it (by email, on a site, or nowhere). */
+    applyHow: jsonb("apply_how").$type<ApplyRoute>(),
     /** Null until fetched (LinkedIn lists postings without it); "" when the posting was gone. */
     description: text("description"),
     postedAt: timestamp("posted_at", { withTimezone: true }),
@@ -176,6 +178,28 @@ export interface Handoff {
  * A Freelancer.com project as the AI judged it: bid or skip, the hours it would really
  * take, the price and the proposal. Kept for skips too, so you can see how it judges.
  */
+/** How a posting outside LinkedIn wants applications (see @jf/apply route.ts). */
+export interface ApplyRoute {
+  method: "email" | "site" | "none";
+  email: string | null;
+  url: string | null;
+  /** A subject the posting asks for ("include HN in the subject"), or null. */
+  subject: string | null;
+  /** Anything else it asks of applicants, in a sentence; "" when nothing. */
+  instructions: string;
+}
+
+/** An application sent (or, in a dry run, written) as an email. */
+export interface SentEmail {
+  to: string;
+  subject: string;
+  body: string;
+  attachments: string[];
+  /** Set once it's really sent. */
+  messageId?: string;
+  sentAt?: string;
+}
+
 export interface Bid {
   decision: "bid" | "skip";
   /** Why, in a sentence or two. */
@@ -229,6 +253,8 @@ export const application = pgTable(
     handoff: jsonb("handoff").$type<Handoff>(),
     /** Freelancer.com: the AI's bid decision (applications to other sources have none). */
     bid: jsonb("bid").$type<Bid>(),
+    /** Applied by email: what was (or, in a dry run, would be) sent. */
+    email: jsonb("email").$type<SentEmail>(),
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex("application_job").on(t.jobId), index("application_status_idx").on(t.status)],
@@ -336,6 +362,8 @@ export const llmCall = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
     task: text("task").notNull(),
+    /** What it was for (LLM_STEPS); null on calls from before steps were recorded. */
+    step: text("step"),
     backend: text("backend").notNull(),
     provider: text("provider").notNull(),
     model: text("model").notNull(),

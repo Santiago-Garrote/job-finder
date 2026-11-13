@@ -13,6 +13,7 @@ export function ApplyOnLinkedIn({
   jobId,
   dryRun,
   companySite = false,
+  outside = false,
   choices,
   automatic,
 }: {
@@ -20,6 +21,8 @@ export function ApplyOnLinkedIn({
   dryRun: boolean;
   /** A company-site posting: same run, worded for the company's site. */
   companySite?: boolean;
+  /** Not from LinkedIn: by email or on the posting's application page. */
+  outside?: boolean;
   choices: LlmChoice[];
   automatic: string[];
 }) {
@@ -40,7 +43,7 @@ export function ApplyOnLinkedIn({
       <ModelPicker choices={choices} automatic={automatic} />
       <Button type="submit" disabled={run.running} variant={dryRun ? "outline" : "default"} className="w-fit">
         {run.running ? <Loader2 className="animate-spin" /> : <Send />}
-        {run.running ? "Applying…" : companySite ? (dryRun ? "Dry run on the company's site" : "Apply on the company's site") : dryRun ? "Dry run Easy Apply" : "Apply with Easy Apply"}
+        {run.running ? "Applying…" : outside ? (dryRun ? "Dry run" : "Apply") : companySite ? (dryRun ? "Dry run on the company's site" : "Apply on the company's site") : dryRun ? "Dry run Easy Apply" : "Apply with Easy Apply"}
       </Button>
       <RunProgress events={run.events} startedAt={run.startedAt} finishedAt={run.finishedAt} />
     </form>

@@ -10,14 +10,18 @@ import { answerFields, documentFor } from "./answer.ts";
 import { clearSessionInfo, loadSiteSessions, openLinkedInBrowser } from "./browser.ts";
 import { openCompanySite, resolveCompanySite } from "./company.ts";
 import { cvForJob } from "./cv.ts";
+import { emailApplication } from "./email.ts";
 import { openJob, type EasyApplyOutcome, type EasyApplyResult } from "./easy-apply.ts";
 import { handoffFor, UNCONFIRMED } from "./handoff.ts";
 import { forgetAnsweredQuestions, recordPendingQuestions } from "./questions.ts";
 import { dbRuleStore } from "./rules.ts";
+import { applyRoute } from "./route.ts";
 import { applicationDir } from "./storage.ts";
 
 export interface ApplyOptions {
   dryRun: boolean;
+  /** Applications by email: written but not sent. The same as `dryRun` when not given. */
+  emailDryRun?: boolean;
   headless: boolean;
   log?: (message: string) => void;
 }
@@ -54,15 +58,16 @@ export async function applicationRunning(db: Db, exceptId?: string): Promise<boo
 }
 
 /**
- * Apply to one LinkedIn job with Easy Apply: tailor the CV (or reuse one), render it,
- * fill the form, and record what happened. With `dryRun` everything is filled in but
- * the application isn't sent.
+ * Apply to one job and record what happened. LinkedIn: Easy Apply, or the company's site
+ * its Apply button leads to. Anywhere else: how the posting says to apply (route.ts): its
+ * application page, or an email with the tailored CV. With `dryRun` everything is filled
+ * in (or written) but not sent.
  */
 export async function applyToJob(db: Db, llm: LlmProvider, jobId: string, opts: ApplyOptions): Promise<ApplyResult> {
   const log = opts.log ?? (() => {});
   const [j] = await db.select().from(job).where(eq(job.id, jobId));
   if (!j) throw new Error("That job no longer exists.");
-  if (j.source !== "linkedin") throw new Error("Only LinkedIn jobs can be applied to automatically for now.");
+  if (j.source === "freelancer") throw new Error("Freelancer.com projects are bid on, not applied to (Settings → Freelancer.com bids).");
   if (!j.description) throw new Error("Fetch this job's description first.");
   const p = await loadProfile(db);
   if (!p) throw new Error("Save your profile first.");
@@ -128,11 +133,34 @@ export async function applyToJob(db: Db, llm: LlmProvider, jobId: string, opts: 
   let keepOpen = false;
   try {
     const dir = await applicationDir(appId);
+    // Outside LinkedIn: how this posting wants applications.
+    const route = j.source === "linkedin" ? null : await applyRoute(db, llm, j);
+    if (route?.method === "none") {
+      return await finish({
+        status: "external",
+        reason: `The posting doesn't say how to apply${route.instructions ? ` (${route.instructions})` : ""}; apply yourself from ${j.url}`,
+      });
+    }
+    if (route?.method === "email" && route.email) {
+      log(`It applies by email, to ${route.email}`);
+      const cv = await cvForJob(db, llm, j, p, log);
+      const cvPath = path.join(dir, `${p.profile.basics.name} - CV.pdf`);
+      await writeFile(cvPath, await renderCvPdf(cv.document, { lang: cv.lang }));
+      const dryRun = opts.emailDryRun ?? opts.dryRun;
+      const r = await emailApplication(db, llm, { job: j, profile: p.profile, route: { ...route, method: "email", email: route.email }, appId, cvPath, dryRun, log });
+      return await finish(r.outcome, { cvVersionId: cv.id, email: r.email, dryRun });
+    }
     const context = await openLinkedInBrowser({ headless: opts.headless });
     // Sign-ins you made on company sites in a handoff window.
     await loadSiteSessions(context);
     try {
       const page = context.pages()[0] ?? (await context.newPage());
+      if (route?.method === "site" && route.url) {
+        log(`It applies on ${route.url}`);
+        const r = await fillCompanySite(db, llm, page, route.url, { job: j, profile: p, appId, dir, dryRun: opts.dryRun, log });
+        keepOpen = r.outcome.status === "needs_attention" && !!r.outcome.keepOpen && !opts.headless;
+        return await finish(r.outcome, { answers: r.answers, artifacts: { screenshots: r.screenshots } });
+      }
       // Check for Easy Apply first, so a posting that can't be applied to costs no AI call.
       const opened = await openJob(page, { url: j.url, dir, log });
       // What the logged-in page shows is authoritative; correct the label from the public page.
@@ -185,19 +213,28 @@ const startOfToday = () => {
   return d;
 };
 
-/** LinkedIn attempts (real or dry run) started today; the daily cap counts every one, since each opens LinkedIn. */
-export async function attemptsToday(db: Db): Promise<number> {
+/**
+ * Attempts (real or dry run) started today. LinkedIn's count every one, since each opens
+ * LinkedIn; "other" is everything applied to outside LinkedIn (company sites, emails).
+ */
+export async function attemptsToday(db: Db, which: "linkedin" | "other" = "linkedin"): Promise<number> {
   const [row] = await db
     .select({ n: sql<number>`count(*)`.mapWith(Number) })
     .from(application)
     .innerJoin(job, eq(application.jobId, job.id))
-    .where(and(eq(job.source, "linkedin"), gte(application.lastAttemptAt, startOfToday()), ne(application.status, "queued")));
+    .where(
+      and(
+        which === "linkedin" ? eq(job.source, "linkedin") : sql`${job.source} not in ('linkedin', 'freelancer')`,
+        gte(application.lastAttemptAt, startOfToday()),
+        ne(application.status, "queued"),
+      ),
+    );
   return row?.n ?? 0;
 }
 
 /**
- * Queue LinkedIn jobs from auto-apply searches that score at least the search's
- * minimum and haven't been applied to, skipped or queued already.
+ * Queue jobs from auto-apply searches (any source but Freelancer.com, which is bid on) that
+ * score at least the search's minimum and haven't been applied to, skipped or queued already.
  */
 export async function queueMatches(db: Db): Promise<number> {
   const rows = await db
@@ -207,7 +244,7 @@ export async function queueMatches(db: Db): Promise<number> {
     .where(
       and(
         eq(search.autoApply, true),
-        eq(job.source, "linkedin"),
+        ne(job.source, "freelancer"),
         inArray(job.status, ["new", "shortlisted"]),
         // Company sites are applied to too, except systems that need an account per company.
         sql`coalesce(${job.applySystem}, '') not in ('workday', 'taleo', 'successfactors', 'icims')`,
@@ -262,18 +299,32 @@ export async function requeueStopped(db: Db, opts: { dryRun: boolean }): Promise
 
 /**
  * The queued application to try next: ones you asked to run again first, then the best
- * match. With `retryOnly`, just the ones you asked for (auto-apply is off).
+ * match. With `retryOnly`, just the ones you asked for (auto-apply is off). `linkedin` /
+ * `others` false leave out LinkedIn's or everyone else's (their daily limit is reached).
  */
-export async function nextQueued(db: Db, opts: { retryOnly?: boolean } = {}) {
+export async function nextQueued(db: Db, opts: { retryOnly?: boolean; linkedin?: boolean; others?: boolean } = {}) {
+  const linkedin = opts.linkedin ?? true;
+  const others = opts.others ?? true;
+  if (!linkedin && !others) return null;
   const [row] = await db
-    .select({ id: application.id, jobId: application.jobId, title: job.title, company: job.company, retryNow: application.retryNow })
+    .select({ id: application.id, jobId: application.jobId, title: job.title, company: job.company, source: job.source, retryNow: application.retryNow })
     .from(application)
     .innerJoin(job, eq(application.jobId, job.id))
-    .where(and(eq(application.status, "queued"), eq(job.source, "linkedin"), opts.retryOnly ? eq(application.retryNow, true) : undefined))
+    .where(
+      and(
+        eq(application.status, "queued"),
+        ne(job.source, "freelancer"),
+        linkedin ? undefined : ne(job.source, "linkedin"),
+        others ? undefined : eq(job.source, "linkedin"),
+        opts.retryOnly ? eq(application.retryNow, true) : undefined,
+      ),
+    )
     .orderBy(desc(application.retryNow), sql`${job.matchScore} desc nulls last`, application.createdAt)
     .limit(1);
   return row ?? null;
 }
+
+type CompanyContext = { job: typeof job.$inferSelect; profile: { profile: Profile; version: number }; appId: string; dir: string; dryRun: boolean; log: (m: string) => void };
 
 /**
  * A LinkedIn posting that applies on the company's site: follow LinkedIn's Apply button,
@@ -285,10 +336,9 @@ async function applyOnCompanySite(
   db: Db,
   llm: LlmProvider,
   page: Page,
-  ctx: { job: typeof job.$inferSelect; profile: { profile: Profile; version: number }; appId: string; dir: string; dryRun: boolean; log: (m: string) => void },
+  ctx: CompanyContext,
 ): Promise<EasyApplyResult> {
-  const { job: j, profile: p, log } = ctx;
-  const site = await resolveCompanySite(page, log);
+  const site = await resolveCompanySite(page, ctx.log);
   if (!site) {
     return {
       outcome: { status: "external", reason: "Couldn't follow LinkedIn's Apply button to the company's site; apply from the posting yourself." },
@@ -296,8 +346,14 @@ async function applyOnCompanySite(
       screenshots: [],
     };
   }
-  const opened = await openCompanySite(site.page, { url: site.url, dir: ctx.dir, log, store: dbRuleStore(db) });
-  await db.update(job).set({ applyMethod: "offsite", applyUrl: site.url, applySystem: opened.system }).where(eq(job.id, j.id));
+  return fillCompanySite(db, llm, site.page, site.url, ctx);
+}
+
+/** A company's application page: record which hiring system it is, then go through it with the tailored CV. */
+async function fillCompanySite(db: Db, llm: LlmProvider, page: Page, url: string, ctx: CompanyContext): Promise<EasyApplyResult> {
+  const { job: j, profile: p, log } = ctx;
+  const opened = await openCompanySite(page, { url, dir: ctx.dir, log, store: dbRuleStore(db) });
+  await db.update(job).set({ applyMethod: "offsite", applyUrl: url, applySystem: opened.system }).where(eq(job.id, j.id));
   if (opened.done) return opened.done;
 
   const cv = await cvForJob(db, llm, j, p, log);

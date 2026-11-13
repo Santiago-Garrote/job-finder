@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import type { z } from "zod";
-import { LlmError, type GenerateObjectRequest, type LlmProvider, type LlmResponse } from "./types.ts";
+import { imageData, LlmError, type GenerateObjectRequest, type LlmProvider, type LlmResponse } from "./types.ts";
 
 /** Claude through the API (needs an API key; for a Pro/Max subscription use ClaudeCliProvider). */
 export class AnthropicProvider implements LlmProvider {
@@ -16,13 +16,18 @@ export class AnthropicProvider implements LlmProvider {
   }
 
   async generateObject<T extends z.ZodType>(req: GenerateObjectRequest<T>): Promise<LlmResponse<z.infer<T>>> {
+    const images = await Promise.all((req.images ?? []).map(imageData));
+    const content: Anthropic.ContentBlockParam[] = [
+      ...images.map((i): Anthropic.ImageBlockParam => ({ type: "image", source: { type: "base64", media_type: i.mediaType, data: i.base64 } })),
+      { type: "text", text: req.prompt },
+    ];
     let response;
     try {
       response = await this.client.messages.parse({
         model: this.model,
         max_tokens: req.maxTokens ?? 16000,
         system: req.system,
-        messages: [{ role: "user", content: req.prompt }],
+        messages: [{ role: "user", content: images.length ? content : req.prompt }],
         output_config: { format: zodOutputFormat(req.schema) },
       });
     } catch (e) {
