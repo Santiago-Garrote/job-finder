@@ -9,6 +9,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { APPLICATION_STATUS, TONE_CLASS } from "@/lib/application-status";
+import { gmailLink } from "@/lib/gmail";
 import { cn } from "@/lib/utils";
 import { PendingQuestions } from "@/components/pending-questions";
 import { loadApplication, loadPendingQuestions, loadTimeline } from "@/server/queries";
@@ -119,9 +120,17 @@ async function ApplicationDetail({ params }: { params: PageProps<"/applications/
         {!app.error && <ApplicationActions id={app.id} status={app.status} />}
         <PendingQuestions questions={questions} title="Answer these to continue" />
         {app.bid && <BidCard bid={app.bid} status={app.status} />}
-        {app.email && <EmailCard email={app.email} />}
+        {app.email && <EmailCard email={app.email} gmailAccount={process.env.GMAIL_USER ?? null} />}
 
-        {app.status === "submitted" && <Timeline applicationId={app.id} appliedAt={app.submittedAt} events={timeline} />}
+        {app.status === "submitted" && (
+          <Timeline
+            applicationId={app.id}
+            appliedAt={app.submittedAt}
+            events={timeline}
+            gmailAccount={process.env.GMAIL_USER ?? null}
+            sentEmail={app.email?.messageId ? { messageId: app.email.messageId, to: app.email.to } : null}
+          />
+        )}
 
         {!app.bid && !app.email && (
           <Card>
@@ -184,7 +193,7 @@ async function ApplicationDetail({ params }: { params: PageProps<"/applications/
   );
 }
 
-function EmailCard({ email }: { email: SentEmail }) {
+function EmailCard({ email, gmailAccount }: { email: SentEmail; gmailAccount: string | null }) {
   return (
     <Card>
       <CardHeader>
@@ -204,6 +213,16 @@ function EmailCard({ email }: { email: SentEmail }) {
           <dt className="text-muted-foreground">Attached</dt>
           <dd>{email.attachments.join(", ")}</dd>
         </dl>
+        {email.messageId && (
+          <a
+            href={gmailLink(email.messageId, gmailAccount)}
+            target="_blank"
+            rel="noreferrer"
+            className={buttonVariants({ variant: "outline", size: "sm", className: "w-fit" })}
+          >
+            <ExternalLink /> Open in Gmail
+          </a>
+        )}
         <p className="whitespace-pre-wrap rounded-lg border p-3">{email.body}</p>
       </CardContent>
     </Card>

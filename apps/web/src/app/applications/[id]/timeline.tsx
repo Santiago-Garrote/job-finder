@@ -1,6 +1,6 @@
 "use client";
 
-import { Loader2, Mail, Plus, Trash2 } from "lucide-react";
+import { ExternalLink, Loader2, Mail, Plus, Trash2 } from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -8,6 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { EVENT_TYPE, TONE_CLASS } from "@/lib/application-status";
+import { gmailLink } from "@/lib/gmail";
 import { cn } from "@/lib/utils";
 import { addManualEvent, deleteEvent } from "@/server/event-actions";
 
@@ -20,13 +21,29 @@ export interface TimelineEvent {
   fromName: string | null;
   fromAddress: string | null;
   excerpt: string | null;
+  /** The email's Message-ID, to open it in Gmail. */
+  messageId: string | null;
 }
 
 const selectClass =
   "h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30";
 
 /** What happened after applying: replies captured from your inbox, and anything you add. */
-export function Timeline({ applicationId, appliedAt, events }: { applicationId: string; appliedAt: Date | null; events: TimelineEvent[] }) {
+export function Timeline({
+  applicationId,
+  appliedAt,
+  events,
+  gmailAccount,
+  sentEmail,
+}: {
+  applicationId: string;
+  appliedAt: Date | null;
+  events: TimelineEvent[];
+  /** The inbox the replies come from (GMAIL_USER), so the link opens the right account. */
+  gmailAccount: string | null;
+  /** Applied by email: the one sent, to open in Gmail too. */
+  sentEmail?: { messageId: string; to: string } | null;
+}) {
   const [type, setType] = useState("interview");
   const [note, setNote] = useState("");
   const [at, setAt] = useState("");
@@ -55,6 +72,19 @@ export function Timeline({ applicationId, appliedAt, events }: { applicationId: 
               <span className="absolute top-1.5 -left-[1.3rem] size-2 rounded-full bg-success" />
               <span className="font-medium">Applied</span>
               <span className="text-muted-foreground"> · {appliedAt.toLocaleString()}</span>
+              {sentEmail && (
+                <>
+                  <span className="text-muted-foreground"> · by email to {sentEmail.to} · </span>
+                  <a
+                    href={gmailLink(sentEmail.messageId, gmailAccount)}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-primary underline-offset-4 hover:underline"
+                  >
+                    Open in Gmail <ExternalLink className="size-3" />
+                  </a>
+                </>
+              )}
             </li>
           )}
           {events.map((e) => {
@@ -69,6 +99,16 @@ export function Timeline({ applicationId, appliedAt, events }: { applicationId: 
                     <span className="flex items-center gap-1 text-xs text-muted-foreground">
                       <Mail className="size-3" /> {e.fromName || e.fromAddress}
                     </span>
+                  )}
+                  {e.messageId && (
+                    <a
+                      href={gmailLink(e.messageId, gmailAccount)}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex items-center gap-1 text-xs text-primary underline-offset-4 hover:underline"
+                    >
+                      Open in Gmail <ExternalLink className="size-3" />
+                    </a>
                   )}
                   {e.source === "system" && <span className="text-xs text-muted-foreground">automatic</span>}
                   <Button

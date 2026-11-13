@@ -423,6 +423,7 @@ export async function loadTimeline(applicationId: string) {
       fromName: mailMessage.fromName,
       fromAddress: mailMessage.fromAddress,
       excerpt: mailMessage.excerpt,
+      messageId: mailMessage.messageId,
     })
     .from(applicationEvent)
     .leftJoin(mailMessage, eq(applicationEvent.mailId, mailMessage.id))
