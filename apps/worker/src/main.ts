@@ -323,6 +323,15 @@ async function main() {
     .update(application)
     .set({ handoff: sql`${application.handoff} || '{"state":"waiting"}'::jsonb` })
     .where(sql`${application.handoff}->>'state' = 'open'`);
+  // Applications cut off by the last stop (the service's stop takes the browser down with
+  // it): back in the queue now, instead of blocking their lane until they look stale.
+  // A deploy restarts the web app too, so no run of its own is still going.
+  const cut = await db
+    .update(application)
+    .set({ status: "queued", error: null })
+    .where(eq(application.status, "in_progress"))
+    .returning({ id: application.id });
+  if (cut.length) log(`${cut.length} application${cut.length === 1 ? " was" : "s were"} cut off by the last stop; back in the queue`);
   startMail();
   await startPhone();
   const handoffs = setInterval(() => void openRequestedHandoff().catch((e) => log(`handoff check failed: ${e}`)), 3_000);
