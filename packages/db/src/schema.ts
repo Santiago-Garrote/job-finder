@@ -178,6 +178,9 @@ export interface Handoff {
  * A Freelancer.com project as the AI judged it: bid or skip, the hours it would really
  * take, the price and the proposal. Kept for skips too, so you can see how it judges.
  */
+/** The worker's two application lanes, run side by side (see @jf/apply apply.ts). */
+export type ApplyLane = "linkedin" | "sites";
+
 /** How a posting outside LinkedIn wants applications (see @jf/apply route.ts). */
 export interface ApplyRoute {
   method: "email" | "site" | "none";
@@ -253,6 +256,14 @@ export const application = pgTable(
     handoff: jsonb("handoff").$type<Handoff>(),
     /** Freelancer.com: the AI's bid decision (applications to other sources have none). */
     bid: jsonb("bid").$type<Bid>(),
+    /**
+     * Which lane last ran it: "linkedin" (your LinkedIn account: Easy Apply, or finding where
+     * Apply leads) or "sites" (company sites and email, in their own browser). Daily limits
+     * count attempts per lane.
+     */
+    lane: text("lane").$type<ApplyLane>(),
+    /** When it last used your LinkedIn account (Easy Apply, or finding where Apply leads): LinkedIn's daily limit counts these. */
+    linkedinAt: timestamp("linkedin_at", { withTimezone: true }),
     /** Applied by email: what was (or, in a dry run, would be) sent. */
     email: jsonb("email").$type<SentEmail>(),
     createdAt: createdAt(),

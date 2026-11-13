@@ -3,11 +3,11 @@ import path from "node:path";
 import { Profile } from "@jf/core";
 import type { LlmProvider } from "@jf/core/llm";
 import { renderCvPdf } from "@jf/cv";
-import { application, confirmSubmitted, job, mailMessage, profile, search, setApplySettings, type Db, type Handoff } from "@jf/db";
+import { application, confirmSubmitted, job, mailMessage, profile, search, setApplySettings, type ApplyLane, type Db, type Handoff } from "@jf/db";
 import { and, desc, eq, gte, inArray, ne, sql } from "drizzle-orm";
 import type { Page } from "playwright";
 import { answerFields, documentFor } from "./answer.ts";
-import { clearSessionInfo, loadSiteSessions, openLinkedInBrowser } from "./browser.ts";
+import { clearSessionInfo, loadSiteSessions, openLinkedInBrowser, openSiteRunBrowser } from "./browser.ts";
 import { openCompanySite, resolveCompanySite } from "./company.ts";
 import { cvForJob } from "./cv.ts";
 import { emailApplication } from "./email.ts";
@@ -20,6 +20,12 @@ import { applicationDir } from "./storage.ts";
 
 export interface ApplyOptions {
   dryRun: boolean;
+  /**
+   * The worker's lane. "linkedin" stops a company-site posting once it knows where Apply
+   * leads and hands it to "sites", which fills it in its own browser. Without a lane (the
+   * web app's Apply button) one run does it all.
+   */
+  lane?: ApplyLane;
   /** Applications by email: written but not sent. The same as `dryRun` when not given. */
   emailDryRun?: boolean;
   headless: boolean;
@@ -29,7 +35,22 @@ export interface ApplyOptions {
 export interface ApplyResult {
   applicationId: string;
   outcome: EasyApplyOutcome;
+  /** The LinkedIn lane found the company's page and queued it for the company-site lane. */
+  handedOver?: string;
 }
+
+/**
+ * Which lane a job goes through: LinkedIn's (your account: Easy Apply, or finding where
+ * Apply leads) while it's a LinkedIn job with no known company page; the company-site
+ * lane otherwise (company pages, and jobs from outside LinkedIn, by site or email).
+ */
+export const laneOf = (j: { source: string; applyUrl: string | null }): ApplyLane => (j.source === "linkedin" && !j.applyUrl ? "linkedin" : "sites");
+
+/** The same, in SQL, for picking from the queue. */
+const laneSql = (lane: ApplyLane) =>
+  lane === "linkedin"
+    ? sql`(${job.source} = 'linkedin' and ${job.applyUrl} is null)`
+    : sql`(${job.source} not in ('linkedin', 'freelancer') or (${job.source} = 'linkedin' and ${job.applyUrl} is not null))`;
 
 /** A run that hasn't finished within this long is considered crashed, not running. */
 const STALE_MS = 15 * 60_000;
@@ -40,8 +61,8 @@ export async function loadProfile(db: Db) {
   return parsed.success && row ? { profile: parsed.data, version: row.version } : null;
 }
 
-/** Whether another application is being filled right now (the browser profile allows one at a time). */
-export async function applicationRunning(db: Db, exceptId?: string): Promise<boolean> {
+/** Whether another application of the lane is being filled right now (each lane's browser profile allows one at a time). */
+export async function applicationRunning(db: Db, lane: ApplyLane, exceptId?: string): Promise<boolean> {
   const since = new Date(Date.now() - STALE_MS).toISOString();
   const [row] = await db
     .select({ id: application.id })
@@ -49,6 +70,7 @@ export async function applicationRunning(db: Db, exceptId?: string): Promise<boo
     .where(
       and(
         eq(application.status, "in_progress"),
+        eq(application.lane, lane),
         sql`${application.lastAttemptAt} > ${since}::timestamptz`,
         exceptId ? ne(application.id, exceptId) : undefined,
       ),
@@ -74,16 +96,19 @@ export async function applyToJob(db: Db, llm: LlmProvider, jobId: string, opts: 
 
   const [existing] = await db.select().from(application).where(eq(application.jobId, jobId));
   if (existing?.status === "submitted") throw new Error("Already applied to this job.");
-  if (await applicationRunning(db, existing?.id)) throw new Error("Another application is being filled right now; try again in a minute.");
+  const lane = opts.lane ?? laneOf(j);
+  if (await applicationRunning(db, lane, existing?.id)) throw new Error("Another application is being filled right now; try again in a minute.");
 
   const now = new Date();
+  // The LinkedIn lane uses your account from the start; LinkedIn's daily limit counts it.
+  const start = { status: "in_progress" as const, error: null, lastAttemptAt: now, dryRun: opts.dryRun, retryNow: false, lane, ...(lane === "linkedin" ? { linkedinAt: now } : {}) };
   const [app] = existing
     ? await db
         .update(application)
-        .set({ status: "in_progress", attempts: sql`${application.attempts} + 1`, error: null, lastAttemptAt: now, dryRun: opts.dryRun, retryNow: false })
+        .set({ ...start, attempts: sql`${application.attempts} + 1` })
         .where(eq(application.id, existing.id))
         .returning()
-    : await db.insert(application).values({ jobId, status: "in_progress", attempts: 1, lastAttemptAt: now, dryRun: opts.dryRun }).returning();
+    : await db.insert(application).values({ jobId, attempts: 1, ...start }).returning();
   const appId = app!.id;
 
   const finish = async (outcome: EasyApplyOutcome, extra: Partial<typeof application.$inferInsert> = {}) => {
@@ -150,14 +175,16 @@ export async function applyToJob(db: Db, llm: LlmProvider, jobId: string, opts: 
       const r = await emailApplication(db, llm, { job: j, profile: p.profile, route: { ...route, method: "email", email: route.email }, appId, cvPath, dryRun, log });
       return await finish(r.outcome, { cvVersionId: cv.id, email: r.email, dryRun });
     }
-    const context = await openLinkedInBrowser({ headless: opts.headless });
+    // A company page already known (from outside LinkedIn, or found by the LinkedIn lane): straight there, in the company-site browser.
+    const siteUrl = route?.method === "site" ? route.url : j.source === "linkedin" && lane === "sites" ? j.applyUrl : null;
+    const context = siteUrl ? await openSiteRunBrowser({ headless: opts.headless }) : await openLinkedInBrowser({ headless: opts.headless });
     // Sign-ins you made on company sites in a handoff window.
     await loadSiteSessions(context);
     try {
       const page = context.pages()[0] ?? (await context.newPage());
-      if (route?.method === "site" && route.url) {
-        log(`It applies on ${route.url}`);
-        const r = await fillCompanySite(db, llm, page, route.url, { job: j, profile: p, appId, dir, dryRun: opts.dryRun, log });
+      if (siteUrl) {
+        log(`It applies on ${siteUrl}`);
+        const r = await fillCompanySite(db, llm, page, siteUrl, { job: j, profile: p, appId, dir, dryRun: opts.dryRun, log });
         keepOpen = r.outcome.status === "needs_attention" && !!r.outcome.keepOpen && !opts.headless;
         return await finish(r.outcome, { answers: r.answers, artifacts: { screenshots: r.screenshots } });
       }
@@ -167,6 +194,19 @@ export async function applyToJob(db: Db, llm: LlmProvider, jobId: string, opts: 
       const seen = opened.done ? (opened.done.outcome.status === "external" ? "offsite" : null) : "easy_apply";
       if (seen && seen !== j.applyMethod) await db.update(job).set({ applyMethod: seen }).where(eq(job.id, jobId));
 
+      if (opened.done?.outcome.status === "external" && opts.lane === "linkedin") {
+        // The LinkedIn lane's part ends here: where Apply leads, for the company-site lane.
+        const site = await resolveCompanySite(page, log);
+        if (site) {
+          await db.update(job).set({ applyMethod: "offsite", applyUrl: site.url }).where(eq(job.id, jobId));
+          await db
+            .update(application)
+            .set({ status: "queued", attempts: sql`greatest(${application.attempts} - 1, 0)`, lastAttemptAt: new Date() })
+            .where(eq(application.id, appId));
+          log(`Applies on ${site.url}; queued for the company-site lane`);
+          return { applicationId: appId, outcome: { status: "external", reason: `handed to the company-site lane: ${site.url}` }, handedOver: site.url };
+        }
+      }
       if (opened.done?.outcome.status === "external") {
         const r = await applyOnCompanySite(db, llm, page, { job: j, profile: p, appId, dir, dryRun: opts.dryRun, log });
         const shots = [...opened.done.screenshots, ...r.screenshots];
@@ -214,20 +254,25 @@ const startOfToday = () => {
 };
 
 /**
- * Attempts (real or dry run) started today. LinkedIn's count every one, since each opens
- * LinkedIn; "other" is everything applied to outside LinkedIn (company sites, emails).
+ * Today's attempts per lane (real or dry run). LinkedIn's: every application that used
+ * your LinkedIn account today, including ones it only found the company page for. The
+ * company-site lane's: everything it ran today (company pages, emails).
  */
-export async function attemptsToday(db: Db, which: "linkedin" | "other" = "linkedin"): Promise<number> {
+export async function attemptsToday(db: Db, lane: ApplyLane = "linkedin"): Promise<number> {
+  const today = startOfToday();
   const [row] = await db
     .select({ n: sql<number>`count(*)`.mapWith(Number) })
     .from(application)
     .innerJoin(job, eq(application.jobId, job.id))
     .where(
-      and(
-        which === "linkedin" ? eq(job.source, "linkedin") : sql`${job.source} not in ('linkedin', 'freelancer')`,
-        gte(application.lastAttemptAt, startOfToday()),
-        ne(application.status, "queued"),
-      ),
+      lane === "linkedin"
+        ? // Before lanes were recorded: a LinkedIn job's attempt.
+          sql`(${application.linkedinAt} >= ${today.toISOString()}::timestamptz or (${application.linkedinAt} is null and ${application.lane} is null and ${job.source} = 'linkedin' and ${application.lastAttemptAt} >= ${today.toISOString()}::timestamptz and ${application.status} <> 'queued'))`
+        : and(
+            sql`coalesce(${application.lane}, case when ${job.source} = 'linkedin' then 'linkedin' else 'sites' end) = 'sites'`,
+            gte(application.lastAttemptAt, today),
+            ne(application.status, "queued"),
+          ),
     );
   return row?.n ?? 0;
 }
@@ -271,14 +316,15 @@ export const MAX_ATTEMPTS = 3;
  * Put stopped applications back in the queue when they can move on without you:
  * - failed: retried after 30 min × attempts so far, up to MAX_ATTEMPTS
  * - in_progress for longer than a run takes: the worker stopped mid-way
- * - dry runs, once dry run is off: they were only checked, now send them
- * - "apply on the company site" stops whose site was never resolved: always the ones
+ * - dry runs, once dry run is off: they were only checked, now send them (email ones
+ *   once email dry run is off too: until then a written email just waits to be read)
+ * - "apply on the company site" stops from LinkedIn whose site was never resolved: always the ones
  *   from before company sites were applied to (they have no error), otherwise up to
  *   MAX_ATTEMPTS
  * Not: needs you (a question, captcha or account; answering questions re-queues by
  * itself), sent, or cancelled. Freelancer.com bids have their own (requeueBids).
  */
-export async function requeueStopped(db: Db, opts: { dryRun: boolean }): Promise<number> {
+export async function requeueStopped(db: Db, opts: { dryRun: boolean; emailDryRun: boolean }): Promise<number> {
   const stale = new Date(Date.now() - STALE_MS).toISOString();
   const rows = await db
     .update(application)
@@ -289,8 +335,8 @@ export async function requeueStopped(db: Db, opts: { dryRun: boolean }): Promise
         where j.source <> 'freelancer' and ((a.status = 'failed' and a.attempts < ${MAX_ATTEMPTS}
                and a.last_attempt_at < now() - make_interval(mins => 30 * a.attempts))
            or (a.status = 'in_progress' and a.last_attempt_at < ${stale}::timestamptz)
-           or (a.status = 'dry_run' and ${!opts.dryRun})
-           or (a.status = 'external' and j.apply_system is null and (a.error is null or a.attempts < ${MAX_ATTEMPTS})))
+           or (a.status = 'dry_run' and ${!opts.dryRun} and (a.email is null or ${!opts.emailDryRun}))
+           or (a.status = 'external' and j.source = 'linkedin' and j.apply_system is null and (a.error is null or a.attempts < ${MAX_ATTEMPTS})))
       )`,
     )
     .returning({ id: application.id });
@@ -298,27 +344,15 @@ export async function requeueStopped(db: Db, opts: { dryRun: boolean }): Promise
 }
 
 /**
- * The queued application to try next: ones you asked to run again first, then the best
- * match. With `retryOnly`, just the ones you asked for (auto-apply is off). `linkedin` /
- * `others` false leave out LinkedIn's or everyone else's (their daily limit is reached).
+ * The lane's queued application to try next: ones you asked to run again first, then the
+ * best match. With `retryOnly`, just the ones you asked for (auto-apply is off).
  */
-export async function nextQueued(db: Db, opts: { retryOnly?: boolean; linkedin?: boolean; others?: boolean } = {}) {
-  const linkedin = opts.linkedin ?? true;
-  const others = opts.others ?? true;
-  if (!linkedin && !others) return null;
+export async function nextQueued(db: Db, lane: ApplyLane, opts: { retryOnly?: boolean } = {}) {
   const [row] = await db
     .select({ id: application.id, jobId: application.jobId, title: job.title, company: job.company, source: job.source, retryNow: application.retryNow })
     .from(application)
     .innerJoin(job, eq(application.jobId, job.id))
-    .where(
-      and(
-        eq(application.status, "queued"),
-        ne(job.source, "freelancer"),
-        linkedin ? undefined : ne(job.source, "linkedin"),
-        others ? undefined : eq(job.source, "linkedin"),
-        opts.retryOnly ? eq(application.retryNow, true) : undefined,
-      ),
-    )
+    .where(and(eq(application.status, "queued"), ne(job.source, "freelancer"), laneSql(lane), opts.retryOnly ? eq(application.retryNow, true) : undefined))
     .orderBy(desc(application.retryNow), sql`${job.matchScore} desc nulls last`, application.createdAt)
     .limit(1);
   return row ?? null;

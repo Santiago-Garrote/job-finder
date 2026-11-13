@@ -27,6 +27,7 @@ import { WebSocketServer, type WebSocket } from "ws";
 import { z } from "zod";
 import { handleAct, type ActOutcome } from "./actions.ts";
 import { bubblePage, doneFragment, errorFragment, messagePage, pageFragment, staticFiles, type BubbleView } from "./bubble.ts";
+import { attachLive, livePage } from "./live.ts";
 import { diffNotes } from "./diff.ts";
 import { renderNotes, type RenderOptions } from "./notes.ts";
 import { parsePhoneFrame, PROTOCOL_VERSION, type ActFrame, type Note, type ServerFrame } from "./protocol.ts";
@@ -288,7 +289,7 @@ export async function startPhoneServer(o: PhoneServerOptions) {
       note,
       appUrl: render.appUrl,
       question: note && kind === "question" ? await backend.question(id) : null,
-      application: note && kind === "confirm" ? await backend.application(id) : null,
+      application: note && ["confirm", "captcha", "account", "finish"].includes(kind) ? await backend.application(id) : null,
       ...(draft ? { draft } : {}),
     };
   };
@@ -351,7 +352,35 @@ export async function startPhoneServer(o: PhoneServerOptions) {
     sendHtml(res, 200, bubblePage(await bubbleView(noteId, note)), req);
   };
 
+  /** The paired phone a request comes from (the bubble cookie or the bearer header), or null. */
+  const signedIn = async (req: IncomingMessage) => {
+    const token = bubbleToken(req);
+    return token ? await backend.device(token).catch(() => null) : null;
+  };
+
+  /** GET /phone/shot/<application id>/<file>: one of its screenshots. */
+  const serveShot = async (req: IncomingMessage, res: ServerResponse, id: string, file: string) => {
+    if (!(await signedIn(req))) return json(res, 401, { error: "Not signed in" });
+    const where = await backend.shot(id, file);
+    const info = where ? await stat(where).catch(() => null) : null;
+    if (!where || !info?.isFile()) return json(res, 404, { error: "Not found" });
+    res.writeHead(200, { "content-type": "image/png", "content-length": info.size, "cache-control": "private, max-age=3600", "x-content-type-options": "nosniff" });
+    if (req.method === "HEAD") return res.end();
+    createReadStream(where)
+      .on("error", () => res.destroy())
+      .pipe(res);
+  };
+
+  /** GET /phone/live/<application id>: the live view of its window. */
+  const serveLive = async (req: IncomingMessage, res: ServerResponse, id: string) => {
+    if (!(await signedIn(req))) return sendHtml(res, 401, messagePage("Not signed in", "Open this from the job-finder app on a paired phone."), req);
+    const about = await backend.live.waiting(id);
+    if (!about) return sendHtml(res, 200, messagePage("Nothing to do", "This application isn't waiting for you any more."), req);
+    sendHtml(res, 200, livePage(id, about), req);
+  };
+
   const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
+  const liveWss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 });
 
   const server = createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://phone");
@@ -377,6 +406,16 @@ export async function startPhoneServer(o: PhoneServerOptions) {
     }
     if (get && url.pathname.startsWith("/phone/static/")) {
       void serveStatic(req, res, url.pathname.slice("/phone/static/".length));
+      return;
+    }
+    const shotMatch = get ? url.pathname.match(/^\/phone\/shot\/([0-9a-f-]{36})\/([^/]+)$/) : null;
+    if (shotMatch) {
+      void serveShot(req, res, shotMatch[1]!, decodeURIComponent(shotMatch[2]!)).catch(() => json(res, 500, { error: "Something went wrong" }));
+      return;
+    }
+    const liveMatch = get ? url.pathname.match(/^\/phone\/live\/([0-9a-f-]{36})$/) : null;
+    if (liveMatch) {
+      void serveLive(req, res, liveMatch[1]!).catch(() => sendHtml(res, 500, messagePage("Something went wrong", "Try again in a moment."), req));
       return;
     }
     const bubble = get ? bubblePath(url.pathname) : null;
@@ -417,6 +456,16 @@ export async function startPhoneServer(o: PhoneServerOptions) {
     const url = new URL(req.url ?? "/", "http://phone");
     const bubble = bubblePath(url.pathname);
     if (bubble?.socket) return upgradeBubble(req, socket, head, bubble.noteId);
+    const live = url.pathname.match(/^\/phone\/live\/([0-9a-f-]{36})\/ws$/);
+    if (live) {
+      if (!sameOrigin(req)) return refuse(socket, 403);
+      void (async () => {
+        if (!(await signedIn(req))) return refuse(socket, 401);
+        // Frames are big; input is small.
+        liveWss.handleUpgrade(req, socket, head, (ws) => attachLive(ws, live[1]!, backend.live, o.log));
+      })();
+      return;
+    }
     if (url.pathname !== "/phone/ws") return refuse(socket, 404);
     const token = bearer(req);
     void (async () => {
@@ -483,6 +532,7 @@ export async function startPhoneServer(o: PhoneServerOptions) {
       for (const c of clients) c.socket.terminate();
       for (const b of bubbles) b.socket.terminate();
       wss.close();
+      liveWss.close();
       await new Promise<void>((r) => server.close(() => r()));
     },
   };

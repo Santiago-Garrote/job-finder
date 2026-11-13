@@ -99,7 +99,16 @@ describe("bubble pages", () => {
     const page = bubblePage({
       noteId: "confirm:app1",
       note: handoffNote(row, o),
-      application: { id: "app1", title: "Backend Engineer", company: "Acme", url: "https://jobs.acme.com/1", answers: [{ question: "Email", answer: "me@x.com" }] },
+      application: {
+        id: "app1",
+        title: "Backend Engineer",
+        company: "Acme",
+        url: "https://jobs.acme.com/1",
+        answers: [{ question: "Email", answer: "me@x.com" }],
+        reason: null,
+        kind: "confirm",
+        screenshots: ["02-site-after-submit.png"],
+      },
       appUrl: o.appUrl,
     });
     expect(page).toContain("<h1>Did it go through?</h1>");
@@ -125,16 +134,30 @@ describe("bubble pages", () => {
     expect(page).not.toContain(">Bubble<");
   });
 
-  it("any other note: its text, status, buttons and links", () => {
+  it("captcha: what happened, the screenshots and the live view here; the in-bubble open isn't offered again", () => {
     const note = handoffNote(
       { id: "app2", title: "Engineer", company: "Initech", handoff: { kind: "captcha", url: "https://x.io", note: "A captcha", state: "waiting", at: "" } },
       o,
     )!;
-    const page = bubblePage({ noteId: note.id, note: { ...note, status: "Opening…" }, appUrl: o.appUrl });
-    expect(page).toContain("<h1>Initech: solve a captcha</h1>");
+    const page = bubblePage({
+      noteId: note.id,
+      note: { ...note, status: "Opening…" },
+      application: { id: "app2", title: "Engineer", company: "Initech", url: "https://x.io", answers: [], reason: "Ashby showed a captcha", kind: "captcha", screenshots: ["02-site-captcha-on-submit.png", "01-site-review.png"] },
+      appUrl: o.appUrl,
+    });
+    expect(page).toContain("<h1>Solve a captcha</h1>");
+    expect(page).toContain("Ashby showed a captcha");
     expect(page).toContain('<p class="status">Opening…</p>');
-    expect(sends(page)).toEqual([{ do: "handoff", note: "captcha:app2", application: "app2" }]);
-    expect(page).toContain('<a class="button" href="http://jf.local/applications/app2">Details</a>');
+    expect(page).toContain('<a class="button primary" href="/phone/live/app2">Open it here</a>');
+    expect(page).toContain('src="/phone/shot/app2/02-site-captcha-on-submit.png"');
+    expect(sends(page)).toEqual([{ do: "submitted", note: "captcha:app2", application: "app2" }]);
+  });
+
+  it("any other note: its text, status, buttons and links", () => {
+    const page = bubblePage({ noteId: "test:t1", note: { id: "test:t1", channel: "news", title: "Hello", body: "Hi", actions: [{ label: "Open", open: { url: "http://jf.local/x" } }], status: "Read" }, appUrl: o.appUrl });
+    expect(page).toContain("<h1>Hello</h1>");
+    expect(page).toContain('<p class="status">Read</p>');
+    expect(page).toContain('<a class="button" href="http://jf.local/x">Open</a>');
   });
 
   it("a note that's gone: done at once", () => {

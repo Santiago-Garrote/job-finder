@@ -7,8 +7,38 @@ import type { HandoffRow, NoteSources, QuestionRow } from "./notes.ts";
 import type { ServerFrame } from "./protocol.ts";
 import { startPhoneServer, type PhoneServer } from "./server.ts";
 import type { PhoneBackend } from "./store.ts";
+import { mkdtempSync, writeFileSync as writeFileSyncNode } from "node:fs";
 
 /** The database as the phone server sees it, in memory. */
+const shotFile = (() => {
+  const dir = mkdtempSync(path.join(tmpdir(), "jf-shot-"));
+  const file = path.join(dir, "01-site-captcha.png");
+  writeFileSyncNode(file, "PNG");
+  return file;
+})();
+
+/** A browser tab as the live view drives it: what it was asked to do, and frames on demand. */
+function fakeTab() {
+  const did: string[] = [];
+  let onFrame: ((f: unknown) => void) | null = null;
+  const cdp = {
+    on: (_: string, f: (f: unknown) => void) => (onFrame = f),
+    send: async (method: string) => {
+      did.push(method);
+      if (method === "Page.startScreencast") setTimeout(() => onFrame?.({ data: "AAAA", sessionId: 1, metadata: { deviceWidth: 1000, deviceHeight: 800 } }), 10);
+      return {};
+    },
+    detach: async () => {},
+  };
+  const page = {
+    context: () => ({ newCDPSession: async () => cdp }),
+    mouse: { click: async (x: number, y: number) => void did.push(`click ${x},${y}`), wheel: async (_: number, dy: number) => void did.push(`wheel ${dy}`) },
+    keyboard: { insertText: async (t: string) => void did.push(`type ${t}`), press: async (k: string) => void did.push(`key ${k}`) },
+    goBack: async () => null,
+  };
+  return { page, did };
+}
+
 function fakeBackend() {
   const sources: NoteSources = { questions: [], handoffs: [], news: [] };
   const devices = new Map<string, { id: string; name: string }>();
@@ -16,6 +46,7 @@ function fakeBackend() {
   const touched: string[] = [];
   const settle = (id: string) => (sources.handoffs = sources.handoffs.filter((h) => h.id !== id));
   const answers: string[] = [];
+  const live = { windows: new Map<string, { page: () => never; close: () => Promise<void> }>(), opened: [] as string[] };
   const backend: PhoneBackend = {
     sources: async () => structuredClone(sources),
     question: async (id) => {
@@ -26,7 +57,30 @@ function fakeBackend() {
       id === "q2" ? { answer: null, reason: "Only you can record a video." } : { answer: "I built <APIs> at Acme.", basis: "Acme experience" },
     application: async (id) => {
       const a = sources.handoffs.find((x) => x.id === id);
-      return a ? { id, title: a.title, company: a.company, url: a.handoff.url, answers: [{ question: "Email", answer: "me@example.com" }] } : null;
+      return a
+        ? {
+            id,
+            title: a.title,
+            company: a.company,
+            url: a.handoff.url,
+            answers: [{ question: "Email", answer: "me@example.com" }],
+            reason: "The site showed a captcha",
+            kind: a.handoff.kind,
+            screenshots: ["01-site-captcha.png"],
+          }
+        : null;
+    },
+    shot: async (id, file) => (sources.handoffs.some((h) => h.id === id) && file === "01-site-captcha.png" ? shotFile : null),
+    live: {
+      window: (id) => live.windows.get(id),
+      open: async (id) => {
+        live.opened.push(id);
+        return sources.handoffs.some((h) => h.id === id);
+      },
+      waiting: async (id) => {
+        const h = sources.handoffs.find((x) => x.id === id);
+        return h ? { title: h.title, company: h.company, kind: h.handoff.kind } : null;
+      },
     },
     ops: {
       answer: async (id, value) => {
@@ -60,7 +114,7 @@ function fakeBackend() {
     touch: async (id) => void touched.push(id),
     prune: async () => {},
   };
-  return { backend, sources, devices, touched, answers };
+  return { backend, sources, devices, touched, answers, live };
 }
 
 const question = (id: string, text = "Willing to relocate?"): QuestionRow => ({
@@ -394,6 +448,73 @@ describe("bubbles", () => {
     expect(await b.next()).toContain("Unknown action");
     expect(s.answers).toEqual([]);
     b.ws.close();
+  });
+
+  it("captcha: the bubble shows what happened and the screenshot, served signed in, and opens the live view here", async () => {
+    const s = await bubbleServer();
+    s.sources.handoffs.push({ ...confirmRow("app1"), id: "11111111-1111-1111-1111-111111111111", handoff: { ...confirmRow("app1").handoff, kind: "captcha" } });
+    const id = "11111111-1111-1111-1111-111111111111";
+    const body = await (await s.page(`captcha:${id}`)).text();
+    expect(body).toContain("Solve a captcha");
+    expect(body).toContain("The site showed a captcha");
+    expect(body).toContain(`href="/phone/live/${id}"`);
+    expect(body).toContain(`src="/phone/shot/${id}/01-site-captcha.png"`);
+    const shot = await fetch(`${s.base}/phone/shot/${id}/01-site-captcha.png`, { headers: { cookie: "jf_phone=tok-secret" } });
+    expect(shot.status).toBe(200);
+    expect(shot.headers.get("content-type")).toBe("image/png");
+    expect((await fetch(`${s.base}/phone/shot/${id}/01-site-captcha.png`)).status).toBe(401);
+    expect((await fetch(`${s.base}/phone/shot/${id}/..%2Fsecret.png`, { headers: { cookie: "jf_phone=tok-secret" } })).status).toBe(404);
+    const live = await (await fetch(`${s.base}/phone/live/${id}`, { headers: { cookie: "jf_phone=tok-secret" } })).text();
+    expect(live).toContain("Solve the captcha");
+    expect(live).toContain(`data-socket="/phone/live/${id}/ws"`);
+  });
+
+  it("live view: asks for the window, streams its frames, and plays taps, scrolls and typing on it", async () => {
+    const s = await bubbleServer();
+    const id = "22222222-2222-2222-2222-222222222222";
+    s.sources.handoffs.push({ ...confirmRow("x"), id, handoff: { ...confirmRow("x").handoff, kind: "captcha" } });
+    await expect(
+      new Promise((resolve, reject) => {
+        const ws = new WebSocket(`ws://127.0.0.1:${s.port}/phone/live/${id}/ws`);
+        ws.once("unexpected-response", (_req, res) => resolve(res.statusCode));
+        ws.once("open", () => reject(new Error("opened without the token")));
+      }),
+    ).resolves.toBe(401);
+
+    const ws = new WebSocket(`ws://127.0.0.1:${s.port}/phone/live/${id}/ws`, { headers: { cookie: "jf_phone=tok-secret" } });
+    const got: { t: string; w?: number }[] = [];
+    const next = (t: string) =>
+      new Promise<{ t: string; w?: number }>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error(`no ${t}; got ${JSON.stringify(got)}`)), 4000);
+        const look = () => {
+          const m = got.find((x) => x.t === t);
+          if (m) {
+            clearTimeout(timer);
+            resolve(m);
+          } else setTimeout(look, 20);
+        };
+        look();
+      });
+    ws.on("message", (d) => got.push(JSON.parse(d.toString())));
+    await new Promise((r) => ws.once("open", r));
+    await next("opening");
+    expect(s.live.opened).toEqual([id]);
+    // The worker opens the window: frames start.
+    const tab = fakeTab();
+    s.live.windows.set(id, { page: () => tab.page as never, close: async () => void s.live.windows.delete(id) });
+    expect(await next("frame")).toMatchObject({ t: "frame", w: 1000 });
+    ws.send(JSON.stringify({ t: "tap", x: 0.5, y: 0.25 }));
+    ws.send(JSON.stringify({ t: "scroll", dy: 300 }));
+    ws.send(JSON.stringify({ t: "text", text: "hello" }));
+    ws.send(JSON.stringify({ t: "key", key: "Enter" }));
+    ws.send(JSON.stringify({ t: "key", key: "rm -rf" }));
+    await new Promise((r) => setTimeout(r, 200));
+    expect(tab.did.filter((d) => !d.startsWith("Page."))).toEqual(["click 500,200", "wheel 300", "type hello", "key Enter"]);
+    // Sent: the window closes and it's no longer waiting.
+    s.live.windows.delete(id);
+    s.sources.handoffs = [];
+    expect(await next("done")).toEqual({ t: "done" });
+    ws.close();
   });
 
   it("confirm: the page has what was sent and both buttons; It went through settles it", async () => {

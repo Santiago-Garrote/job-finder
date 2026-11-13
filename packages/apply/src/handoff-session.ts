@@ -20,6 +20,17 @@ const HANDOFF_TIMEOUT_MS = 2 * 3_600_000;
 export type HandoffEnd = "sent" | "closed" | "timeout";
 
 /**
+ * Handoff windows open right now, by application: the tab you'd be looking at (the newest
+ * one still open) and a way to close the window. The phone's live view (@jf/phone live.ts)
+ * shows and drives it from the same process.
+ */
+export interface OpenHandoff {
+  page(): Page | undefined;
+  close(): Promise<void>;
+}
+export const openHandoffs = new Map<string, OpenHandoff>();
+
+/**
  * Your turn on a stopped application, in a visible window:
  * - captcha / finish: the form is filled again up to the final submit (earlier steps
  *   save for real); you solve the captcha or the step it couldn't, and submit
@@ -52,6 +63,10 @@ export async function runHandoff(db: Db, applicationId: string, opts: { llm: Llm
   await setHandoff({ state: "open" });
   const { log } = opts;
   let end: HandoffEnd = "closed";
+  openHandoffs.set(applicationId, {
+    page: () => context.pages().filter((pg) => !pg.isClosed()).at(-1),
+    close: () => context.close().catch(() => {}),
+  });
   try {
     const page = context.pages()[0] ?? (await context.newPage());
     await page.goto(h.url, { waitUntil: "domcontentloaded" });
@@ -59,6 +74,7 @@ export async function runHandoff(db: Db, applicationId: string, opts: { llm: Llm
     log(`  handoff window open (${h.kind}); waiting for you`);
     end = await waitForYou(context, onLinkedIn ? undefined : () => saveSiteSessions(context));
   } finally {
+    openHandoffs.delete(applicationId);
     await context.close().catch(() => {});
   }
 

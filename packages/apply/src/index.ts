@@ -10,5 +10,6 @@ export { clearSessionInfo, readSessionInfo, type SessionInfo } from "./browser.t
 export type { EasyApplyOutcome } from "./easy-apply.ts";
 export { applicationDir, DOCUMENT_PREFIX, documentsDir, storageDir } from "./storage.ts";
 export { handoffFor } from "./handoff.ts";
-export { runHandoff, type HandoffEnd } from "./handoff-session.ts";
+export { openHandoffs, runHandoff, type HandoffEnd, type OpenHandoff } from "./handoff-session.ts";
 export { openSitesBrowser, saveSiteSessions } from "./browser.ts";
+export type { BrowserContext, CDPSession, Page as BrowserPage } from "playwright";

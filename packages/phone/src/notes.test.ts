@@ -61,18 +61,18 @@ describe("handoff notes", () => {
     ]);
   });
 
-  it("captcha, account, finish: open it on the computer, and say so once asked", () => {
+  it("captcha, account, finish: done on the phone, in the bubble (never the web app); say so once its window opens", () => {
     for (const kind of ["captcha", "account", "finish"] as const) {
       const n = handoffNote(handoff(kind), o)!;
       expect(n.id).toBe(`${kind}:app1`);
-      expect(n.actions[0]).toEqual({ label: "Open on the computer", send: { do: "handoff", note: `${kind}:app1`, application: "app1" } });
+      expect(n).toMatchObject({ tap: "bubble", bubble: { href: `/phone/bubble/${kind}:app1` } });
+      expect(n.actions).toEqual([
+        { label: "Do it here", open: "bubble" },
+        { label: "I applied myself", send: { do: "submitted", note: `${kind}:app1`, application: "app1" } },
+      ]);
     }
-    const asked = handoffNote(handoff("captcha", { state: "requested" }), o)!;
-    expect(asked.status).toBe("Opening on the computer…");
-    expect(asked.actions.map((a) => a.label)).toEqual(["Details"]);
-    // No bubble until the phone can show the worker's browser (phase 4).
-    expect(asked).toMatchObject({ tap: { url: "http://jf.local/applications/app1" } });
-    expect(asked.bubble).toBeUndefined();
+    expect(handoffNote(handoff("captcha", { state: "requested" }), o)!.status).toBe("Opening its window…");
+    expect(handoffNote(handoff("captcha", { state: "open" }), o)!.status).toBe("Its window is open");
   });
 
   it("manual: open the site, then say it's done", () => {

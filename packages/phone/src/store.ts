@@ -3,7 +3,8 @@
  * changes (the same functions the web app's buttons call), and paired devices. The
  * server only talks to this interface, so tests run it on a fake.
  */
-import { answerPendingQuestion, draftPendingAnswer, type DraftAnswer } from "@jf/apply";
+import path from "node:path";
+import { answerPendingQuestion, applicationDir, draftPendingAnswer, openHandoffs, type DraftAnswer } from "@jf/apply";
 import {
   application,
   confirmSubmitted,
@@ -24,6 +25,7 @@ import {
 } from "@jf/db";
 import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
 import type { PhoneOps } from "./actions.ts";
+import type { LiveBackend } from "./live.ts";
 import type { ApplicationDetail, QuestionDetail } from "./bubble.ts";
 import { renderNotes, type NoteSources, type RenderOptions } from "./notes.ts";
 import type { Note } from "./protocol.ts";
@@ -35,8 +37,12 @@ export interface PhoneBackend {
   question(id: string): Promise<QuestionDetail | null>;
   /** The AI's answer to a question, for you to check in its bubble; nothing is saved. */
   draft(questionId: string): Promise<DraftAnswer>;
-  /** An application as its bubble shows it: the job and what was sent. */
+  /** An application as its bubble shows it: the job, what was sent, what stopped it. */
   application(id: string): Promise<ApplicationDetail | null>;
+  /** A screenshot's file on disk, for /phone/shot; null when it isn't one of the application's. */
+  shot(applicationId: string, file: string): Promise<string | null>;
+  /** The live view of a stopped application's window (live.ts). */
+  live: LiveBackend;
   /** A pairing code → a new device and its token, or null. */
   pair(code: string, name: string): Promise<{ id: string; token: string } | null>;
   /** The device a token belongs to; null once it's removed. */
@@ -109,7 +115,16 @@ export async function loadQuestion(db: Db, id: string): Promise<QuestionDetail |
 
 export async function loadApplication(db: Db, id: string): Promise<ApplicationDetail | null> {
   const [a] = await db
-    .select({ id: application.id, title: job.title, company: job.company, url: job.url, answers: application.answers, handoff: application.handoff })
+    .select({
+      id: application.id,
+      title: job.title,
+      company: job.company,
+      url: job.url,
+      answers: application.answers,
+      handoff: application.handoff,
+      error: application.error,
+      artifacts: application.artifacts,
+    })
     .from(application)
     .innerJoin(job, eq(job.id, application.jobId))
     .where(eq(application.id, id));
@@ -120,7 +135,25 @@ export async function loadApplication(db: Db, id: string): Promise<ApplicationDe
     company: a.company,
     url: a.handoff?.url ?? a.url,
     answers: (a.answers ?? []).map(({ question, answer }) => ({ question, answer })),
+    reason: a.error,
+    kind: a.handoff?.kind ?? null,
+    screenshots: [...(a.artifacts?.screenshots ?? [])].reverse(),
   };
+}
+
+const UUID = /^[0-9a-f-]{36}$/;
+const SHOT = /^[\w .-]+\.png$/;
+
+/** Whether a stopped application still waits for you in its window, and what for. */
+async function waitingHandoff(db: Db, id: string) {
+  if (!UUID.test(id)) return null;
+  const [a] = await db
+    .select({ title: job.title, company: job.company, handoff: application.handoff, status: application.status })
+    .from(application)
+    .innerJoin(job, eq(job.id, application.jobId))
+    .where(eq(application.id, id));
+  if (!a?.handoff || a.handoff.state === "done" || !["needs_attention", "external"].includes(a.status)) return null;
+  return { title: a.title, company: a.company, kind: a.handoff.kind };
 }
 
 /** Every note that should be on the phone now. */
@@ -136,6 +169,16 @@ export function dbBackend(db: Db, llm?: PhoneLlm): PhoneBackend {
     sources: () => loadNoteSources(db),
     question: (id) => loadQuestion(db, id),
     application: (id) => loadApplication(db, id),
+    shot: async (id, file) => {
+      if (!UUID.test(id) || !SHOT.test(file) || file.includes("..")) return null;
+      const [a] = await db.select({ artifacts: application.artifacts }).from(application).where(eq(application.id, id));
+      return a?.artifacts?.screenshots?.includes(file) ? path.join(await applicationDir(id), file) : null;
+    },
+    live: {
+      window: (id) => openHandoffs.get(id),
+      open: async (id) => (await waitingHandoff(db, id)) !== null && (openHandoffs.has(id) || (await requestHandoff(db, id))),
+      waiting: (id) => waitingHandoff(db, id),
+    },
     draft: async (id) => {
       if (!llm) throw new Error("The phone server has no AI set up.");
       return draftPendingAnswer(db, await llm(), id);

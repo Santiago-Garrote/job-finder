@@ -33,7 +33,7 @@ export function PipelineCard({ p }: { p: Pipeline }) {
     { name: "New matches", does: "Matches at or above the search's minimum, not queued yet; they join the queue within half an hour", count: p.toQueue, blocked: off },
     {
       name: "Queued to apply",
-      does: `Waiting their turn, best match first. Tailors the CV and applies a few minutes apart: LinkedIn up to ${cap}/day (${p.today} today), elsewhere up to ${otherCap}/day (${p.todayOther} today)${p.settings.dryRun ? "; dry run: nothing is sent" : ""}`,
+      does: `Waiting their turn, best match first. Tailors the CV and applies a few minutes apart: two lanes side by side: LinkedIn up to ${cap}/day (${p.today} today), company sites and email up to ${otherCap}/day (${p.todayOther} today)${p.settings.dryRun ? "; dry run: nothing is sent" : ""}`,
       count: p.queued,
       blocked: off,
       href: "/applications?tab=queued",

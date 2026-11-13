@@ -39,6 +39,11 @@ export function sitesProfileDir(): string {
   return path.join(storageDir(), "browser", "sites");
 }
 
+/** The company-site lane's own browser profile: never logged into LinkedIn, free while a handoff window is open. */
+export function siteRunProfileDir(): string {
+  return path.join(storageDir(), "browser", "site-runs");
+}
+
 /** Cookies from sign-ins on company sites, loaded into every automatic run. */
 export function siteSessionsPath(): string {
   return path.join(storageDir(), "browser", "site-sessions.json");

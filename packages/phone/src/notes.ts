@@ -139,14 +139,15 @@ export function handoffNote(a: HandoffRow, o: RenderOptions): Note | null {
     case "account":
     case "finish": {
       const title = { captcha: "solve a captcha", account: `sign in once${host ? ` on ${host}` : ""}`, finish: "finish this one" }[h.kind];
-      // Until the phone can show the worker's browser (phase 4), it's opened on the computer.
+      // The bubble has what happened, the screenshots, and the window itself (live.ts): solved on the phone.
       const waiting = h.state === "waiting";
       return {
         ...base,
+        ...withBubble(base.id),
         title: `${a.company}: ${title}`,
         body: cut(`${a.title}${h.note ? `: ${h.note}` : ""}`, 300),
-        actions: [...(waiting ? [{ label: "Open on the computer", send: app("handoff") }] : []), { label: "Details", open: { url: page } }],
-        ...(waiting ? {} : { status: h.state === "open" ? "Open on the computer" : "Opening on the computer…" }),
+        actions: [{ label: "Do it here", open: "bubble" }, { label: "I applied myself", send: app("submitted") }],
+        ...(waiting ? {} : { status: h.state === "open" ? "Its window is open" : "Opening its window…" }),
       };
     }
   }

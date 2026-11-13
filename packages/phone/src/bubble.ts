@@ -13,6 +13,7 @@
 import { createRequire } from "node:module";
 import { answerSend, applicationSend, choicesOf, hostOf, type QuestionRow } from "./notes.ts";
 import type { DraftAnswer } from "@jf/apply";
+import { LIVE_CSS, LIVE_JS, livePath } from "./live.ts";
 import type { Note, NoteAction } from "./protocol.ts";
 
 /** HTML that's safe as is: built by `html`, or trusted with `raw`. */
@@ -58,6 +59,24 @@ export interface ApplicationDetail {
   /** Where it was sent. */
   url: string | null;
   answers: { question: string; answer: string }[];
+  /** What stopped it, as the application page says. */
+  reason: string | null;
+  /** The handoff waiting for you (captcha, finish, account…), if any. */
+  kind: string | null;
+  /** Screenshots taken along the way (file names), last first. */
+  screenshots: string[];
+}
+
+/** A screenshot of an application, served by the phone server (signed in like the page). */
+export const shotPath = (applicationId: string, file: string) => `/phone/shot/${applicationId}/${encodeURIComponent(file)}`;
+
+/** The last screenshots, newest first: tap one for full size. */
+function shots(a: ApplicationDetail, n = 3) {
+  if (!a.screenshots.length) return null;
+  const label = (f: string) => f.replace(/^\d+-(site-)?|\.png$/g, "").replace(/-/g, " ");
+  return html`<section><h2>What the page showed</h2><div class="shots">${a.screenshots.slice(0, n).map(
+    (f) => html`<a href="${shotPath(a.id, f)}"><img src="${shotPath(a.id, f)}" alt="${label(f)}" loading="lazy"><span>${label(f)}</span></a>`,
+  )}</div></section>`;
 }
 
 export interface BubbleView {
@@ -159,6 +178,7 @@ ${actForm(applicationSend("confirm", "confirm", a.id), "It went through", { prim
 ${actForm(applicationSend("confirm", "retry", a.id), "It didn't")}
 </div>
 ${error}
+${shots(a, 1)}
 ${
   a.answers.length
     ? html`<details><summary>What was sent (${plural(a.answers.length, "field")})</summary><dl>${a.answers.map(
@@ -166,6 +186,32 @@ ${
       )}</dl></details>`
     : null
 }
+${foot(`${appUrl}/applications/${a.id}`)}`;
+}
+
+const HANDOFF_TITLE: Record<string, string> = {
+  captcha: "Solve a captcha",
+  account: "Sign in once",
+  finish: "Finish this one",
+};
+const HANDOFF_WHAT: Record<string, string> = {
+  captcha: "The site showed a captcha, so it wasn't sent. Open its window here and solve it; it's filled in again first, and you submit.",
+  account: "The site wants an account. Open it here and sign in (or sign up) once; the session is kept and the application runs again by itself.",
+  finish: "It got stuck on a step it couldn't do. Open the window here: it's filled in as far as it got, you do the rest and submit.",
+};
+
+/** A stopped application that needs you in its window: what happened, the screenshots, and the window itself, here. */
+function handoffContent(note: Note, a: ApplicationDetail, appUrl: string) {
+  const kind = a.kind ?? "finish";
+  return html`<p class="eyebrow">${a.company}</p>
+<h1>${HANDOFF_TITLE[kind] ?? "Your turn"}</h1>
+<p><strong>${a.title}</strong>. ${HANDOFF_WHAT[kind] ?? ""}</p>
+${a.reason ? html`<p class="muted">${a.reason}</p>` : null}
+${status(note)}
+<p><a class="button primary" href="${livePath(a.id)}">Open it here</a></p>
+<div class="row">${actForm(applicationSend(kind, "submitted", a.id), "I applied myself")}</div>
+${error}
+${shots(a)}
 ${foot(`${appUrl}/applications/${a.id}`)}`;
 }
 
@@ -197,7 +243,9 @@ function page(v: BubbleView, oob = false) {
       ? questionContent(n, v.question, v.appUrl, v.draft)
       : n.id.startsWith("confirm:") && v.application
         ? confirmContent(n, v.application, v.appUrl)
-        : noteContent(n, v.appUrl);
+        : /^(captcha|account|finish):/.test(n.id) && v.application
+          ? handoffContent(n, v.application, v.appUrl)
+          : noteContent(n, v.appUrl);
   return html`<div id="page"${swap}>${content}</div>`;
 }
 
@@ -318,6 +366,9 @@ dt { font-size: .8125rem; color: var(--muted); }
 dd { margin: 0 0 12px; }
 .foot { margin: 24px 0 0; padding-top: 16px; border-top: 1px solid var(--line); font-size: .9375rem; }
 .foot a { display: inline-flex; align-items: center; min-height: 48px; }
+.shots { display: grid; gap: 8px; margin: 0 0 16px; }
+.shots a { display: grid; gap: 4px; font-weight: 400; font-size: .8125rem; color: var(--muted); text-decoration: none; }
+.shots img { width: 100%; border: 1px solid var(--line); border-radius: 12px; }
 `;
 
 /** The page's script: no double sends, a form usable again after an error, and closing once done. */
@@ -360,4 +411,6 @@ export const staticFiles: Record<string, { type: string; file?: string; body?: s
   "ws.js": { type: "text/javascript; charset=utf-8", file: require.resolve("htmx-ext-ws/dist/ws.min.js") },
   "bubble.css": { type: "text/css; charset=utf-8", body: CSS },
   "bubble.js": { type: "text/javascript; charset=utf-8", body: JS },
+  "live.css": { type: "text/css; charset=utf-8", body: LIVE_CSS },
+  "live.js": { type: "text/javascript; charset=utf-8", body: LIVE_JS },
 };

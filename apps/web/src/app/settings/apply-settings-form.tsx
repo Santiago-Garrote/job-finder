@@ -84,7 +84,7 @@ export function ApplySettingsForm({
             type="number"
             min={1}
             max={50}
-            hint="Dry runs count too. Fewer is safer for your account."
+            hint="Every use of your account counts: Easy Apply, and finding where a company-site posting's Apply leads. Dry runs too. Fewer is safer."
             value={String(cap)}
             onChange={(n) => set({ dailyCap: { ...v.dailyCap, linkedin: Math.max(1, Math.min(50, Number(n) || 1)) } })}
           />
@@ -108,11 +108,12 @@ export function ApplySettingsForm({
 
         <div className="grid gap-4 border-t pt-6">
           <div className="grid gap-0.5 text-sm">
-            <span className="font-medium">Outside LinkedIn</span>
+            <span className="font-medium">Company sites and email</span>
             <span className="text-xs text-muted-foreground">
-              Jobs from other searches (Hacker News, We Work Remotely, Greenhouse, Lever, Ashby) with auto-apply on. The AI reads each
-              posting for how to apply: an application page is filled like LinkedIn&apos;s company sites (following Dry run above); an
-              &quot;email us&quot; posting gets an email written from your profile with your tailored CV attached, sent from your Gmail.
+              A second lane, running alongside LinkedIn&apos;s in its own browser that never logs into LinkedIn. It fills company
+              application pages (LinkedIn postings whose Apply leads off LinkedIn, once the LinkedIn lane has found where) and jobs
+              from other searches (Hacker News, We Work Remotely, Greenhouse, Lever, Ashby): the AI reads each posting for how to
+              apply, then fills its page (following Dry run above) or emails your application from your Gmail with your tailored CV.
             </span>
           </div>
           <Toggle
@@ -122,13 +123,13 @@ export function ApplySettingsForm({
             onChange={(dryRun) => set({ email: { ...v.email, dryRun } })}
           />
           <TextField
-            label="Applications per day outside LinkedIn"
+            label="Company sites and emails per day"
             type="number"
             min={1}
-            max={50}
-            hint="Company sites and emails together. Dry runs count too."
+            max={100}
+            hint="This lane's limit; it shares no account, so it can be higher than LinkedIn's. Dry runs count too."
             value={String(v.dailyCap.other ?? 10)}
-            onChange={(n) => set({ dailyCap: { ...v.dailyCap, other: Math.max(1, Math.min(50, Number(n) || 1)) } })}
+            onChange={(n) => set({ dailyCap: { ...v.dailyCap, other: Math.max(1, Math.min(100, Number(n) || 1)) } })}
           />
         </div>
 

@@ -1,7 +1,7 @@
 import { readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { chromium, type BrowserContext } from "playwright";
-import { linkedInProfileDir, siteSessionsPath, sitesProfileDir } from "./storage.ts";
+import { linkedInProfileDir, siteRunProfileDir, siteSessionsPath, sitesProfileDir } from "./storage.ts";
 
 /**
  * A persistent Chromium profile, so the LinkedIn login survives between runs the way
@@ -20,6 +20,25 @@ export async function openLinkedInBrowser(opts: { headless: boolean }): Promise<
     if (/ProcessSingleton|profile.*in use|SingletonLock/i.test(message)) {
       throw new Error("The LinkedIn browser is already open (another application or the login window). Close it and retry.");
     }
+    throw e;
+  }
+}
+
+/**
+ * The company-site lane's browser: applications on company sites and outside LinkedIn,
+ * alongside LinkedIn's. Its own profile, never logged into LinkedIn; the sign-ins you made
+ * in handoff windows are loaded into it (loadSiteSessions).
+ */
+export async function openSiteRunBrowser(opts: { headless: boolean }): Promise<BrowserContext> {
+  try {
+    return await chromium.launchPersistentContext(siteRunProfileDir(), {
+      headless: opts.headless,
+      viewport: { width: 1280, height: 900 },
+      args: ["--disable-blink-features=AutomationControlled"],
+    });
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    if (/ProcessSingleton|profile.*in use|SingletonLock/i.test(message)) throw new Error("The company-site browser is already in use by another application.");
     throw e;
   }
 }

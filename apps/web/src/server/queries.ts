@@ -154,7 +154,7 @@ export async function loadPipeline() {
       .from(sql`(select 1) as one`),
     getApplySettings(db),
     attemptsToday(db, "linkedin"),
-    attemptsToday(db, "other"),
+    attemptsToday(db, "sites"),
   ]);
   return { ...row!, settings, today, todayOther };
 }

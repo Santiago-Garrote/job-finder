@@ -59,9 +59,6 @@ const notify = createWorkerNotifier(db, log);
 let stopping = false;
 let analysisPausedUntil = 0;
 let nextDescribeAt = 0;
-/** Next automatic application (random gap); next application of any kind (at least a minute apart). */
-let nextApplyAt = 0;
-let nextAnyApplyAt = 0;
 let nextGhostCheck = 0;
 /** Next Freelancer.com project to judge: a minute after a skip, 10–30 minutes after a bid. */
 let nextBidAt = 0;
@@ -100,8 +97,10 @@ async function tick(): Promise<boolean> {
     busy ||= r.analyzed + r.failed > 0;
   }
 
-  if (!stopping) await applyNext(llm);
-  if (!stopping) await bidNext(llm);
+  if (!stopping) {
+    await refillQueue();
+    startLanes(llm);
+  }
   // Tell you about new handoffs and replies (after applying, so a stop is told right away).
   await notify.announce().catch((e) => log(`notify failed: ${e instanceof Error ? e.message : e}`));
   await notify.summary().catch((e) => log(`daily summary failed: ${e instanceof Error ? e.message : e}`));
@@ -118,73 +117,111 @@ async function tick(): Promise<boolean> {
 }
 
 /**
- * Send one application if one is due. Applications you asked to run again (answered
- * their questions, "Queue again") start right away, even with auto-apply off. The rest
- * need auto-apply on and the random gap since the last one. Either way: today's cap for
- * its kind not reached (LinkedIn's, or the one for company sites and emails outside it),
- * LinkedIn logged in for LinkedIn jobs, and at least a minute since the previous one. A
- * full or logged-out LinkedIn doesn't hold up the others.
+ * The two application lanes, side by side (each its own browser, one application at a
+ * time): "linkedin" uses your LinkedIn account (Easy Apply, or finding where a posting's
+ * Apply leads, then handing it over), "sites" fills company pages and sends email
+ * applications. Each has its own daily limit and pace; a full or logged-out LinkedIn
+ * doesn't hold up the other.
  */
-async function applyNext(llm: ReturnType<typeof buildRouter>): Promise<void> {
-  if (Date.now() < nextAnyApplyAt) return;
+type Lane = "linkedin" | "sites";
+const lanes: Record<Lane, { running: Promise<void> | null; nextAt: number; nextAutoAt: number }> = {
+  linkedin: { running: null, nextAt: 0, nextAutoAt: 0 },
+  sites: { running: null, nextAt: 0, nextAutoAt: 0 },
+};
+let bidding: Promise<void> | null = null;
+
+/** Start each lane (and the bids) that's idle; they run in the background while the loop goes on. */
+function startLanes(llm: ReturnType<typeof buildRouter>) {
+  for (const lane of ["linkedin", "sites"] as const) {
+    if (lanes[lane].running || stopping) continue;
+    lanes[lane].running = applyNext(lane, llm)
+      .catch((e) => log(`${lane} lane failed: ${e instanceof Error ? e.message : String(e)}`, { level: "error" }))
+      .finally(() => (lanes[lane].running = null));
+  }
+  if (!bidding && !stopping) {
+    bidding = bidNext(llm)
+      .catch((e) => log(`bids failed: ${e instanceof Error ? e.message : String(e)}`, { level: "error" }))
+      .finally(() => (bidding = null));
+  }
+}
+
+/** What's still running, for a clean stop. */
+const inFlight = () => [lanes.linkedin.running, lanes.sites.running, bidding].filter((p): p is Promise<void> => !!p);
+
+/** Stopped applications back in the queue, and new matches into it (once per loop, for both lanes). */
+async function refillQueue() {
   const settings = await getApplySettings(db);
-  const autoDue = settings.enabled && Date.now() >= nextApplyAt;
-  if (settings.enabled) {
-    const again = await requeueStopped(db, { dryRun: settings.dryRun });
-    if (again) log(`put ${again} stopped application${again === 1 ? "" : "s"} back in the queue`);
+  if (!settings.enabled) return;
+  const again = await requeueStopped(db, { dryRun: settings.dryRun, emailDryRun: settings.dryRun || settings.email.dryRun });
+  if (again) log(`put ${again} stopped application${again === 1 ? "" : "s"} back in the queue`);
+  const queued = await queueMatches(db);
+  if (queued) log(`queued ${queued} job${queued === 1 ? "" : "s"} for auto-apply`);
+}
+
+/**
+ * Send the lane's next application if one is due. Applications you asked to run again
+ * (answered their questions, "Queue again") start right away, even with auto-apply off.
+ * The rest need auto-apply on and the lane's gap since its last one: LinkedIn's random
+ * gap from Settings, a short one for company sites. Either way: the lane's daily limit not
+ * reached, LinkedIn logged in for the LinkedIn lane, and at least a minute between two.
+ */
+async function applyNext(lane: Lane, llm: ReturnType<typeof buildRouter>): Promise<void> {
+  const state = lanes[lane];
+  if (Date.now() < state.nextAt) return;
+  const settings = await getApplySettings(db);
+  const autoDue = settings.enabled && Date.now() >= state.nextAutoAt;
+  const name = lane === "linkedin" ? "LinkedIn" : "company sites and email";
+  const cap = lane === "linkedin" ? (settings.dailyCap.linkedin ?? 15) : (settings.dailyCap.other ?? 10);
+  const next = await nextQueued(db, lane, { retryOnly: !autoDue });
+  if (!next) return;
+  if (lane === "linkedin" && !(await readSessionInfo())) {
+    state.nextAt = Date.now() + 10 * 60_000;
+    log(`"${next.title}" is waiting to be applied to, but LinkedIn isn't logged in; run \`pnpm linkedin:login\``);
+    await notify.problem("LinkedIn is logged out", "Applications are waiting. Run `pnpm linkedin:login` on the machine running job-finder.");
+    return;
   }
-  if (autoDue) {
-    const queued = await queueMatches(db);
-    if (queued) log(`queued ${queued} job${queued === 1 ? "" : "s"} for auto-apply`);
-  }
-  const cap = settings.dailyCap.linkedin ?? 15;
-  const otherCap = settings.dailyCap.other ?? 10;
-  const loggedIn = !!(await readSessionInfo());
-  const linkedinFull = (await attemptsToday(db, "linkedin")) >= cap;
-  const othersFull = (await attemptsToday(db, "other")) >= otherCap;
-  const next = await nextQueued(db, { retryOnly: !autoDue, linkedin: loggedIn && !linkedinFull, others: !othersFull });
-  if (!next) {
-    // Nothing that can go now: say why, if something is waiting.
-    const waiting = await nextQueued(db, { retryOnly: !autoDue });
-    if (!waiting) return;
-    if (waiting.source === "linkedin" && !loggedIn) {
-      nextAnyApplyAt = Date.now() + 10 * 60_000;
-      log(`"${waiting.title}" is waiting to be applied to, but LinkedIn isn't logged in; run \`pnpm linkedin:login\``);
-      await notify.problem("LinkedIn is logged out", "Applications are waiting. Run `pnpm linkedin:login` on the machine running job-finder.");
-      return;
-    }
-    nextAnyApplyAt = Date.now() + 30 * 60_000;
-    const limit = waiting.source === "linkedin" ? `daily limit of ${cap}` : `daily limit of ${otherCap} outside LinkedIn`;
-    log(`${limit} reached; "${waiting.title}" waits until tomorrow`);
+  if ((await attemptsToday(db, lane)) >= cap) {
+    state.nextAt = Date.now() + 30 * 60_000;
+    log(`${name}: daily limit of ${cap} reached; "${next.title}" waits until tomorrow`);
     return;
   }
 
   const about = { applicationId: next.id, jobId: next.jobId };
-  log(`applying to "${next.title}" at ${next.company}${next.retryNow ? " (you asked to run it again)" : ""}${settings.dryRun ? " (dry run)" : ""}`, about);
+  const tag = lane === "linkedin" ? "[LinkedIn]" : "[sites]";
+  log(`${tag} applying to "${next.title}" at ${next.company}${next.retryNow ? " (you asked to run it again)" : ""}${settings.dryRun ? " (dry run)" : ""}`, about);
+  let handedOver = false;
   try {
     const r = await applyToJob(db, llm, next.jobId, {
+      lane,
       dryRun: settings.dryRun,
       emailDryRun: settings.dryRun || settings.email.dryRun,
       // A visible window needs a display; the home server has none.
       headless: !settings.showBrowser || (!process.env.DISPLAY && !process.env.WAYLAND_DISPLAY),
-      log: (m) => log(`  ${m}`, about),
+      log: (m) => log(`  ${tag} ${m}`, about),
     });
+    handedOver = !!r.handedOver;
     const outcome = r.outcome.status;
-    log(`  → ${outcome}${"reason" in r.outcome ? `: ${r.outcome.reason}` : ""}`, {
-      ...about,
-      level: outcome === "submitted" || outcome === "dry_run" ? "info" : outcome === "blocked" || outcome === "logged_out" ? "error" : "warn",
-    });
+    if (handedOver) log(`  ${tag} → handed to the company-site lane`, about);
+    else
+      log(`  ${tag} → ${outcome}${"reason" in r.outcome ? `: ${r.outcome.reason}` : ""}`, {
+        ...about,
+        level: outcome === "submitted" || outcome === "dry_run" ? "info" : outcome === "blocked" || outcome === "logged_out" ? "error" : "warn",
+      });
     if (r.outcome.status === "blocked") {
       await notify.problem("LinkedIn showed a security check", "Automatic applying is off. Open LinkedIn in your browser, resolve it, then turn auto-apply on in Settings.");
     }
   } catch (e) {
-    log(`  failed: ${e instanceof Error ? e.message : String(e)}`, { ...about, level: "error" });
+    log(`  ${tag} failed: ${e instanceof Error ? e.message : String(e)}`, { ...about, level: "error" });
   }
-  nextAnyApplyAt = Date.now() + 60_000;
+  state.nextAt = Date.now() + 60_000;
   if (!next.retryNow) {
-    const gap = settings.minGapSeconds + Math.random() * Math.max(0, settings.maxGapSeconds - settings.minGapSeconds);
-    nextApplyAt = Date.now() + gap * 1000;
+    // LinkedIn: the random gap from Settings (a look-up still used your account). Company sites: share no account, so just a short pause.
+    const gap =
+      lane === "linkedin" ? settings.minGapSeconds + Math.random() * Math.max(0, settings.maxGapSeconds - settings.minGapSeconds) : 60 + Math.random() * 60;
+    state.nextAutoAt = Date.now() + gap * 1000;
   }
+  // The other lane may have new work (a handed-over posting): don't wait for the next loop.
+  if (handedOver) wake();
 }
 
 /**
@@ -302,6 +339,8 @@ async function main() {
     });
   }
   clearInterval(handoffs);
+  // Let the lanes finish the application they are on.
+  await Promise.all(inFlight());
   await stopMail();
   await stopPhone();
   log("worker stopped");
