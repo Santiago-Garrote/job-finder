@@ -55,13 +55,14 @@ export interface CompanySiteOptions {
   log: (message: string) => void;
   store: RuleStore;
   pace?: number;
+  /**
+   * Handoff: fill everything and stop before the final submit, but let earlier steps save
+   * for real. A captcha doesn't stop it: solving it is what you're there for.
+   */
+  prefill?: boolean;
 }
 
-export type CompanyFillOptions = FillOptions & {
-  llm?: LlmProvider;
-  /** Handoff: fill everything and stop before the final submit, but let earlier steps save for real. */
-  prefill?: boolean;
-};
+export type CompanyFillOptions = FillOptions & { llm?: LlmProvider };
 
 export type OpenedSite =
   | { done: EasyApplyResult; system: ApplySystem }
@@ -94,6 +95,7 @@ export async function openCompanySite(page: Page, opts: CompanySiteOptions): Pro
     uploaded: new Set(),
     held: [],
     jobId: jobIdOf(page.url()) ?? jobIdOf(opts.url),
+    prefill: opts.prefill,
   };
   const result = (outcome: SiteOutcome): EasyApplyResult => ({ outcome, answers: run.answers, screenshots: run.screenshots });
   const system = detectSystem(page.url(), await page.content().catch(() => ""));
@@ -109,7 +111,7 @@ export async function openCompanySite(page: Page, opts: CompanySiteOptions): Pro
     return { system, done: result({ status: "external", reason: `${SYSTEM_LABEL[system]} needs an account for each company; apply yourself at ${page.url()}` }) };
   }
   await dismissCookies(page);
-  const blocked = await blocker(page);
+  const blocked = await blockerFor(run);
   if (blocked) {
     await shot(run, blocked);
     return {
@@ -127,7 +129,7 @@ export async function openCompanySite(page: Page, opts: CompanySiteOptions): Pro
     done: null,
     fill: async (fill) => {
       Object.assign(run, { cvPath: fill.cvPath, dryRun: fill.dryRun, answer: fill.answer, document: fill.document, llm: fill.llm });
-      if (fill.dryRun && !fill.prefill) await holdSends(run);
+      if (fill.dryRun && !run.prefill) await holdSends(run);
       return result(await applyThrough(run, { ...opts, system, llm: fill.llm }));
     },
   };
@@ -205,7 +207,7 @@ async function genericFlow(run: SiteRun): Promise<SiteOutcome | null> {
   const seen = new Map<string, number>();
   for (let i = 0; i < 12; i++) {
     run.step++;
-    const blocked = await blocker(run.page);
+    const blocked = await blockerFor(run);
     if (blocked) return blockedOutcome(run, blocked);
     const moved = await offJob(run);
     if (moved) return moved;
@@ -240,6 +242,12 @@ async function genericFlow(run: SiteRun): Promise<SiteOutcome | null> {
     }
   }
   return null;
+}
+
+/** What stops a run here; in a handoff's refill only an account does (the captcha is yours to solve). */
+async function blockerFor(run: SiteRun) {
+  const blocked = await blocker(run.page);
+  return run.prefill && blocked === "captcha" ? null : blocked;
 }
 
 async function blockedOutcome(run: SiteRun, blocked: "captcha" | "account"): Promise<SiteOutcome> {
@@ -308,7 +316,7 @@ async function aiNavigate(
 
   for (let turn = 0; turn < 25; turn++) {
     run.step++;
-    const blocked = await blocker(run.page);
+    const blocked = await blockerFor(run);
     if (blocked) return blockedOutcome(run, blocked);
     const moved = await offJob(run);
     if (moved) return moved;

@@ -10,6 +10,7 @@ import { loadProfile } from "./apply.ts";
 import { openLinkedInBrowser, openSitesBrowser, saveSiteSessions } from "./browser.ts";
 import { openCompanySite } from "./company.ts";
 import { cvForJob } from "./cv.ts";
+import { openJob } from "./easy-apply.ts";
 import { dbRuleStore } from "./rules.ts";
 import { SITE } from "./site-form.ts";
 import { applicationDir } from "./storage.ts";
@@ -70,7 +71,7 @@ export async function runHandoff(db: Db, applicationId: string, opts: { llm: Llm
   try {
     const page = context.pages()[0] ?? (await context.newPage());
     await page.goto(h.url, { waitUntil: "domcontentloaded" });
-    if (!onLinkedIn && (h.kind === "captcha" || h.kind === "finish")) await prefill(db, page, row, opts).catch((e) => log(`  couldn't fill it in again: ${e instanceof Error ? e.message : e}`));
+    if (h.kind === "captcha" || h.kind === "finish") await prefill(db, page, row, { ...opts, onLinkedIn }).catch((e) => log(`  couldn't fill it in again: ${e instanceof Error ? e.message : e}`));
     log(`  handoff window open (${h.kind}); waiting for you`);
     end = await waitForYou(context, onLinkedIn ? undefined : () => saveSiteSessions(context));
   } finally {
@@ -93,17 +94,22 @@ export async function runHandoff(db: Db, applicationId: string, opts: { llm: Llm
   return end;
 }
 
-/** Fill the company's form again with the same answers, stopping before the final submit. */
+/**
+ * Fill the form again with the same answers (Easy Apply on LinkedIn, else the company's),
+ * leaving it open where it stopped: before the final submit, or at the step it couldn't do.
+ */
 async function prefill(
   db: Db,
   page: Page,
   row: { app: typeof application.$inferSelect; job: typeof job.$inferSelect },
-  opts: { llm: LlmProvider; log: (m: string) => void },
+  opts: { llm: LlmProvider; log: (m: string) => void; onLinkedIn: boolean },
 ) {
   const p = await loadProfile(db);
   if (!p) return;
   const dir = await applicationDir(row.app.id);
-  const opened = await openCompanySite(page, { url: page.url(), dir, log: opts.log, store: dbRuleStore(db) });
+  const opened = opts.onLinkedIn
+    ? await openJob(page, { url: page.url(), dir, log: opts.log })
+    : await openCompanySite(page, { url: page.url(), dir, log: opts.log, store: dbRuleStore(db), prefill: true });
   if (opened.done) return;
   const cv = await cvForJob(db, opts.llm, row.job, p, opts.log);
   const cvPath = path.join(dir, `${p.profile.basics.name} - CV.pdf`);

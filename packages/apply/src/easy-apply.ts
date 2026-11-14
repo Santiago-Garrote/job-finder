@@ -61,6 +61,8 @@ export interface FillOptions {
   answer: (fields: FormField[]) => Promise<Resolution[]>;
   /** A saved document for an upload question (transcripts, certificates…), or null. */
   document?: (question: string) => Promise<string | null>;
+  /** Handoff: fill it in again and leave the form open where it stops (dry run, so before Submit). */
+  prefill?: boolean;
 }
 
 export type EasyApplyOptions = OpenOptions & FillOptions;
@@ -201,7 +203,7 @@ async function fillForm(page: Page, button: Locator, opts: EasyApplyOptions, rec
     const signature = fields.map((f) => f.label).join("|") + heading;
     seen.set(signature, (seen.get(signature) ?? 0) + 1);
     if ((seen.get(signature) ?? 0) > 2) {
-      return await bail(page, dialog, await flagged(step, "The form didn't move on to the next step"));
+      return await bail(page, dialog, opts, await flagged(step, "The form didn't move on to the next step"));
     }
 
     // LinkedIn's current resume step has no file input: an "Upload resume" button opens a
@@ -227,7 +229,7 @@ async function fillForm(page: Page, button: Locator, opts: EasyApplyOptions, rec
         if (!(await card.isChecked())) await card.check({ force: true });
       } catch {
         await shot(`step-${step}-cv-upload`, dialog);
-        return await bail(page, dialog, result({ status: "needs_attention", reason: "Couldn't upload the tailored CV, so it stopped rather than send an older one." }));
+        return await bail(page, dialog, opts, result({ status: "needs_attention", reason: "Couldn't upload the tailored CV, so it stopped rather than send an older one." }));
       }
       cvUploaded = true;
       record({ question: "Resume", answer: name, source: "cv" });
@@ -254,6 +256,7 @@ async function fillForm(page: Page, button: Locator, opts: EasyApplyOptions, rec
         return await bail(
           page,
           dialog,
+          opts,
           result({
             status: "needs_attention",
             reason: `It asks you to upload: ${f.label}. Upload it once under Profile → Form answers and it'll be used here and in later applications.`,
@@ -280,6 +283,7 @@ async function fillForm(page: Page, button: Locator, opts: EasyApplyOptions, rec
         return await bail(
           page,
           dialog,
+          opts,
           result({
             status: "needs_attention",
             reason: `No truthful answer in your profile for: ${questions.map((q) => q.question).join("; ")}`,
@@ -300,7 +304,7 @@ async function fillForm(page: Page, button: Locator, opts: EasyApplyOptions, rec
           if (!(e instanceof OptionError)) throw e;
           await shot(`step-${step}-choice`, dialog);
           await writeFile(path.join(opts.dir, `form-step-${step}-choice.html`), await dialog.innerHTML().catch(() => "")).catch(() => {});
-          return await bail(page, dialog, result({ status: "needs_attention", reason: e.message }));
+          return await bail(page, dialog, opts, result({ status: "needs_attention", reason: e.message }));
         }
         // Unlabelled controls (e.g. LinkedIn's saved-resume choice) mean nothing in the review.
         if (f.label) record({ question: f.label, answer: filled, source: r.source, basis: "basis" in r ? r.basis : undefined });
@@ -317,7 +321,7 @@ async function fillForm(page: Page, button: Locator, opts: EasyApplyOptions, rec
       await shot("review", dialog);
       if (opts.dryRun) {
         opts.log("Dry run: everything is filled in; not submitting");
-        return await bail(page, dialog, result({ status: "dry_run" }));
+        return await bail(page, dialog, opts, result({ status: "dry_run" }));
       }
       opts.log("Submitting");
       await submit.click();
@@ -335,21 +339,22 @@ async function fillForm(page: Page, button: Locator, opts: EasyApplyOptions, rec
     const next = dialog.getByRole("button", { name: RE.review }).or(dialog.getByRole("button", { name: RE.next })).first();
     if (!(await next.isVisible().catch(() => false))) {
       await shot(`step-${step}-no-button`, dialog);
-      return await bail(page, dialog, result({ status: "needs_attention", reason: "Couldn't find the Next / Review button" }));
+      return await bail(page, dialog, opts, result({ status: "needs_attention", reason: "Couldn't find the Next / Review button" }));
     }
     await next.click();
     await pause(page);
 
     // Still on the same step with "required" / "invalid" messages: report those questions.
     if ((await errorQuestions(dialog)).length && (await next.isVisible().catch(() => false))) {
-      return await bail(page, dialog, await flagged(step, "LinkedIn rejected an answer"));
+      return await bail(page, dialog, opts, await flagged(step, "LinkedIn rejected an answer"));
     }
   }
-  return await bail(page, dialog, result({ status: "needs_attention", reason: "Too many steps" }));
+  return await bail(page, dialog, opts, result({ status: "needs_attention", reason: "Too many steps" }));
 }
 
-/** Close the dialog and discard the draft, so nothing half-filled is left behind. */
-async function bail(page: Page, dialog: Locator, r: EasyApplyResult): Promise<EasyApplyResult> {
+/** Close the dialog and discard the draft, so nothing half-filled is left behind; a handoff's refill leaves it open for you. */
+async function bail(page: Page, dialog: Locator, opts: { prefill?: boolean }, r: EasyApplyResult): Promise<EasyApplyResult> {
+  if (opts.prefill) return r;
   await dialog.getByRole("button", { name: RE.dismiss }).first().click().catch(() => {});
   await page.waitForTimeout(800 * pace);
   // The "discard this application?" confirmation.

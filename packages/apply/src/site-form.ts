@@ -35,6 +35,8 @@ export interface SiteRun {
   held: string[];
   /** For looking at the page after a submit it can't read (checkPage). */
   llm?: LlmProvider;
+  /** A handoff's refill (CompanySiteOptions.prefill): a captcha doesn't stop it. */
+  prefill?: boolean;
 }
 
 /** What ends a run: sent, stopped before sending (dry run), or a person has to look. */
