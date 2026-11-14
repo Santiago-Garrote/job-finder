@@ -51,6 +51,27 @@ export async function confirmSubmitted(db: Db, applicationId: string, by: "email
   return !!row;
 }
 
+/**
+ * The company wrote about it (received, viewed, rejected…), so it reached them, however it
+ * ended here: one waiting on you (a captcha you solved, a form you finished, a site you
+ * applied on yourself) or one that failed after all counts as sent. False when it already was.
+ */
+export async function sentPerEmail(db: Db, applicationId: string, at: Date): Promise<boolean> {
+  const [row] = await db
+    .update(application)
+    .set({
+      status: "submitted",
+      submittedAt: sql`coalesce(${application.submittedAt}, ${application.lastAttemptAt}, ${at.toISOString()}::timestamptz)`,
+      error: null,
+      missing: null,
+      handoff: sql`case when ${application.handoff} is null then null else ${application.handoff} || jsonb_build_object('state', 'done', 'settledBy', 'email') end`,
+    })
+    .where(and(eq(application.id, applicationId), sql`(${application.status} in ('needs_attention', 'external', 'failed') or (${application.status} = 'cancelled' and ${application.error} ilike 'Already applied%'))`))
+    .returning({ jobId: application.jobId });
+  if (row) await db.update(job).set({ status: "applied" }).where(eq(job.id, row.jobId));
+  return !!row;
+}
+
 /** Run an application again (after fixing what stopped it, or "it didn't go through"): the worker starts it within a minute. */
 export async function retryApplication(db: Db, applicationId: string) {
   await db.update(application).set({ status: "queued", error: null, retryNow: true, handoff: null }).where(eq(application.id, applicationId));

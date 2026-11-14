@@ -19,6 +19,8 @@ export interface FormField {
   options: string[];
   /** What's already filled in (LinkedIn pre-fills contact details). */
   value: string;
+  /** The most characters the field takes, when it says. */
+  maxLength?: number;
 }
 
 const CONSENT =
@@ -124,6 +126,7 @@ Rules:
 - "How many years of experience with X": add up the candidate's dated experiences that use X (rounded down to whole years). If X appears nowhere in the facts, answer "0".
 - Language proficiency: use the languages listed.
 - For choice fields, value must be exactly one of the options given. For number fields, digits only.
+- A field with maxLength takes at most that many characters: write the answer to fit (e.g. a salary as "1500 USD", not a sentence).
 - Yes/no about having a skill or degree: "Yes" only if the facts show it.
 - Open questions about the candidate's work ("Describe a project…", "Tell us about a time…", "How do you use…", "What is the most challenging…", "Do you have knowledge of…" as free text): write the answer as the candidate, in first person and in the question's language, 60–180 words. Build it only from the experiences, bullets, projects and skills above: pick the most relevant real experience, and name the company, technologies and results as the facts state them. Don't add numbers, tools, events or opinions the facts don't contain; describing how a listed technology works is fine, claiming work that isn't listed is not. Lead with professional experience when it fits, projects otherwise. Answer what is asked, confidently, from the strongest relevant facts: no disclaimers, apologies or comments on the candidate's seniority or what they haven't done (leaving something out is honest; volunteering weaknesses only hurts). value = null only when nothing in the facts relates to the question.
 - Something only the candidate can supply (a link to a video or recording, a file, references, a portfolio not in the facts): value = null.
@@ -219,7 +222,7 @@ export async function answerFields(
         facts(ctx.profile),
         "",
         "Fields to fill (JSON):",
-        JSON.stringify(rest.map((f) => ({ key: f.key, question: f.label, type: f.kind, options: f.options.length ? f.options : undefined }))),
+        JSON.stringify(rest.map((f) => ({ key: f.key, question: f.label, type: f.kind, options: f.options.length ? f.options : undefined, maxLength: f.maxLength }))),
       ].join("\n"),
       schema: AiAnswers,
       schemaName: "form_answers",
@@ -237,7 +240,43 @@ export async function answerFields(
       out.set(f.key, value ? { key: f.key, value, source: "ai", basis: a.basis } : { key: f.key, value: null, reason: `answer "${a.value}" doesn't fit the field` });
     }
   }
+  await fitLengths(fields, out, ctx);
   return fields.filter((f) => out.has(f.key)).map((f) => out.get(f.key)!);
+}
+
+const Shortened = z.object({ answers: z.array(z.object({ key: z.string(), value: z.string() })) });
+
+/**
+ * Answers longer than their field takes (a saved answer, or the model ignoring the limit):
+ * shortened by the AI, keeping the meaning. One still too long is left to you.
+ */
+async function fitLengths(fields: FormField[], out: Map<string, Resolution>, ctx: { llm: LlmProvider; step?: LlmStep }) {
+  const long = fields.filter((f) => {
+    const r = out.get(f.key);
+    return f.maxLength && !f.options.length && r?.value && r.value.length > f.maxLength;
+  });
+  if (!long.length) return;
+  const res = await ctx.llm
+    .generateObject({
+      task: "answer",
+      step: ctx.step ?? "answer-form",
+      system: "You shorten answers on a job application form so each fits its field's character limit. Keep the meaning and every fact (numbers, currency, names); drop filler words; never add anything.",
+      prompt: JSON.stringify(long.map((f) => ({ key: f.key, question: f.label, answer: out.get(f.key)!.value, maxLength: f.maxLength }))),
+      schema: Shortened,
+      schemaName: "shortened_answers",
+      maxTokens: 2000,
+    })
+    .catch(() => null);
+  for (const f of long) {
+    const r = out.get(f.key)! as Extract<Resolution, { value: string }>;
+    const short = res?.object.answers.find((a) => a.key === f.key)?.value.trim();
+    out.set(
+      f.key,
+      short && short.length <= f.maxLength!
+        ? { ...r, value: short }
+        : { key: f.key, value: null, reason: `the answer "${r.value}" is longer than the ${f.maxLength} characters the field takes` },
+    );
+  }
 }
 
 /** The country-code option ("Argentina (+54)") whose code starts `phone` ("+549…"); the longest code wins. */

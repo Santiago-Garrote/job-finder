@@ -40,7 +40,7 @@ export interface SiteRun {
 }
 
 /** What ends a run: sent, stopped before sending (dry run), or a person has to look. */
-export type SiteOutcome = Extract<EasyApplyOutcome, { status: "submitted" | "dry_run" | "needs_attention" | "external" }>;
+export type SiteOutcome = Extract<EasyApplyOutcome, { status: "submitted" | "dry_run" | "needs_attention" | "external" | "cancelled" }>;
 
 // Validation and confirmation texts on company sites, English and Spanish.
 export const SITE = {
@@ -352,7 +352,8 @@ export async function submit(run: SiteRun, button: Locator, expect?: RegExp): Pr
     return { status: "dry_run" };
   }
   run.log("Submitting");
-  await button.click();
+  // Something drawn over the button (a sticky banner, a chat bubble): press it through that.
+  await button.click({ timeout: 10_000 }).catch(() => button.click({ force: true }));
   const confirmation = expect ?? SITE.sent;
   if (await confirmed(run, confirmation)) {
     await shot(run, "sent");

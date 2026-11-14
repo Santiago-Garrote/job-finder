@@ -15,11 +15,18 @@ interface SyncState {
   /** Totals since the watcher started tracking, for the Settings page. */
   seen: number;
   recorded: number;
+  /** The matching rules the inbox was last read with (RULES_VERSION). */
+  version?: number;
 }
 
 const KEY = "mail_sync";
 /** On a first run (or a reset mailbox), look this far back. */
 const INITIAL_DAYS = 30;
+/**
+ * Bumped when sorting or matching gets better: the last INITIAL_DAYS are read again once,
+ * so emails missed or left unmatched before are looked at with the new rules.
+ */
+const RULES_VERSION = 2;
 
 export async function getMailSync(db: Db): Promise<SyncState | null> {
   const [row] = await db.select().from(setting).where(eq(setting.key, KEY));
@@ -115,8 +122,10 @@ export function watchInbox(db: Db, opts: WatcherOptions): () => Promise<void> {
 async function syncNew(db: Db, c: ImapFlow, uidValidity: string, opts: WatcherOptions) {
   const prev = await getMailSync(db);
   const fresh = !prev || prev.uidValidity !== uidValidity;
+  const rescan = !fresh && (prev.version ?? 1) < RULES_VERSION;
+  if (rescan) opts.log(`mail: reading the last ${INITIAL_DAYS} days again with the new matching rules`);
   let uids: number[];
-  if (fresh) {
+  if (fresh || rescan) {
     uids = (await c.search({ since: new Date(Date.now() - INITIAL_DAYS * 86_400_000) }, { uid: true })) || [];
   } else {
     // "n:*" always includes the newest message even when it's older than n; filter.
@@ -129,6 +138,7 @@ async function syncNew(db: Db, c: ImapFlow, uidValidity: string, opts: WatcherOp
     connected: true,
     seen: prev && !fresh ? prev.seen : 0,
     recorded: prev && !fresh ? prev.recorded : 0,
+    version: RULES_VERSION,
   };
   if (!uids.length) return saveSync(db, state);
 
@@ -136,10 +146,18 @@ async function syncNew(db: Db, c: ImapFlow, uidValidity: string, opts: WatcherOp
   const companies = [...new Set(apps.map((a) => a.company))];
   const wanted: number[] = [];
   // Headers only first: most emails aren't about jobs and are never downloaded.
+  const headers: { uid: number; fromAddress: string; fromName?: string; subject: string }[] = [];
   for await (const m of c.fetch(uids.join(","), { uid: true, envelope: true }, { uid: true })) {
     const from = m.envelope?.from?.[0];
-    if (from?.address && isCandidate({ fromAddress: from.address, fromName: from.name, subject: m.envelope?.subject ?? "" }, companies)) wanted.push(m.uid);
+    if (from?.address) headers.push({ uid: m.uid, fromAddress: from.address, fromName: from.name, subject: m.envelope?.subject ?? "" });
   }
+  // Companies you applied to by hand on LinkedIn (its "sent to X" email in this batch) count
+  // too: the application is tracked from that email, so their own emails belong to it.
+  for (const h of headers) {
+    const sentTo = /^jobs-noreply@linkedin\.com$/i.test(h.fromAddress) && h.subject.match(/(?:se ha enviado tu solicitud a|your application was sent to)\s+(.+?)\s*$/i)?.[1];
+    if (sentTo) companies.push(sentTo);
+  }
+  for (const h of headers) if (isCandidate(h, companies)) wanted.push(h.uid);
 
   let llm: LlmProvider | null = null;
   for (const uid of uids.sort((a, b) => a - b)) {
@@ -162,7 +180,8 @@ async function syncNew(db: Db, c: ImapFlow, uidValidity: string, opts: WatcherOp
             text: parsed.text ?? "",
             receivedAt: parsed.date ?? msg.envelope?.date ?? new Date(),
           },
-          { llm, apps },
+          // Matched against the applications as they are now: an earlier email may have added one.
+          { llm },
         );
         if (out.state !== "duplicate") {
           state.recorded++;

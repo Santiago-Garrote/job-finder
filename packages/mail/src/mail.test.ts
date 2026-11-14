@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { classifyByRules, isCandidate, mentions } from "./classify.ts";
+import { classifyByRules, coreName, fromCompany, isCandidate, mentions } from "./classify.ts";
+import { linkedInTitle } from "./process.ts";
 import { matchApplication, type ApplicationRef } from "./match.ts";
 
 const mail = (subject: string, text = "", fromAddress = "no-reply@us.greenhouse-mail.io", fromName?: string) => ({ subject, text, fromAddress, fromName });
@@ -65,5 +66,46 @@ describe("matching an email to an application", () => {
   it("the job title breaks a tie between two applications to the same company", () => {
     const two = [...apps, { id: "sezzle-2", company: "Sezzle", title: "Data Engineer", applyUrl: null, appliedAt: at("2026-11-11") }];
     expect(matchApplication(mail("Sezzle: Software Engineer II (Argentina)", "Thanks for applying"), two)?.id).toBe("sezzle");
+  });
+});
+
+describe("emails from the inbox that were missed", () => {
+  it("rejections worded without 'unfortunately'", () => {
+    expect(
+      classifyByRules(
+        mail(
+          "Thank you for your job application!",
+          "We appreciate your interest and effort in applying on the Middle Java Engineer position at Avenga. After careful review, we regret to inform you that your application has not been selected for further consideration.",
+        ),
+      ),
+    ).toBe("rejected");
+  });
+  it("confirmations in other wordings and languages", () => {
+    expect(classifyByRules(mail("We have received your application!", "We have successfully received your application for the Middle Java Engineer position."))).toBe("received");
+    expect(classifyByRules(mail("Solicitud de trabajo recibida", ""))).toBe("received");
+    expect(classifyByRules(mail("Grazie per la tua candidatura con Grafton", ""))).toBe("received");
+    expect(classifyByRules(mail("Santiago, se ha enviado tu solicitud a Nortal", "", "jobs-noreply@linkedin.com"))).toBe("received");
+  });
+  it("a company named by its core name, or by the sender's domain", () => {
+    const companies = ["Grafton Recruitment", "INDI Staffing Services"];
+    expect(isCandidate({ fromAddress: "notify@mygrafton.com", subject: "Grazie per la tua candidatura con Grafton" }, companies)).toBe(true);
+    expect(isCandidate({ fromAddress: "margareth.almeida@indistaffingservices.com", subject: "Solicitud de trabajo recibida" }, companies)).toBe(true);
+    expect(isCandidate({ fromAddress: "applications@bairesdev.com", subject: "BairesDev | Santiago, completa tus tests para destacar" }, [])).toBe(true);
+    expect(coreName("Logical Wings Infoweb Private Limited | Enterprise Software Development")).toBe("Logical Wings Infoweb");
+    expect(fromCompany("someone@gmail.com", "Gmail Recruitment Ltd")).toBe(true);
+    expect(fromCompany("someone@gmail.com", "Sezzle")).toBe(false);
+  });
+  it("LinkedIn's own emails by the job id in their links", () => {
+    const at = new Date("2026-11-12");
+    const two: ApplicationRef[] = [
+      { id: "a", company: "Paystand", title: "Junior Fullstack Engineer", appliedAt: at, linkedinId: "4489143349" },
+      { id: "b", company: "Paystand", title: "Junior Fullstack Engineer", appliedAt: at, linkedinId: "4489135967" },
+    ];
+    const text = "Se ha enviado tu solicitud a Paystand. Ver anuncio de empleo: https://www.linkedin.com/comm/jobs/view/4489135967/?trackingId=x";
+    expect(matchApplication(mail("Santiago, se ha enviado tu solicitud a Paystand", text, "jobs-noreply@linkedin.com"), two)?.id).toBe("b");
+  });
+  it("the job title in LinkedIn's sent email", () => {
+    expect(linkedInTitle("Se ha enviado tu solicitud a Nortal.\n\n(1608) Forward Deployed Engineer\nNortal\nBuenos Aires", "Nortal")).toBe("(1608) Forward Deployed Engineer");
+    expect(linkedInTitle("Se ha enviado tu solicitud a Sezzle. Software Engineer II (Argentina) Sezzle Buenos Aires Ver anuncio", "Sezzle")).toBe("Software Engineer II (Argentina)");
   });
 });

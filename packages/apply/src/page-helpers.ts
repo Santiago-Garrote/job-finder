@@ -11,6 +11,8 @@ export interface PageField {
   required: boolean;
   options: string[];
   value: string;
+  /** The most characters the field takes (maxlength, or a "0/20" counter beside it). */
+  maxLength?: number;
 }
 
 export interface PageQuestion {
@@ -28,17 +30,17 @@ export interface PageHelpers {
 export function installPageHelpers() {
   // Validation messages, English and Spanish.
   const ERROR =
-    /obligatori|\b(is |are )?required\b|requerido|invalid|no es v[aá]lid|enter a (valid|whole|decimal)|please (enter|select|make|choose) (a|an|one|your)\b|ingresa (un|una)\b|selecciona (un|una)\b/i;
+    /obligatori|incorrect[ao]?\b|\b(is |are )?required\b|requerido|invalid|no es v[aá]lid|enter a (valid|whole|decimal)|please (enter|select|make|choose) (a|an|one|your)\b|ingresa (un|una|tu|el|la)\b|selecciona (un|una)\b|^(enter|pick|choose|select|provide|elige|escoge) (the|a|an|one|your|un|una|tu)\b|\bmust (be|contain|have)\b|\b(is not|isn't) (a )?valid\b|\bnot a valid\b/i;
   // A question or label ends with ?, * or :; a validation message doesn't.
   const looksLikeQuestion = (text: string) => /[?*:]\s*$/.test(text);
   // A message is short, isn't itself a question or a label ("Please upload … transcripts*").
   const isMessage = (el: Element, text: string) =>
     text.length < 120 &&
     !looksLikeQuestion(text) &&
-    !el.closest("label, legend") &&
+    !el.closest("label, legend, select, option, button") &&
     (ERROR.test(text) || !!el.closest(".artdeco-inline-feedback--error, [data-test-form-element-error-messages]"));
   // Lines around a field that aren't its question: button captions, file hints, bare choices.
-  const NOISE = /^(cargar|upload|subir|browse|examinar|yes|no|s[ií])$|^(pdf|doc|docx)\b|\b\d+ ?mb\b/i;
+  const NOISE = /^(cargar|upload|subir|browse|examinar|attach|adjuntar|dropbox|google drive|enter manually|yes|no|s[ií])$|^(pdf|doc|docx)\b|^(accepted|allowed|supported) (file )?(types|formats)|^(tipos|formatos) de archivo|\b\d+ ?mb\b/i;
 
   // Hidden means display:none / visibility:hidden on it or an ancestor. Size isn't used:
   // LinkedIn wraps groups in zero-size (display: contents) elements and visually hides inputs.
@@ -90,12 +92,30 @@ export function installPageHelpers() {
       node = node.parentElement;
       if (!node) break;
       const skip = new Set(choiceLabels(node));
-      const found = lines((node as HTMLElement).innerText).find(
-        (l) => !skip.has(l) && !(ERROR.test(l) && !looksLikeQuestion(l)) && !NOISE.test(l),
-      );
-      if (found) return { label: found.replace(/\s*\*\s*$/, "").trim(), raw: found };
+      const text = lines((node as HTMLElement).innerText);
+      const at = text.findIndex((l) => !skip.has(l) && !(ERROR.test(l) && !looksLikeQuestion(l)) && !NOISE.test(l));
+      const found = text[at];
+      // The required mark can sit on a line of its own under the question.
+      if (found) return { label: found.replace(/\s*\*\s*$/, "").trim(), raw: text[at + 1] === "*" ? `${found} *` : found };
     }
     return { label: "", raw: "" };
+  };
+
+  /**
+   * The most characters a text field takes: its maxlength, or a counter the site shows
+   * beside it ("0/20", "24 de 20 caracteres"; LinkedIn has no maxlength, only the counter).
+   */
+  const maxLengthOf = (el: HTMLElement): number | undefined => {
+    const own = (el as HTMLInputElement).maxLength;
+    const described = (el.getAttribute("aria-describedby") ?? "")
+      .split(/\s+/)
+      .map((id) => (id ? Array.from(el.ownerDocument.getElementById(id)?.querySelectorAll("*") ?? []).filter((n) => !n.children.length).map((n) => n.textContent ?? "").join(" ") || (el.ownerDocument.getElementById(id)?.textContent ?? "") : ""))
+      .join(" ");
+    // The worded counter first, when the site writes one ("24 de 20 caracteres" beside "24/20").
+    const counter = described.match(/\b\d+\s+(?:de|of)\s+(\d+)\s+(?:caracteres|characters)/i) ?? described.match(/\b\d+\s*\/\s*(\d+)(?!\d)/);
+    const shown = counter ? Number(counter[1]) : 0;
+    const max = [own, shown].filter((n) => n > 0).sort((a, b) => a - b)[0];
+    return max && max < 100_000 ? max : undefined;
   };
 
   const readFields = (root: Element): PageField[] => {
@@ -173,6 +193,9 @@ export function installPageHelpers() {
         continue;
       }
 
+      // A stand-in only the browser's validation sees (react-select's "required" input next to
+      // its real combobox): not a question, and its label would be the placeholder ("Select...").
+      if (type !== "file" && el.getAttribute("aria-hidden") === "true" && el.tabIndex < 0) continue;
       // File inputs sit visually hidden behind an "Upload" button; judge them by their container.
       if (!shown(type === "file" ? el.parentElement : el, root)) continue;
       if (type !== "file" && el.getBoundingClientRect().width === 0) continue;
@@ -204,7 +227,7 @@ export function installPageHelpers() {
               : type === "number" || /numeric/.test(el.id)
                 ? "number"
                 : "text";
-      fields.push({ key, label: ctx.label, kind, required, options: [], value: type === "file" ? "" : (input.value ?? "").trim() });
+      fields.push({ key, label: ctx.label, kind, required, options: [], value: type === "file" ? "" : (input.value ?? "").trim(), maxLength: maxLengthOf(el) });
     }
     // Uploads with no file input: LinkedIn shows a bare "Cargar" / "Upload" button that opens a
     // file picker. The resume button is handled by the filler itself.

@@ -200,7 +200,10 @@ async function fillForm(page: Page, button: Locator, opts: EasyApplyOptions, rec
     const heading = await dialog.locator("h3, h2").first().innerText().catch(() => "");
     // The form's markup, for diagnosing fields that weren't recognised.
     await writeFile(path.join(opts.dir, `form-step-${step}.html`), await dialog.innerHTML().catch(() => "")).catch(() => {});
-    const signature = fields.map((f) => f.label).join("|") + heading;
+    // What the step shows, not just its fields: review pages and steps of read-only cards
+    // have no fields and no heading, yet are different steps.
+    const shown = (await dialog.innerText().catch(() => "")).replace(/\s+/g, " ").slice(0, 4000);
+    const signature = fields.map((f) => f.label).join("|") + heading + shown;
     seen.set(signature, (seen.get(signature) ?? 0) + 1);
     if ((seen.get(signature) ?? 0) > 2) {
       return await bail(page, dialog, opts, await flagged(step, "The form didn't move on to the next step"));
@@ -344,12 +347,41 @@ async function fillForm(page: Page, button: Locator, opts: EasyApplyOptions, rec
     await next.click();
     await pause(page);
 
-    // Still on the same step with "required" / "invalid" messages: report those questions.
-    if ((await errorQuestions(dialog)).length && (await next.isVisible().catch(() => false))) {
+    // Still on the same step with "required" / "invalid" messages: an amount written with
+    // words ("1500 USD") where LinkedIn wants a number is tried once as the bare number;
+    // otherwise report those questions.
+    let errors = await errorQuestions(dialog);
+    if (errors.length && (await next.isVisible().catch(() => false)) && (await numbersOnly(dialog, errors, record))) {
+      opts.log("LinkedIn wanted plain numbers; trying again");
+      await next.click();
+      await pause(page);
+      errors = await errorQuestions(dialog);
+    }
+    if (errors.length && (await next.isVisible().catch(() => false))) {
       return await bail(page, dialog, opts, await flagged(step, "LinkedIn rejected an answer"));
     }
   }
   return await bail(page, dialog, opts, result({ status: "needs_attention", reason: "Too many steps" }));
+}
+
+/**
+ * Text answers LinkedIn rejected that hold an amount among words ("1500 USD", "2.000.000 ARS"):
+ * refilled with the number alone. False when there was none to change.
+ */
+async function numbersOnly(dialog: Locator, errors: UnansweredQuestion[], record: (a: FormAnswer) => void): Promise<boolean> {
+  const asked = new Set(errors.filter((q) => q.kind === "text").map((q) => q.question));
+  let changed = false;
+  for (const f of await readFields(dialog)) {
+    if (!asked.has(f.label) || !["text", "number"].includes(f.kind)) continue;
+    const amount = f.value.match(/\d[\d.,]*/)?.[0];
+    if (!amount || amount === f.value) continue;
+    // Thousands separators out; a decimal part kept only when it isn't one ("1.500" is 1500).
+    const digits = /[.,]\d{1,2}$/.test(amount) ? amount.replace(/[.,](?=\d{3}\b)/g, "").replace(",", ".") : amount.replace(/[.,]/g, "");
+    await fill(dialog, f, digits);
+    record({ question: f.label, answer: digits, source: "ai", basis: `LinkedIn wanted a number; was "${f.value}"` });
+    changed = true;
+  }
+  return changed;
 }
 
 /** Close the dialog and discard the draft, so nothing half-filled is left behind; a handoff's refill leaves it open for you. */
@@ -406,7 +438,7 @@ export async function fill(dialog: Locator, f: FormField, value: string): Promis
       // Suggestions only: <option> elements of selects have the "option" role too.
       const options = dialog.page().locator("[role=listbox] [role=option]");
       for (const query of [...new Set([value, value.split(",")[0]!.trim()])]) {
-        await el.fill(query);
+        await typeInto(el, query);
         if (!(await options.first().waitFor({ timeout: 4000 }).then(() => true).catch(() => false))) continue;
         const texts = (await options.allInnerTexts()).map((t) => t.trim());
         const best = bestSuggestion(texts, value);
@@ -416,14 +448,28 @@ export async function fill(dialog: Locator, f: FormField, value: string): Promis
           break;
         }
       }
-      if (!picked) await el.fill(value);
+      if (!picked) await typeInto(el, value);
       break;
     }
     default:
-      await el.fill(value);
+      await typeInto(el, value);
   }
   await dialog.page().waitForTimeout(pace * (200 + Math.random() * 400));
   return picked ?? value;
+}
+
+/**
+ * Fill a text box; when the site won't let Playwright fill it (a custom widget that never
+ * looks editable to it), click into it and type like a person instead.
+ */
+async function typeInto(el: Locator, value: string) {
+  try {
+    await el.fill(value, { timeout: 8_000 });
+  } catch {
+    await el.click({ force: true, timeout: 5_000 });
+    await el.press("ControlOrMeta+a").catch(() => {});
+    await el.pressSequentially(value, { delay: 20 });
+  }
 }
 
 
