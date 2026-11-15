@@ -175,6 +175,7 @@ const FIELD: Record<string, string> = {
   projectTypes: "Project types",
   categories: "Categories",
   boards: "Boards",
+  maxResults: "Results per run",
   "filters.titleInclude": "Title must contain one of",
   "filters.titleExclude": "Title must not contain",
   "filters.locationInclude": "Location must contain one of",
@@ -188,6 +189,14 @@ const FIELD: Record<string, string> = {
 
 /** A search's settings as flat field → text, for comparing before and after. */
 function flatten(value: unknown, prefix = ""): Record<string, string> {
+  // The pay period says nothing without a minimum pay.
+  if (prefix === "" && value && typeof value === "object") {
+    const f = (value as { filters?: Record<string, unknown> }).filters;
+    if (f && f.minPayUsd == null && "minPayPer" in f) {
+      const { minPayPer: _, ...rest } = f;
+      value = { ...(value as object), filters: rest };
+    }
+  }
   if (value === null || value === undefined) return {};
   if (Array.isArray(value)) return { [prefix]: value.length ? value.join(", ") : "(any)" };
   if (typeof value === "object") {
