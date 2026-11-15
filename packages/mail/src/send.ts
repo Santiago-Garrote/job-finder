@@ -21,7 +21,7 @@ export function mailCredentials(env = process.env): { user: string; pass: string
 
 /** Send it; the Message-ID, to recognise replies by. */
 export async function sendMail(m: OutgoingMail, creds = mailCredentials()): Promise<{ messageId: string }> {
-  if (!creds) throw new Error("Set GMAIL_USER and GMAIL_APP_PASSWORD in .env to send email applications.");
+  if (!creds) throw new Error("Set the Gmail address and app password in Settings → Keys to send email applications.");
   const transport = createTransport({ host: "smtp.gmail.com", port: 465, secure: true, auth: { user: creds.user, pass: creds.pass } });
   try {
     const info = await transport.sendMail({

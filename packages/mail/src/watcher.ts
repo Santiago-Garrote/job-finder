@@ -96,7 +96,7 @@ export function watchInbox(db: Db, opts: WatcherOptions): () => Promise<void> {
       } catch (e) {
         opts.log(`mail: ${e instanceof Error ? e.message : String(e)}`);
         if (/auth|credentials|invalid/i.test(String(e))) {
-          opts.log("mail: Gmail refused the login; check GMAIL_USER / GMAIL_APP_PASSWORD in .env");
+          opts.log("mail: Gmail refused the login; check the Gmail address and app password in Settings → Keys");
           backoff = 30 * 60_000;
         }
       } finally {

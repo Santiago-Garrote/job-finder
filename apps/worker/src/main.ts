@@ -25,7 +25,7 @@ import {
   TOKEN_DAYS,
   tokenAgeDays,
 } from "@jf/apply";
-import { application, capReached, createDb, dropStrayQuestions, getApplySettings, getLlmConfig, pruneActivity, recordActivity, recordLlmCall, type ActivityLine } from "@jf/db";
+import { application, capReached, createDb, dropStrayQuestions, getApplySettings, getLlmConfig, pruneActivity, recordActivity, recordLlmCall, syncSecrets, type ActivityLine, type SecretName } from "@jf/db";
 import { eq, sql } from "drizzle-orm";
 import { analyzePending, describeNext, dueSearches, runSearch } from "@jf/discovery";
 import { markGhosted, watchInbox } from "@jf/mail";
@@ -65,8 +65,26 @@ let nextBidAt = 0;
 /** Resolves the current idle sleep early (on shutdown). */
 let wake = () => {};
 
+/** Keys saved in Settings → Keys since the last tick: in process.env now, and whatever read one once starts again. */
+async function refreshSecrets() {
+  const changed: SecretName[] = await syncSecrets(db).catch((e) => {
+    log(`keys: couldn't read the saved keys: ${e instanceof Error ? e.message : e}`, { level: "error" });
+    return [];
+  });
+  if (!changed.length) return;
+  log(`keys: ${changed.join(", ")} changed`);
+  if (changed.includes("GMAIL_USER") || changed.includes("GMAIL_APP_PASSWORD")) {
+    await stopMail().catch(() => {});
+    stopMail = async () => {};
+    startMail();
+  }
+  // A bid waiting for a token goes now, not in an hour.
+  if (changed.includes("FREELANCER_TOKEN")) nextBidAt = 0;
+}
+
 async function tick(): Promise<boolean> {
   let busy = false;
+  await refreshSecrets();
 
   for (const s of await dueSearches(db)) {
     if (stopping) return false;
@@ -246,14 +264,14 @@ async function bidNext(llm: ReturnType<typeof buildRouter>): Promise<void> {
     const age = await tokenAgeDays(db);
     if (age === null) {
       nextBidAt = Date.now() + 60 * 60_000;
-      log(`"${next.title}" is waiting to be bid on, but FREELANCER_TOKEN isn't set in .env`);
-      await notify.problem("Freelancer.com token missing", "Bids are waiting. Put a Personal Access Token in FREELANCER_TOKEN in .env and restart the worker, or turn bid dry run back on.");
+      log(`"${next.title}" is waiting to be bid on, but there's no Freelancer.com token (Settings → Keys)`);
+      await notify.problem("Freelancer.com token missing", "Bids are waiting. Paste a Personal Access Token in Settings → Keys, or turn bid dry run back on.");
       return;
     }
     if (age >= TOKEN_DAYS - 4) {
       await notify.problem(
         "Freelancer.com token expires soon",
-        `It's ${Math.floor(age)} days old and lasts ${TOKEN_DAYS}. Make a new one at accounts.freelancer.com/settings/develop, put it in FREELANCER_TOKEN in .env and restart the worker.`,
+        `It's ${Math.floor(age)} days old and lasts ${TOKEN_DAYS}. Make a new one at accounts.freelancer.com/settings/develop and paste it in Settings → Keys.`,
       );
     }
   }
@@ -279,7 +297,7 @@ async function bidNext(llm: ReturnType<typeof buildRouter>): Promise<void> {
       log(`  ${e.message}`, { ...about, level: "error" });
       await notify.problem(
         "Freelancer.com refused the token",
-        "Bidding is paused. Make a new token at accounts.freelancer.com/settings/develop, put it in FREELANCER_TOKEN in .env and restart the worker.",
+        "Bidding is paused. Make a new token at accounts.freelancer.com/settings/develop and paste it in Settings → Keys.",
       );
       return;
     }
@@ -332,6 +350,7 @@ async function main() {
     .where(eq(application.status, "in_progress"))
     .returning({ id: application.id });
   if (cut.length) log(`${cut.length} application${cut.length === 1 ? " was" : "s were"} cut off by the last stop; back in the queue`);
+  await syncSecrets(db).catch((e) => log(`keys: couldn't read the saved keys: ${e instanceof Error ? e.message : e}`, { level: "error" }));
   startMail();
   await startPhone();
   const handoffs = setInterval(() => void openRequestedHandoff().catch((e) => log(`handoff check failed: ${e}`)), 3_000);
@@ -364,7 +383,7 @@ let stopMail = async () => {};
 function startMail() {
   const user = process.env.GMAIL_USER;
   const pass = process.env.GMAIL_APP_PASSWORD?.replace(/\s+/g, "");
-  if (!user || !pass) return log("mail: GMAIL_USER / GMAIL_APP_PASSWORD not set; not watching the inbox");
+  if (!user || !pass) return log("mail: no Gmail address and app password (Settings → Keys); not watching the inbox");
   stopMail = watchInbox(db, {
     user,
     pass,

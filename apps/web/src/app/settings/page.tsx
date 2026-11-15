@@ -10,9 +10,10 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { cn } from "@/lib/utils";
 import { loadGithubStatus } from "@/server/github";
 import { phoneUrl } from "@/server/phone";
-import { loadApplyState, loadLlmSettings, loadLlmUsage, loadLlmUsageBySteps, loadMailStatus, loadPhones } from "@/server/queries";
+import { loadApplyState, loadLlmSettings, loadLlmUsage, loadLlmUsageBySteps, loadMailStatus, loadPhones, loadSecrets } from "@/server/queries";
 import { BiddingSettingsForm, LinkedInSettingsForm, SitesSettingsForm } from "./apply-settings-form";
 import { GithubConnect } from "./github-connect";
+import { KeysForm } from "./keys-form";
 import { LlmSettingsForm } from "./llm-settings-form";
 import { NotifyTest } from "./notify-test";
 import { PhoneList, PhonePairing } from "./phone-settings";
@@ -36,6 +37,7 @@ const GROUPS = [
       { id: "notifications", label: "Notifications", render: () => <NotifySection /> },
       { id: "phone", label: "Phone", render: () => <PhoneSection /> },
       { id: "github", label: "GitHub", render: () => <GithubSection /> },
+      { id: "keys", label: "Keys", render: () => <KeysSection /> },
     ],
   },
   {
@@ -280,8 +282,11 @@ async function MailSection() {
       <CardContent className="grid gap-1 text-sm">
         {!configured ? (
           <p className="text-muted-foreground">
-            Not set up: add <code className="font-mono text-xs">GMAIL_USER</code> and{" "}
-            <code className="font-mono text-xs">GMAIL_APP_PASSWORD</code> to .env and restart the worker.
+            Not set up: add your Gmail address and app password in{" "}
+            <Link href="/settings?section=keys" className="underline">
+              Keys
+            </Link>
+            .
           </p>
         ) : (
           <>
@@ -414,6 +419,33 @@ async function UsageSection() {
             </TableBody>
           </Table>
         )}
+      </CardContent>
+    </Card>
+  );
+}
+
+/** Secrets: pasted here, stored encrypted under the server's master key; the server's environment is the fallback. */
+async function KeysSection() {
+  const { secrets, canSave } = await loadSecrets();
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Keys</CardTitle>
+        <CardDescription>
+          Tokens and passwords job-finder uses. One saved here is encrypted with the server&apos;s master key before it&apos;s
+          stored, is never shown again (only its last characters), wins over the server&apos;s environment, and is in use
+          right away, no restart.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="grid gap-4">
+        {!canSave && (
+          <p className="text-sm text-warning">
+            No master key, so keys can&apos;t be saved here: set <code className="font-mono text-xs">MASTER_KEY_FILE</code> (a file
+            with 32 random bytes, base64: <code className="font-mono text-xs">openssl rand -base64 32</code>) or{" "}
+            <code className="font-mono text-xs">MASTER_KEY</code> and restart. Until then they come from .env.
+          </p>
+        )}
+        <KeysForm secrets={secrets} canSave={canSave} />
       </CardContent>
     </Card>
   );

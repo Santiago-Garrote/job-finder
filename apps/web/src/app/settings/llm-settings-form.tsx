@@ -91,8 +91,8 @@ export function LlmSettingsForm({
             <CardTitle>AI providers</CardTitle>
             <CardDescription>
               {isDefault
-                ? "Not saved yet: this is the default setup, based on which API keys are in .env."
-                : "API keys stay in .env. Only the variable name is stored here."}
+                ? "Not saved yet: this is the default setup, based on which API keys are set (Settings → Keys)."
+                : "API keys are set in Settings → Keys. Only the variable name is stored here."}
             </CardDescription>
           </div>
           <div className="flex gap-2">

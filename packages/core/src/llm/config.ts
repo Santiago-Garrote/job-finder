@@ -80,7 +80,7 @@ export const PRESETS: Preset[] = [
       jsonMode: "json_schema",
     },
     note: "`openrouter/free` routes to whichever free model is available. Free models have low daily request caps, and some free providers log prompts, which here include your CV.",
-    setup: "Create a key at openrouter.ai/keys and set OPENROUTER_API_KEY in .env.",
+    setup: "Create a key at openrouter.ai/keys and paste it in Settings → Keys.",
   },
   {
     name: "Google Gemini",
@@ -94,7 +94,7 @@ export const PRESETS: Preset[] = [
       jsonMode: "json_schema",
     },
     note: "Has a free tier, but on it Google may use your prompts (your CV) to improve its products. The paid tier doesn't.",
-    setup: "Create a key at aistudio.google.com and set GEMINI_API_KEY in .env.",
+    setup: "Create a key at aistudio.google.com and paste it in Settings → Keys.",
   },
   {
     name: "Anthropic API",

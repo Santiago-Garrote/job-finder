@@ -15,6 +15,8 @@ import {
   pendingQuestion,
   profile,
   search,
+  hasMasterKey,
+  secretStatus,
   type applicationStatus,
   unconfirmedSubmit,
 } from "@jf/db";
@@ -637,4 +639,10 @@ export async function loadAutomation(period: AutomationPeriod) {
     perDay,
     recent,
   };
+}
+
+/** Settings → Keys: where each key comes from and its last characters, never a value. */
+export async function loadSecrets() {
+  await connection();
+  return { secrets: await secretStatus(db), canSave: hasMasterKey() };
 }

@@ -240,7 +240,7 @@ export function BiddingSettingsForm({ initial }: { initial: ApplySettings }) {
         <CardDescription>
           For searches with auto-apply on, the AI reads each project and decides whether to bid, the hours it really takes, the price
           and the proposal. A bid must earn at least the search&apos;s minimum pay per hour of that estimate. Every decision, skips
-          included, is on the project&apos;s application page. Real bids need a token in <code className="font-mono">FREELANCER_TOKEN</code>{" "}
+          included, is on the project&apos;s application page. Real bids need a Freelancer.com token in Settings → Keys{" "}
           (accounts.freelancer.com/settings/develop, lasts 30 days).
         </CardDescription>
       </CardHeader>

@@ -7,3 +7,4 @@ export * from "./attempts.ts";
 export * from "./applications.ts";
 export * from "./phone.ts";
 export * from "./searches.ts";
+export * from "./secrets.ts";

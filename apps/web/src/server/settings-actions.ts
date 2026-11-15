@@ -1,7 +1,7 @@
 "use server";
 
 import { BackendConfig, createBackend, LlmConfig, LLM_TASKS, missingKey } from "@jf/core/llm";
-import { setLlmConfig } from "@jf/db";
+import { SECRETS, setLlmConfig, setSecret, syncSecrets, type SecretName } from "@jf/db";
 import { createNotifier } from "@jf/notify";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -34,7 +34,7 @@ export async function testBackend(input: BackendConfig): Promise<TestResult> {
   const parsed = BackendConfig.safeParse(input);
   if (!parsed.success) return { ok: false, error: z.prettifyError(parsed.error) };
   const missing = missingKey(parsed.data, process.env);
-  if (missing) return { ok: false, error: `${missing} is not set in .env` };
+  if (missing) return { ok: false, error: `${missing} is not set (Settings → Keys)` };
 
   const started = Date.now();
   try {
@@ -65,4 +65,20 @@ export async function sendTestNotification() {
     url: `${(process.env.APP_URL ?? "http://localhost:3000").replace(/\/$/, "")}/applications`,
   });
   return { ok: true as const, results };
+}
+
+/** Save one key (encrypted under the master key), or clear it with null to fall back to .env. In use right away, web app and worker. */
+export async function saveSecret(name: SecretName, value: string | null): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (!SECRETS.some((s) => s.name === name)) return { ok: false, error: "Unknown key." };
+  const v = value?.trim();
+  if (value !== null && !v) return { ok: false, error: "Paste a value, or use Clear." };
+  try {
+    await setSecret(db, name, value === null ? null : v!);
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+  // The worker picks it up on its next tick; this process now.
+  await syncSecrets(db);
+  revalidatePath("/", "layout");
+  return { ok: true };
 }
