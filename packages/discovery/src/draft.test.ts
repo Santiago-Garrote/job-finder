@@ -1,7 +1,7 @@
 import type { GenerateObjectRequest, LlmProvider } from "@jf/core/llm";
 import { describe, expect, it } from "vitest";
 import type { z } from "zod";
-import { draftSearches } from "./draft.ts";
+import { draftSearches, planSearches, type PlannedSearch } from "./draft.ts";
 
 const base = {
   keywords: "",
@@ -95,5 +95,46 @@ describe("draftSearches", () => {
     expect(hn!.query).toMatchObject({ source: "hackernews", query: { keywords: ["node", "typescript"], filters: { engagement: ["contract", "part_time"] } } });
     expect(li!.query).toMatchObject({ source: "linkedin", query: { jobTypes: ["contract"] } });
     expect(li!.query.query.filters.minProjectUsd).toBeUndefined();
+  });
+});
+
+describe("planSearches", () => {
+  const existing: PlannedSearch[] = [
+    { id: "s1", name: "Contract worldwide", source: "linkedin", enabled: true, autoApply: true, minScore: 65, intervalHours: 6, query: {}, stats: "49 applications, 22 senior" },
+    { id: "s2", name: "Junior LatAm", source: "linkedin", enabled: true, autoApply: true, minScore: 55, intervalHours: 6, query: {}, stats: "32 applications, 0 senior" },
+  ];
+  const planLlm = (object: object) => {
+    const seen: GenerateObjectRequest<z.ZodType>[] = [];
+    const llm: LlmProvider = {
+      name: "fake",
+      model: "fake",
+      async generateObject<T extends z.ZodType>(req: GenerateObjectRequest<T>) {
+        seen.push(req);
+        return { object: req.schema.parse(object) as z.infer<T>, provider: "fake", model: "fake", usage: {} };
+      },
+    };
+    return { llm, seen };
+  };
+  const junior = { ...base, name: "Junior Backend", source: "linkedin", keywords: "junior backend", titleExclude: ["senior", "lead"] };
+
+  it("keeps valid changes to real searches and drops the rest", async () => {
+    const { llm, seen } = planLlm({
+      reply: "Borro la de contratos y ajusto la junior.",
+      changes: [
+        { action: "delete", searchId: "s1", search: null, autoApply: false, why: "Mostly senior roles" },
+        { action: "update", searchId: "s2", search: junior, autoApply: true, why: "Exclude senior" },
+        { action: "create", searchId: null, search: { ...junior, name: "New" }, autoApply: true, why: "More reach" },
+        { action: "delete", searchId: "nope", search: null, autoApply: false, why: "Not one of theirs" },
+        { action: "update", searchId: "s2", search: null, autoApply: true, why: "No settings" },
+        { action: "create", searchId: null, search: { ...base, name: "Empty", source: "linkedin" }, autoApply: true, why: "Invalid: no keywords" },
+      ],
+    });
+    const plan = await planSearches(llm, [{ role: "user", content: "Solo junior" }], { searches: existing });
+    expect(plan.reply).toBe("Borro la de contratos y ajusto la junior.");
+    expect(plan.changes.map((c) => `${c.action}:${"searchId" in c ? c.searchId : c.draft.name}`)).toEqual(["delete:s1", "update:s2", "create:New"]);
+    // The model sees each search with its id, settings and stats, and the conversation.
+    expect(seen[0]!.prompt).toContain("id s1");
+    expect(seen[0]!.prompt).toContain("22 senior");
+    expect(seen[0]!.prompt).toContain("User: Solo junior");
   });
 });

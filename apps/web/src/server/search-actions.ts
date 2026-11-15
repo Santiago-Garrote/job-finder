@@ -4,13 +4,14 @@ import { rm } from "node:fs/promises";
 import path from "node:path";
 import { storageDir } from "@jf/apply";
 import { Profile } from "@jf/core";
-import { draftSearches, parseSearchQuery, type SearchDraft } from "@jf/discovery";
-import { deleteSearchAndJobs, job, profile, search } from "@jf/db";
+import { draftSearches, parseSearchQuery, planSearches, type ChatMessage, type SearchChange, type SearchDraft } from "@jf/discovery";
+import { deleteSearchAndJobs, getApplySettings, job, previewSearchDelete, profile, search } from "@jf/db";
 import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "./db";
 import { getLlm } from "./llm";
+import { loadSearches, loadSearchStats } from "./queries";
 
 export interface SearchInput {
   id?: string;
@@ -86,25 +87,178 @@ export async function draftSearchesFromText(description: string): Promise<DraftR
   const text = description.trim();
   if (text.length < 5) return { ok: false, error: "Describe the jobs you're looking for first." };
   if (text.length > 2000) return { ok: false, error: "That's a bit long; keep it under 2000 characters." };
-  const [[row], existing] = await Promise.all([
-    db.select({ data: profile.data }).from(profile).where(eq(profile.id, 1)),
-    db.select({ name: search.name }).from(search),
-  ]);
-  const p = Profile.safeParse(row?.data);
-  const summary = p.success
-    ? [
-        p.data.basics.headline,
-        p.data.basics.location && `Lives in ${p.data.basics.location}`,
-        p.data.experiences.length && `Experience: ${p.data.experiences.map((e) => `${e.title} at ${e.company}`).join("; ")}`,
-        p.data.skills.length && `Skills: ${p.data.skills.map((s) => s.name).slice(0, 40).join(", ")}`,
-      ]
-        .filter(Boolean)
-        .join("\n")
-    : undefined;
+  const [summary, existing] = await Promise.all([profileSummary(), db.select({ name: search.name }).from(search)]);
   try {
     const drafts = await draftSearches(await getLlm(), text, { profile: summary, existing: existing.map((s) => s.name) });
     return { ok: true, drafts };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
   }
+}
+
+/** Your profile in a few lines, for the AI writing searches. */
+async function profileSummary(): Promise<string | undefined> {
+  const [row] = await db.select({ data: profile.data }).from(profile).where(eq(profile.id, 1));
+  const p = Profile.safeParse(row?.data);
+  if (!p.success) return undefined;
+  return [
+    p.data.basics.headline,
+    p.data.basics.location && `Lives in ${p.data.basics.location}`,
+    p.data.experiences.length && `Experience: ${p.data.experiences.map((e) => `${e.title} at ${e.company} (${e.start} to ${e.end ?? "now"})`).join("; ")}`,
+    p.data.education.length && `Education: ${p.data.education.map((e) => `${e.degree ?? ""} ${e.field ?? ""} at ${e.institution}${e.end ? "" : " (in progress)"}`.trim()).join("; ")}`,
+    p.data.skills.length && `Skills: ${p.data.skills.map((s) => s.name).slice(0, 40).join(", ")}`,
+    p.data.languages.length && `Languages: ${p.data.languages.map((l) => `${l.name} (${l.level})`).join(", ")}`,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+/** A proposed change as the chat shows it: a title and what it changes, line by line. */
+export interface ChangeView {
+  change: SearchChange;
+  title: string;
+  lines: string[];
+}
+
+export type ChatResult = { ok: true; reply: string; changes: ChangeView[] } | { ok: false; error: string };
+
+/**
+ * One turn of the search chat: the AI sees your profile, your searches with how each has
+ * done, and the conversation, and answers with changes to propose. Nothing is saved here.
+ */
+export async function chatAboutSearches(messages: ChatMessage[]): Promise<ChatResult> {
+  const convo = messages
+    .filter((m) => (m.role === "user" || m.role === "assistant") && typeof m.content === "string" && m.content.trim())
+    .slice(-30)
+    .map((m) => ({ role: m.role, content: m.content.slice(0, 6000) }));
+  if (convo.at(-1)?.role !== "user") return { ok: false, error: "Write a message first." };
+  const [summary, searches, stats, settings] = await Promise.all([profileSummary(), loadSearches(), loadSearchStats(), getApplySettings(db)]);
+  const cap = (n: number | undefined) => (n ? `${n} a day` : "no daily limit");
+  try {
+    const plan = await planSearches(await getLlm(), convo, {
+      profile: summary,
+      settings: `auto-apply ${settings.enabled ? "on" : "off"}, dry run ${settings.dryRun ? "on" : "off"}; LinkedIn ${cap(settings.dailyCap.linkedin)}, company sites and email ${cap(settings.dailyCap.other)}, Freelancer bids ${cap(settings.dailyCap.freelancer)}`,
+      searches: searches.map((s) => ({
+        id: s.id,
+        name: s.name,
+        source: s.source,
+        enabled: s.enabled,
+        autoApply: s.autoApply,
+        minScore: s.minScore,
+        intervalHours: s.intervalHours,
+        query: s.query,
+        stats: stats.get(s.id) ?? "nothing yet",
+      })),
+    });
+    const byId = new Map(searches.map((s) => [s.id, s]));
+    const changes = await Promise.all(plan.changes.map((c) => describeChange(c, byId)));
+    return { ok: true, reply: plan.reply, changes };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+type StoredSearch = Awaited<ReturnType<typeof loadSearches>>[number];
+
+/** Field paths in plain words, for the list of what an edit changes. */
+const FIELD: Record<string, string> = {
+  name: "Name",
+  minScore: "Minimum match",
+  intervalHours: "Runs every (hours)",
+  autoApply: "Auto-apply",
+  keywords: "Keywords",
+  location: "Location",
+  remote: "Remote only (LinkedIn)",
+  postedWithin: "Posted within",
+  jobTypes: "Job types",
+  skills: "Skills",
+  projectTypes: "Project types",
+  categories: "Categories",
+  boards: "Boards",
+  "filters.titleInclude": "Title must contain one of",
+  "filters.titleExclude": "Title must not contain",
+  "filters.locationInclude": "Location must contain one of",
+  "filters.remoteOnly": "Remote only",
+  "filters.maxAgeDays": "Newer than (days)",
+  "filters.engagement": "Kinds of work",
+  "filters.minPayUsd": "Minimum pay (USD)",
+  "filters.minPayPer": "Pay per",
+  "filters.minProjectUsd": "Minimum project budget (USD)",
+};
+
+/** A search's settings as flat field → text, for comparing before and after. */
+function flatten(value: unknown, prefix = ""): Record<string, string> {
+  if (value === null || value === undefined) return {};
+  if (Array.isArray(value)) return { [prefix]: value.length ? value.join(", ") : "(any)" };
+  if (typeof value === "object") {
+    return Object.fromEntries(Object.entries(value as Record<string, unknown>).flatMap(([k, v]) => Object.entries(flatten(v, prefix ? `${prefix}.${k}` : k))));
+  }
+  return { [prefix]: typeof value === "boolean" ? (value ? "yes" : "no") : String(value) };
+}
+
+async function describeChange(c: SearchChange, byId: Map<string, StoredSearch>): Promise<ChangeView> {
+  const label = (k: string) => FIELD[k] ?? k;
+  const settingsOf = (d: SearchDraft, autoApply: boolean) =>
+    flatten({ name: d.name, minScore: d.minScore, intervalHours: d.intervalHours, autoApply, ...(d.query.query as object) });
+  if (c.action === "create") {
+    const lines = Object.entries(settingsOf(c.draft, c.autoApply))
+      .filter(([, v]) => v && v !== "(any)")
+      .map(([k, v]) => `${label(k)}: ${v}`);
+    return { change: c, title: `Create "${c.draft.name}" (${c.draft.query.source})`, lines };
+  }
+  const current = byId.get(c.searchId)!;
+  if (c.action === "update") {
+    const before = flatten({ name: current.name, minScore: current.minScore, intervalHours: current.intervalHours, autoApply: current.autoApply, ...(current.query as object) });
+    const after = settingsOf(c.draft, c.autoApply);
+    const lines = [...new Set([...Object.keys(before), ...Object.keys(after)])]
+      .filter((k) => (before[k] ?? "(any)") !== (after[k] ?? "(any)"))
+      .map((k) => `${label(k)}: ${before[k] ?? "(any)"} → ${after[k] ?? "(any)"}`);
+    return { change: c, title: `Edit "${current.name}"`, lines: lines.length ? lines : ["No setting changes."] };
+  }
+  if (c.action === "delete") {
+    const p = await previewSearchDelete(db, c.searchId);
+    return {
+      change: c,
+      title: `Delete "${current.name}"`,
+      lines: [`Deletes ${p.jobs} jobs and ${p.applications} applications that weren't sent; keeps ${p.kept} that went out.`],
+    };
+  }
+  return { change: c, title: `${c.action === "pause" ? "Pause" : "Resume"} "${current.name}"`, lines: [] };
+}
+
+/** Apply the changes you picked from the chat, in order; each one's result, so a failure doesn't hide the rest. */
+export async function applySearchChanges(changes: SearchChange[]): Promise<{ ok: boolean; results: string[] }> {
+  const results: string[] = [];
+  let ok = true;
+  for (const c of changes) {
+    try {
+      if (c.action === "create" || c.action === "update") {
+        const [current] = c.action === "update" ? await db.select({ enabled: search.enabled }).from(search).where(eq(search.id, c.searchId)) : [];
+        if (c.action === "update" && !current) throw new Error("that search no longer exists");
+        const r = await saveSearch({
+          id: c.action === "update" ? c.searchId : undefined,
+          name: c.draft.name,
+          source: c.draft.query.source,
+          query: c.draft.query.query,
+          intervalHours: c.draft.intervalHours,
+          enabled: current?.enabled ?? true,
+          autoApply: c.autoApply,
+          minScore: c.draft.minScore,
+        });
+        if (!r.ok) throw new Error(r.error);
+        results.push(`${c.action === "create" ? "Created" : "Updated"} "${c.draft.name}"`);
+      } else if (c.action === "delete") {
+        const r = await deleteSearch(c.searchId);
+        results.push(`Deleted a search: ${r.deleted} jobs and ${r.applications} unsent applications`);
+      } else {
+        await setSearchEnabled(c.searchId, c.action === "resume");
+        results.push(c.action === "resume" ? "Resumed a search" : "Paused a search");
+      }
+    } catch (e) {
+      ok = false;
+      results.push(`Couldn't ${c.action}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+  revalidatePath("/", "layout");
+  return { ok, results };
 }

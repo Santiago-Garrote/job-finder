@@ -504,3 +504,58 @@ export async function loadFlow() {
   };
 }
 export type Flow = Awaited<ReturnType<typeof loadFlow>>;
+
+/**
+ * How each search has done, as plain lines for the search chat: jobs found, how they
+ * match, where its applications ended up, how many went to senior roles, and what a
+ * company replied, with a few recent titles.
+ */
+export async function loadSearchStats(): Promise<Map<string, string>> {
+  await connection();
+  const rows = await db.execute<{
+    id: string;
+    jobs: number;
+    avg: number | null;
+    matches: number;
+    apps: number;
+    sent: number;
+    waiting: number;
+    queued: number;
+    senior: number;
+    replied: number;
+    rejected: number;
+    titles: string | null;
+    places: string | null;
+  }>(sql`
+    select s.id,
+      (select count(*) from ${job} j where j.search_id = s.id)::int jobs,
+      (select round(avg(j.match_score)) from ${job} j where j.search_id = s.id and j.match_score is not null)::int avg,
+      (select count(*) from ${job} j where j.search_id = s.id and j.match_score >= s.min_score)::int matches,
+      (select count(*) from ${application} a join ${job} j on j.id = a.job_id where j.search_id = s.id)::int apps,
+      (select count(*) from ${application} a join ${job} j on j.id = a.job_id where j.search_id = s.id and a.status = 'submitted')::int sent,
+      (select count(*) from ${application} a join ${job} j on j.id = a.job_id where j.search_id = s.id and a.status in ('needs_attention', 'external'))::int waiting,
+      (select count(*) from ${application} a join ${job} j on j.id = a.job_id where j.search_id = s.id and a.status = 'queued')::int queued,
+      (select count(*) from ${application} a join ${job} j on j.id = a.job_id where j.search_id = s.id
+        and j.title ~* '\\m(senior|sr|staff|principal|lead|head|architect|manager)\\M')::int senior,
+      (select count(distinct e.application_id) from ${applicationEvent} e join ${application} a on a.id = e.application_id join ${job} j on j.id = a.job_id
+        where j.search_id = s.id and e.type in ('viewed', 'response', 'assessment', 'interview', 'offer'))::int replied,
+      (select count(distinct e.application_id) from ${applicationEvent} e join ${application} a on a.id = e.application_id join ${job} j on j.id = a.job_id
+        where j.search_id = s.id and e.type = 'rejected')::int rejected,
+      (select string_agg(t, ' | ') from (select left(j.title, 60) t from ${job} j where j.search_id = s.id order by j.created_at desc limit 8) x) titles,
+      (select string_agg(distinct p, ' | ') from (select coalesce(j.location, '?') p from ${job} j where j.search_id = s.id order by j.created_at desc limit 8) x) places
+    from ${search} s`);
+  return new Map(
+    [...rows].map((r) => [
+      r.id,
+      [
+        `${r.jobs} jobs found, average match ${r.avg ?? "n/a"}, ${r.matches} at or above its minimum.`,
+        `${r.apps} applications: ${r.sent} sent, ${r.waiting} waiting on the user, ${r.queued} queued; ${r.senior} of them for senior/lead roles.`,
+        `Replies: ${r.replied} positive (viewed, test, interview, offer), ${r.rejected} rejections.`,
+        r.titles && `Recent titles: ${r.titles}.`,
+        r.places && `Recent locations: ${r.places}.`,
+      ]
+        .filter(Boolean)
+        .join(" "),
+    ]),
+  );
+}

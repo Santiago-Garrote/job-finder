@@ -23,6 +23,7 @@ export const LLM_STEPS = {
   "github": "Projects from GitHub",
   "skill-categories": "Categorising skills",
   "draft-search": "Writing searches",
+  "plan-searches": "Planning your searches (chat)",
   "provider-test": "Testing providers",
 } as const;
 export type LlmStep = keyof typeof LLM_STEPS;

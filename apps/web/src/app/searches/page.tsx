@@ -10,6 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { ago } from "@/lib/format";
 import { loadPausedSources, loadSearches } from "@/server/queries";
 import { RunSearchButton } from "./run-search-button";
+import { SearchChat } from "./search-chat";
 import { SearchRowActions } from "./search-row-actions";
 import { ENGAGEMENT_LABEL, SOURCE_LABEL } from "./search-value";
 
@@ -28,9 +29,12 @@ export default function SearchesPage() {
           </Link>
         }
       />
-      <Suspense fallback={<Loading />}>
-        <SearchList />
-      </Suspense>
+      <div className="grid gap-6">
+        <SearchChat />
+        <Suspense fallback={<Loading />}>
+          <SearchList />
+        </Suspense>
+      </div>
     </>
   );
 }
