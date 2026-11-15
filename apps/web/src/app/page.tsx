@@ -94,7 +94,7 @@ async function Overview() {
                 <Badge>Live</Badge>
               )}
             </CardTitle>
-            <CardDescription className="text-xs">LinkedIn cap {apply.dailyCap.linkedin ?? 0}/day</CardDescription>
+            <CardDescription className="text-xs">LinkedIn cap {apply.dailyCap.linkedin ? `${apply.dailyCap.linkedin}/day` : "none"}</CardDescription>
           </CardHeader>
         </Card>
       </div>

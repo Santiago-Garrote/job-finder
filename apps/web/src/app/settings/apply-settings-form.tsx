@@ -1,6 +1,6 @@
 "use client";
 
-import type { ApplySettings } from "@jf/db";
+import { NO_LIMIT, type ApplySettings } from "@jf/db";
 import { Loader2, Save } from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -19,6 +19,46 @@ function Toggle({ label, hint, checked, onChange }: { label: string; hint: strin
         <span className="text-xs text-muted-foreground">{hint}</span>
       </span>
     </label>
+  );
+}
+
+/** A daily limit with a "No limit" switch (stored as 0). */
+function DailyLimit({
+  label,
+  hint,
+  value,
+  fallback,
+  max,
+  onChange,
+}: {
+  label: string;
+  hint: string;
+  value: number | undefined;
+  /** What it goes back to when "No limit" is turned off. */
+  fallback: number;
+  max: number;
+  onChange: (cap: number) => void;
+}) {
+  const cap = value ?? fallback;
+  const none = cap === NO_LIMIT;
+  return (
+    <div className="grid content-start gap-2">
+      <TextField
+        label={label}
+        type="number"
+        min={1}
+        max={max}
+        hint={hint}
+        disabled={none}
+        placeholder={none ? "No limit" : undefined}
+        value={none ? "" : String(cap)}
+        onChange={(n) => onChange(Math.max(1, Math.min(max, Number(n) || 1)))}
+      />
+      <label className="flex items-center gap-2 text-xs">
+        <Switch checked={none} onCheckedChange={(c) => onChange(c ? NO_LIMIT : fallback)} />
+        No limit
+      </label>
+    </div>
   );
 }
 
@@ -41,8 +81,8 @@ export function ApplySettingsForm({
       <CardHeader>
         <CardTitle>Applying</CardTitle>
         <CardDescription>
-          Easy Apply on LinkedIn, from the job page or automatically for searches with auto-apply on. Today: {today} of {cap}{" "}
-          attempts.
+          Easy Apply on LinkedIn, from the job page or automatically for searches with auto-apply on. Today: {today}
+          {cap === NO_LIMIT ? "" : ` of ${cap}`} attempts.
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-6">
@@ -79,14 +119,13 @@ export function ApplySettingsForm({
         </div>
 
         <div className="grid gap-4 sm:grid-cols-3">
-          <TextField
+          <DailyLimit
             label="LinkedIn applications per day"
-            type="number"
-            min={1}
-            max={50}
-            hint="Every use of your account counts: Easy Apply, and finding where a company-site posting's Apply leads. Dry runs too. Fewer is safer."
-            value={String(cap)}
-            onChange={(n) => set({ dailyCap: { ...v.dailyCap, linkedin: Math.max(1, Math.min(50, Number(n) || 1)) } })}
+            max={500}
+            fallback={15}
+            hint="Every use of your account counts: Easy Apply, and finding where a company-site posting's Apply leads. Dry runs too. Fewer is safer: LinkedIn restricts accounts that apply too much."
+            value={v.dailyCap.linkedin}
+            onChange={(linkedin) => set({ dailyCap: { ...v.dailyCap, linkedin } })}
           />
           <TextField
             label="Shortest gap (minutes)"
@@ -122,14 +161,13 @@ export function ApplySettingsForm({
             checked={v.email.dryRun}
             onChange={(dryRun) => set({ email: { ...v.email, dryRun } })}
           />
-          <TextField
+          <DailyLimit
             label="Company sites and emails per day"
-            type="number"
-            min={1}
-            max={100}
+            max={1000}
+            fallback={30}
             hint="This lane's limit; it shares no account, so it can be higher than LinkedIn's. Dry runs count too."
-            value={String(v.dailyCap.other ?? 10)}
-            onChange={(n) => set({ dailyCap: { ...v.dailyCap, other: Math.max(1, Math.min(100, Number(n) || 1)) } })}
+            value={v.dailyCap.other}
+            onChange={(other) => set({ dailyCap: { ...v.dailyCap, other } })}
           />
         </div>
 
@@ -155,14 +193,13 @@ export function ApplySettingsForm({
             checked={v.bidding.dryRun}
             onChange={(dryRun) => set({ bidding: { ...v.bidding, dryRun } })}
           />
-          <TextField
+          <DailyLimit
             label="Bids per day"
-            type="number"
-            min={1}
-            max={50}
+            max={500}
+            fallback={10}
             hint="Bids placed or dry-run; skips don't count. Freelancer.com also limits bids per month by plan."
-            value={String(v.dailyCap.freelancer ?? 10)}
-            onChange={(n) => set({ dailyCap: { ...v.dailyCap, freelancer: Math.max(1, Math.min(50, Number(n) || 1)) } })}
+            value={v.dailyCap.freelancer}
+            onChange={(freelancer) => set({ dailyCap: { ...v.dailyCap, freelancer } })}
           />
         </div>
 

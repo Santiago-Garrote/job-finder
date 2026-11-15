@@ -24,7 +24,7 @@ interface Step {
 export function PipelineCard({ p }: { p: Pipeline }) {
   const off = !p.settings.enabled ? "Auto-apply is off in Settings" : undefined;
   const cap = p.settings.dailyCap.linkedin ?? 15;
-  const otherCap = p.settings.dailyCap.other ?? 10;
+  const otherCap = p.settings.dailyCap.other ?? 30;
   const nextSearch = p.nextSearch && p.nextSearch > new Date() ? until(p.nextSearch) : "now";
   const steps: Step[] = [
     { name: "Search", does: "Runs each saved search on its interval; that's when the next one is", count: null, value: nextSearch, href: "/searches" },
@@ -33,7 +33,7 @@ export function PipelineCard({ p }: { p: Pipeline }) {
     { name: "New matches", does: "Matches at or above the search's minimum, not queued yet; they join the queue within half an hour", count: p.toQueue, blocked: off },
     {
       name: "Queued to apply",
-      does: `Waiting their turn, best match first. Tailors the CV and applies a few minutes apart: two lanes side by side: LinkedIn up to ${cap}/day (${p.today} today), company sites and email up to ${otherCap}/day (${p.todayOther} today)${p.settings.dryRun ? "; dry run: nothing is sent" : ""}`,
+      does: `Waiting their turn, best match first. Tailors the CV and applies a few minutes apart: two lanes side by side: LinkedIn ${cap ? `up to ${cap}/day` : "with no daily limit"} (${p.today} today), company sites and email ${otherCap ? `up to ${otherCap}/day` : "with no daily limit"} (${p.todayOther} today)${p.settings.dryRun ? "; dry run: nothing is sent" : ""}`,
       count: p.queued,
       blocked: off,
       href: "/applications?tab=queued",

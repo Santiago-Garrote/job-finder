@@ -37,9 +37,21 @@ export function coreName(company: string): string {
   return core.length >= 3 ? core : first;
 }
 
-/** Named by its full name or its core name, whole words. */
+/**
+ * Named by its full name or its core name, whole words. A one-word name has to be written
+ * as a name (capitalised): "busca personal" doesn't name the company Personal.
+ */
 export function namedIn(text: string, company: string): boolean {
-  return mentions(text, company) || mentions(text, coreName(company));
+  return [...new Set([company, coreName(company)])].some((n) => (/\s/.test(n.trim()) ? mentions(text, n) : mentionsAsName(text, n)));
+}
+
+function mentionsAsName(text: string, name: string): boolean {
+  const n = norm(name).trim();
+  if (n.length < 2) return false;
+  const folded = text.normalize("NFD").replace(/[̀-ͯ]/g, "");
+  const re = new RegExp(`(^|[^a-z0-9])(${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})(?=[^a-z0-9]|$)`, "gi");
+  for (const m of folded.matchAll(re)) if (/^[A-Z0-9]/.test(m[2]!)) return true;
+  return false;
 }
 
 /** The sender's domain is the company's ("indistaffingservices.com" for INDI Staffing Services, "mygrafton.com" for Grafton). */

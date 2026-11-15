@@ -6,7 +6,7 @@
 export interface DaySummary {
   /** Applications sent today. */
   sent: number;
-  /** Application attempts today (sent, stopped, failed), against the daily cap. */
+  /** Application attempts today (sent, stopped, failed), against the daily cap (0: none). */
   attempts: number;
   cap: number;
   /** Replies from a person today, by kind (interview, offer, assessment, response, rejected). */
@@ -45,7 +45,7 @@ export function formatDailySummary(s: DaySummary): { title: string; message: str
     .join(" · ");
 
   const lines = [
-    `Sent ${s.sent} of ${s.attempts} attempt${s.attempts === 1 ? "" : "s"} (daily cap ${s.cap}).`,
+    `Sent ${s.sent} of ${s.attempts} attempt${s.attempts === 1 ? "" : "s"} (${s.cap ? `daily cap ${s.cap}` : "no daily cap"}).`,
     replyParts.length ? `Replies: ${replyParts.join(", ")}.` : "No replies from companies today.",
     s.needYou
       ? `${plural(s.needYou, "application")} waiting for you${s.needYouToday ? ` (${s.needYouToday} new today)` : ""}.`

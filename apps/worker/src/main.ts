@@ -25,7 +25,7 @@ import {
   TOKEN_DAYS,
   tokenAgeDays,
 } from "@jf/apply";
-import { application, createDb, dropStrayQuestions, getApplySettings, getLlmConfig, pruneActivity, recordActivity, recordLlmCall, type ActivityLine } from "@jf/db";
+import { application, capReached, createDb, dropStrayQuestions, getApplySettings, getLlmConfig, pruneActivity, recordActivity, recordLlmCall, type ActivityLine } from "@jf/db";
 import { eq, sql } from "drizzle-orm";
 import { analyzePending, describeNext, dueSearches, runSearch } from "@jf/discovery";
 import { markGhosted, watchInbox } from "@jf/mail";
@@ -183,7 +183,7 @@ async function applyNext(lane: Lane, llm: ReturnType<typeof buildRouter>): Promi
     await notify.problem("LinkedIn is logged out", "Applications are waiting. Run `pnpm linkedin:login` on the machine running job-finder.");
     return;
   }
-  if ((await attemptsToday(db, lane)) >= cap) {
+  if (capReached(await attemptsToday(db, lane), cap)) {
     state.nextAt = Date.now() + 30 * 60_000;
     log(`${name}: daily limit of ${cap} reached; "${next.title}" waits until tomorrow`);
     return;
@@ -258,7 +258,7 @@ async function bidNext(llm: ReturnType<typeof buildRouter>): Promise<void> {
     }
   }
   const cap = dailyCap.freelancer ?? 10;
-  if ((await bidsToday(db)) >= cap) {
+  if (capReached(await bidsToday(db), cap)) {
     nextBidAt = Date.now() + 30 * 60_000;
     log(`daily limit of ${cap} Freelancer.com bids reached; "${next.title}" waits until tomorrow`);
     return;

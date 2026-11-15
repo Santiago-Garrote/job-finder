@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifyByRules, coreName, fromCompany, isCandidate, mentions } from "./classify.ts";
+import { classifyByRules, coreName, fromCompany, isCandidate, mentions, namedIn } from "./classify.ts";
 import { linkedInTitle } from "./process.ts";
 import { matchApplication, type ApplicationRef } from "./match.ts";
 
@@ -107,5 +107,23 @@ describe("emails from the inbox that were missed", () => {
   it("the job title in LinkedIn's sent email", () => {
     expect(linkedInTitle("Se ha enviado tu solicitud a Nortal.\n\n(1608) Forward Deployed Engineer\nNortal\nBuenos Aires", "Nortal")).toBe("(1608) Forward Deployed Engineer");
     expect(linkedInTitle("Se ha enviado tu solicitud a Sezzle. Software Engineer II (Argentina) Sezzle Buenos Aires Ver anuncio", "Sezzle")).toBe("Software Engineer II (Argentina)");
+  });
+});
+
+describe("emails wrongly matched in the rescan", () => {
+  const at = new Date("2026-11-12");
+  const apps: ApplicationRef[] = [
+    { id: "personal", company: "Personal", title: "Sr Software Developer", appliedAt: at, sent: false },
+    { id: "alignerr", company: "Alignerr", title: "Software Engineer", appliedAt: at, sent: true },
+    { id: "jobgether", company: "Jobgether", title: "Java Fullstack Software Engineer", appliedAt: at, sent: true },
+  ];
+  it("a one-word company only as a name, not as a common word", () => {
+    expect(matchApplication(mail("La Segunda Seguros CLSG busca personal para un puesto de En remoto", "", "jobs-noreply@linkedin.com"), apps)).toBeNull();
+    expect(namedIn("Your application to Personal", "Personal")).toBe(true);
+    expect(namedIn("Gracias por postularte a SEIDOR", "Seidor")).toBe(true);
+  });
+  it("LinkedIn emails by their subject, not the similar jobs below or the newsletter's author", () => {
+    expect(matchApplication(mail("Santiago, solicita ya el empleo de Desarrollador en Gusanito Lector", "Empleos similares: Alignerr está contratando", "jobs-noreply@linkedin.com"), apps)).toBeNull();
+    expect(matchApplication(mail("Why Do Recruiters Ghost Candidates After 40?", "", "newsletters-noreply@linkedin.com", "Jobgether a través de LinkedIn"), apps)).toBeNull();
   });
 });

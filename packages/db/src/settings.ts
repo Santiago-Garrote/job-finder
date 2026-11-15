@@ -9,6 +9,7 @@ export const ApplySettings = z.object({
   enabled: z.boolean().default(false),
   /** Fill forms and screenshot, but never click submit. */
   dryRun: z.boolean().default(true),
+  /** Per day, by lane or site. 0 = no limit. */
   dailyCap: z.record(z.string(), z.number().int().nonnegative()).default({
     linkedin: 15,
     greenhouse: 30,
@@ -17,7 +18,7 @@ export const ApplySettings = z.object({
     workable: 30,
     freelancer: 10,
     /** Outside LinkedIn: company sites and emails together. */
-    other: 10,
+    other: 30,
   }),
   /** Applications by email (postings that say "email us"): their own dry run, since an email can't be taken back. */
   email: z
@@ -41,6 +42,15 @@ export const ApplySettings = z.object({
   maxGapSeconds: z.number().int().nonnegative().default(300),
 });
 export type ApplySettings = z.infer<typeof ApplySettings>;
+
+/** A daily limit of 0 means none. */
+export const NO_LIMIT = 0;
+
+/** Whether today's count has used up a daily limit (never, for no limit). */
+export const capReached = (count: number, cap: number) => cap !== NO_LIMIT && count >= cap;
+
+/** A daily limit for people: "no limit" or the number. */
+export const capLabel = (cap: number) => (cap === NO_LIMIT ? "no limit" : String(cap));
 
 export async function getApplySettings(db: Db): Promise<ApplySettings> {
   const [row] = await db.select().from(setting).where(eq(setting.key, "apply"));

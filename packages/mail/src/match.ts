@@ -35,8 +35,11 @@ export function matchApplication(mail: MailText, apps: ApplicationRef[]): { id: 
   const ids = linkedinJobIds(mail.text);
   const linked = apps.find((a) => a.linkedinId && ids.includes(a.linkedinId));
   if (linked) return { id: linked.id, by: "LinkedIn job link" };
-  const head = `${mail.fromName ?? ""} ${mail.fromAddress.split("@")[1] ?? ""} ${mail.subject}`;
-  const body = mail.text;
+  // LinkedIn's emails list other companies' jobs and come "from" whoever wrote a newsletter:
+  // past the job link, only their subject says which company they're about.
+  const fromLinkedIn = /@([\w-]+\.)*linkedin\.com$/i.test(mail.fromAddress);
+  const head = fromLinkedIn ? mail.subject : `${mail.fromName ?? ""} ${mail.fromAddress.split("@")[1] ?? ""} ${mail.subject}`;
+  const body = fromLinkedIn ? "" : mail.text;
   const scored = apps
     .map((a) => {
       const slug = boardSlug(a.applyUrl);
