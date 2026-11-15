@@ -1,6 +1,7 @@
 import { chromium, type Browser, type Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { errorQuestions, installHelpers, readFields } from "./easy-apply.ts";
+import { errorQuestions, fill, installHelpers, readFields } from "./easy-apply.ts";
+import { applicationField } from "./site-form.ts";
 
 let browser: Browser;
 let page: Page;
@@ -53,6 +54,43 @@ describe("reading a form's fields", { timeout: 30_000 }, () => {
     expect(fields.filter((f) => /Full Name/.test(f.label)).map((f) => f.kind)).toEqual(["text"]);
     // The text around each field goes with it, closest first, to check the label against.
     expect(fields.find((f) => f.kind === "checkbox")!.context).toMatch(/^I agree to the Terms of Service/);
+  });
+
+  // Ledgebrook: a careers listing, not a form. Its location filter and newsletter box aren't the application.
+  it("a listing's filter and a newsletter box aren't application fields; a real form's are", async () => {
+    const listing = await read(`
+      <label for="loc">LOCATION</label><select id="loc"><option>All locations</option><option>Remote - US</option></select>
+      <a href="/job/1">Full Stack Engineer</a>
+      <form aria-label="Newsletter Form"><input type="email" placeholder="Business email *" required><input type="submit" value="Submit"></form>`);
+    expect(listing.length).toBe(2);
+    expect(listing.filter(applicationField)).toEqual([]);
+
+    const form = await read(`
+      <form><label for="n">Full name *</label><input id="n" required>
+        <label for="w">Which apply to you? *</label><select id="w" required><option>All of the above</option><option>None</option></select>
+        <label for="l">Location *</label><select id="l" required><option>Buenos Aires</option><option>Remote</option></select></form>`);
+    expect(form.filter(applicationField).map((f) => f.label)).toEqual(["Full name", "Which apply to you?", "Location"]);
+  });
+
+  // Collabify's Google Form: the email is an input, the Yes/No is role="radio" divs with no inputs.
+  it("reads a Google Forms choice drawn without inputs, and picks an option in it", async () => {
+    const html = `
+      <div role="listitem"><div id="e1" role="heading">Correo electrónico<span> *</span></div>
+        <input type="email" aria-label="Tu dirección de correo electrónico" required></div>
+      <div role="listitem"><div id="i5" role="heading"><span>Have you personally built and maintained a multi-tenant SaaS product?</span><span aria-label="Pregunta obligatoria"> *</span></div>
+        <div aria-labelledby="i5 i8" aria-required="true" role="radiogroup">
+          <label for="i10"><div id="i10" aria-label="Yes" data-value="Yes" role="radio" aria-checked="false" tabindex="0"><div></div></div><span>Yes</span></label>
+          <label for="i13"><div id="i13" aria-label="No" data-value="No" role="radio" aria-checked="false" tabindex="0"><div></div></div><span>No</span></label>
+        </div></div>
+      <script>for (const r of document.querySelectorAll("[role=radio]")) r.addEventListener("click", () => {
+        for (const o of document.querySelectorAll("[role=radio]")) o.setAttribute("aria-checked", String(o === r));
+      });</script>`;
+    const fields = await read(html);
+    const q = fields.find((f) => f.kind === "radio")!;
+    expect(q).toMatchObject({ label: "Have you personally built and maintained a multi-tenant SaaS product?", required: true, options: ["Yes", "No"], value: "" });
+
+    await fill(page.locator("body"), q, "Yes");
+    expect((await readFields(page.locator("body"))).find((f) => f.kind === "radio")!.value).toBe("Yes");
   });
 
   it("reads the character limit from LinkedIn's counter or maxlength", async () => {

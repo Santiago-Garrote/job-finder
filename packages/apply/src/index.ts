@@ -6,7 +6,7 @@ export * from "./freelancer.ts";
 export * from "./questions.ts";
 export { BUILTIN_RULES, dbRuleStore, memoryRuleStore, RuleStep, runRule, type Rule, type RuleStore } from "./rules.ts";
 export * from "./systems.ts";
-export { clearSessionInfo, readSessionInfo, type SessionInfo } from "./browser.ts";
+export { BrowserBusyError, clearSessionInfo, readSessionInfo, type SessionInfo } from "./browser.ts";
 export type { EasyApplyOutcome } from "./easy-apply.ts";
 export { applicationDir, DOCUMENT_PREFIX, documentsDir, storageDir } from "./storage.ts";
 export { handoffFor } from "./handoff.ts";

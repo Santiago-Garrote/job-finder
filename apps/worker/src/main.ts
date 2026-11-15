@@ -12,6 +12,7 @@ import {
   applyToJob,
   attemptsToday,
   bidOnJob,
+  BrowserBusyError,
   bidsToday,
   FreelancerAuthError,
   nextBid,
@@ -232,7 +233,8 @@ async function applyNext(lane: Lane, llm: ReturnType<typeof buildRouter>): Promi
       await notify.problem("LinkedIn showed a security check", "Automatic applying is off. Open LinkedIn in your browser, resolve it, then turn auto-apply on in Settings.");
     }
   } catch (e) {
-    log(`  ${tag} failed: ${e instanceof Error ? e.message : String(e)}`, { ...about, level: "error" });
+    if (e instanceof BrowserBusyError) log(`  ${tag} ${e.message} Back in the queue; trying again in a minute.`, { ...about, level: "warn" });
+    else log(`  ${tag} failed: ${e instanceof Error ? e.message : String(e)}`, { ...about, level: "error" });
   }
   state.nextAt = Date.now() + 60_000;
   if (!next.retryNow) {

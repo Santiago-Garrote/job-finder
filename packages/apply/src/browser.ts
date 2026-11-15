@@ -4,6 +4,12 @@ import { chromium, type BrowserContext } from "playwright";
 import { linkedInProfileDir, siteRunProfileDir, siteSessionsPath, sitesProfileDir } from "./storage.ts";
 
 /**
+ * The lane's browser profile is held by another browser (an application, a login or a
+ * handoff window). Not the application's fault: it goes back in the queue as it was.
+ */
+export class BrowserBusyError extends Error {}
+
+/**
  * A persistent Chromium profile, so the LinkedIn login survives between runs the way
  * it does in a normal browser. Only one process can use it at a time.
  */
@@ -18,7 +24,7 @@ export async function openLinkedInBrowser(opts: { headless: boolean }): Promise<
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     if (/ProcessSingleton|profile.*in use|SingletonLock/i.test(message)) {
-      throw new Error("The LinkedIn browser is already open (another application or the login window). Close it and retry.");
+      throw new BrowserBusyError("The LinkedIn browser is already open (another application or the login window). Close it and retry.");
     }
     throw e;
   }
@@ -38,7 +44,7 @@ export async function openSiteRunBrowser(opts: { headless: boolean }): Promise<B
     });
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
-    if (/ProcessSingleton|profile.*in use|SingletonLock/i.test(message)) throw new Error("The company-site browser is already in use by another application.");
+    if (/ProcessSingleton|profile.*in use|SingletonLock/i.test(message)) throw new BrowserBusyError("The company-site browser is already in use by another application.");
     throw e;
   }
 }

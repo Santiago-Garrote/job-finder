@@ -250,13 +250,19 @@ describe("answer matching", () => {
     expect(llm.calls).toBe(0);
   });
 
-  it("ticks a lone terms/privacy consent box, no AI call", async () => {
+  it("ticks a lone terms/privacy consent box, in any of its languages, no AI call", async () => {
     const llm = fakeLlm({});
+    const box = (key: string, label: string): FormField => ({ key, label, kind: "checkbox", required: false, options: ["Yes", "No"], value: "" });
     const r = await answerFields(
-      [{ key: "a", label: "Acepto los términos y condiciones descritos anteriormente", kind: "checkbox", required: false, options: ["Yes", "No"], value: "" }],
+      [
+        box("es", "Acepto los términos y condiciones descritos anteriormente"),
+        // ABGi (Teamtailor, French).
+        box("fr", "Requis. En me connectant, j'accepte d'avoir lu la Politique de confidentialité et de pouvoir recevoir des mises à jour de ABGi"),
+        box("pt", "Concordo com os termos de uso e a política de privacidade"),
+      ],
       { profile, llm, job: { title: "Dev", company: "Acme" } },
     );
-    expect(r[0]).toMatchObject({ key: "a", value: "Yes" });
+    expect(r.map((x) => x.value)).toEqual(["Yes", "Yes", "Yes"]);
     expect(llm.calls).toBe(0);
   });
 

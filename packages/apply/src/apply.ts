@@ -7,7 +7,7 @@ import { application, confirmSubmitted, job, mailMessage, profile, recordAttempt
 import { and, desc, eq, gte, inArray, ne, sql } from "drizzle-orm";
 import type { Page } from "playwright";
 import { answerFields, documentFor } from "./answer.ts";
-import { clearSessionInfo, loadSiteSessions, openLinkedInBrowser, openSiteRunBrowser } from "./browser.ts";
+import { BrowserBusyError, clearSessionInfo, loadSiteSessions, openLinkedInBrowser, openSiteRunBrowser } from "./browser.ts";
 import { openCompanySite, resolveCompanySite } from "./company.ts";
 import { cvForJob } from "./cv.ts";
 import { emailApplication } from "./email.ts";
@@ -158,7 +158,8 @@ export async function applyToJob(db: Db, llm: LlmProvider, jobId: string, opts: 
     return { applicationId: appId, outcome };
   };
 
-  // Assisted mode leaves the browser open on the half-filled form (only when it's visible).
+  // Assisted mode leaves the browser open on the half-filled form (only when it's visible, and
+  // only from the Apply button: a lane's next application needs the profile; handoffs open their own window).
   let keepOpen = false;
   try {
     const dir = await applicationDir(appId);
@@ -189,7 +190,7 @@ export async function applyToJob(db: Db, llm: LlmProvider, jobId: string, opts: 
       if (siteUrl) {
         log(`It applies on ${siteUrl}`);
         const r = await fillCompanySite(db, llm, page, siteUrl, { job: j, profile: p, appId, dir, dryRun: opts.dryRun, log });
-        keepOpen = r.outcome.status === "needs_attention" && !!r.outcome.keepOpen && !opts.headless;
+        keepOpen = r.outcome.status === "needs_attention" && !!r.outcome.keepOpen && !opts.headless && !opts.lane;
         return await finish(r.outcome, { answers: r.answers, artifacts: { screenshots: r.screenshots } });
       }
       // Check for Easy Apply first, so a posting that can't be applied to costs no AI call.
@@ -214,7 +215,7 @@ export async function applyToJob(db: Db, llm: LlmProvider, jobId: string, opts: 
       if (opened.done?.outcome.status === "external") {
         const r = await applyOnCompanySite(db, llm, page, { job: j, profile: p, appId, dir, dryRun: opts.dryRun, log });
         const shots = [...opened.done.screenshots, ...r.screenshots];
-        keepOpen = r.outcome.status === "needs_attention" && !!r.outcome.keepOpen && !opts.headless;
+        keepOpen = r.outcome.status === "needs_attention" && !!r.outcome.keepOpen && !opts.headless && !opts.lane;
         return await finish(r.outcome, { answers: r.answers, artifacts: { screenshots: shots } });
       }
       if (opened.done) {
@@ -240,6 +241,14 @@ export async function applyToJob(db: Db, llm: LlmProvider, jobId: string, opts: 
     }
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
+    // Its browser was busy: it never ran, so back in the queue without using up an attempt.
+    if (e instanceof BrowserBusyError) {
+      await db
+        .update(application)
+        .set({ status: "queued", error: message, attempts: sql`greatest(${application.attempts} - 1, 0)` })
+        .where(eq(application.id, appId));
+      throw e;
+    }
     // Out of automatic retries: it's yours to finish.
     const handoff: Handoff | null =
       app!.attempts >= MAX_ATTEMPTS

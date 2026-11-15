@@ -10,7 +10,7 @@ import { answerFields } from "./answer.ts";
 import { openCompanySite, resolveCompanySite } from "./company.ts";
 import { installHelpers } from "./easy-apply.ts";
 import { memoryRuleStore, type RuleStore } from "./rules.ts";
-import { closedPosting, detectSystem, jobIdOf, sameSite } from "./systems.ts";
+import { closedPosting, detectSystem, hiringHost, jobIdOf, sameSite } from "./systems.ts";
 
 const fixture = (name: string) => readFile(new URL(`../fixtures/sites/${name}`, import.meta.url), "utf8");
 
@@ -180,6 +180,57 @@ describe("company sites", { timeout: 60_000 }, () => {
     expect("reason" in r.outcome && r.outcome.reason).toContain("needs an account");
   });
 
+  // BNY: the first form leads to "Register" with a password; that's an account, not a question.
+  it("a sign-up page after the first form is a site account, never a question about a password", async () => {
+    const url = "https://careers.register-co.com/apply";
+    const page = await sites({
+      [url]: `<form onsubmit="return false">
+        <div id="one"><label for="n">Name *</label><input id="n" required>
+          <label for="e">Email *</label><input id="e" type="email" required>
+          <button type="button" onclick="document.getElementById('one').hidden = true; document.getElementById('two').hidden = false">Submit</button></div>
+        <div id="two" hidden><h2>Register</h2><label for="p">Password *</label><input id="p" type="password" required>
+          <button type="button">Register</button></div>
+      </form>`,
+    });
+    const r = await apply(page, url, { dryRun: false, llm: fakeLlm({}).llm });
+    expect(r.outcome.status).toBe("external");
+    expect("reason" in r.outcome && r.outcome.reason).toContain("log in or create an account");
+    expect("questions" in r.outcome && r.outcome.questions).toBeFalsy();
+  });
+
+  // ABGi (Teamtailor, French): submit asks for the consent box, and the button is redrawn.
+  it("ticks a consent box the page asks for after submit, and presses the redrawn button again", async () => {
+    const url = "https://jobs.abgi-like.com/jobs/1";
+    const page = await sites({
+      [url]: `<main><form onsubmit="return false">
+        <label for="n">Nom *</label><input id="n" required>
+        <label for="e">E-mail *</label><input id="e" type="email" required>
+        <div id="consent" hidden><input type="checkbox" id="c"><label for="c">En me connectant, j'accepte d'avoir lu la Politique de confidentialité</label></div>
+        <div id="actions"><button type="button" id="send">Envoyer ma candidature</button></div>
+      </form></main>
+      <script>
+        window.events = [];
+        const press = () => {
+          const consent = document.getElementById("consent");
+          if (!document.getElementById("c").checked) {
+            consent.hidden = false;
+            document.getElementById("c").required = true;
+            // Redrawn, as a framework would: the old element and its marks are gone.
+            document.getElementById("actions").innerHTML = '<button type="button" id="send">Envoyer ma candidature</button>';
+            document.getElementById("send").onclick = press;
+            return;
+          }
+          window.events.push("sent");
+          document.querySelector("main").innerHTML = "<h1>Merci pour votre candidature !</h1>";
+        };
+        document.getElementById("send").onclick = press;
+      </script>`,
+    });
+    const r = await apply(page, url, { dryRun: false, llm: fakeLlm({}).llm });
+    expect(r.outcome).toEqual({ status: "submitted" });
+    expect(await events(page)).toEqual(["sent"]);
+  });
+
   it("stops on a captcha", async () => {
     const url = "https://careers.captcha-co.com/apply";
     const page = await sites({ [url]: await fixture("captcha.html") });
@@ -248,6 +299,14 @@ describe("company sites", { timeout: 60_000 }, () => {
 });
 
 describe("hiring systems", () => {
+  it("a company's application hosted on a hiring system (JazzHR, Google Forms) isn't leaving its site", () => {
+    expect(hiringHost("fusionauth.applytojob.com")).toBe(true);
+    expect(hiringHost("forms.gle")).toBe(true);
+    expect(hiringHost("acme.breezy.hr")).toBe(true);
+    expect(hiringHost("www.facebook.com")).toBe(false);
+    expect(hiringHost("notapplytojob.com")).toBe(false);
+  });
+
   it("detects the system from the URL or the embedding page", () => {
     expect(detectSystem("https://jobs.lever.co/acme/1/apply")).toBe("lever");
     expect(detectSystem("https://jobs.ashbyhq.com/acme/1")).toBe("ashby");

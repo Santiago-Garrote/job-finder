@@ -23,10 +23,12 @@ export interface FormField {
   maxLength?: number;
   /** The text around it on the page, to check the label against. */
   context?: string;
+  /** The form or search box it sits in, as that names itself ("Newsletter Form"). */
+  scope?: string;
 }
 
 const CONSENT =
-  /\b(accept|agree|consent|acepto|aceptar|consiento|autorizo|doy mi consentimiento)\b.*\b(terms|conditions|privacy|data|t[eé]rminos|condiciones|privacidad|datos|pol[ií]tica)/i;
+  /\b(accept|agree|consent|acepto|aceptar|consiento|autorizo|doy mi consentimiento|j'accepte|accepte|consens|aceito|concordo)\b.*\b(terms|conditions|privacy|data|t[eé]rminos|condiciones|privacidad|datos|pol[ií]tica|politique|confidentialit[ée]|donn[ée]es|termos|privacidade|dados)/i;
 
 export type Resolution =
   | { key: string; value: string; source: FormAnswer["source"]; basis?: string }
@@ -97,13 +99,14 @@ function contactAnswer(f: FormField, p: Profile): string | null {
   const l = norm(f.label);
   const [first, ...rest] = p.basics.name.trim().split(/\s+/);
   const link = (re: RegExp) => p.basics.links.find((x) => re.test(x.label) || re.test(x.url))?.url ?? null;
-  if (/\bemail\b|correo/.test(l)) return p.basics.email;
+  // English, Spanish, French ("Prénom", "Nom", "Courriel") and Portuguese ("Nome completo", "Sobrenome").
+  if (/\be ?mail\b|correo|courriel/.test(l)) return p.basics.email;
   if (/country code|codigo del? pais/.test(l)) return null;
-  if (/\b(mobile|phone|telefono|celular)\b/.test(l)) return p.basics.phone ?? null;
-  if (/^(first name|given name|nombre)$/.test(l)) return first ?? null;
-  if (/^(last name|family name|surname|apellidos?)$/.test(l)) return rest.join(" ") || null;
-  if (/^(full name|name|nombre completo)$/.test(l)) return p.basics.name;
-  if (/\b(city|location|ciudad|ubicacion)\b/.test(l) && !/relocat/.test(l)) return p.basics.location ?? null;
+  if (/\b(mobile|phone|telefono|celular|telephone|portable|telefone)\b/.test(l)) return p.basics.phone ?? null;
+  if (/^(first name|given name|nombre|prenom|primeiro nome)$/.test(l)) return first ?? null;
+  if (/^(last name|family name|surname|apellidos?|nom|nom de famille|sobrenome|apelido)$/.test(l)) return rest.join(" ") || null;
+  if (/^(applicant )?(full name|name|nombre completo|nom complet|nome completo|nome)$/.test(l)) return p.basics.name;
+  if (/\b(city|location|ciudad|ubicacion|ville|localisation|cidade|localizacao)\b/.test(l) && !/relocat/.test(l)) return p.basics.location ?? null;
   if (/linkedin/.test(l) && /(url|profile|perfil)/.test(l)) return link(/linkedin/i);
   if (/github/.test(l)) return link(/github/i);
   // Easy Apply is the only caller so far: the posting was found and applied to on LinkedIn.

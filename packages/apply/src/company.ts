@@ -4,8 +4,8 @@ import type { Locator, Page } from "playwright";
 import { z } from "zod";
 import { errorQuestions, installHelpers, readFields, setPace, type EasyApplyResult, type FillOptions } from "./easy-apply.ts";
 import { BUILTIN_RULES, exactName, runRule, type Rule, type RuleStep, type RuleStore } from "./rules.ts";
-import { advance, blocker, body, disabledButton, dismissCookies, formLoaded, holdSends, NOT_APPLICATION, offJob, fillPage, flagged, shot, SITE, submit, type SiteOutcome, type SiteRun } from "./site-form.ts";
-import { closedPosting, detectSystem, hostOf, jobIdOf, NEEDS_ACCOUNT, sameSite, SYSTEM_LABEL, type ApplySystem } from "./systems.ts";
+import { advance, applicationField, blocker, body, disabledButton, dismissCookies, formLoaded, holdSends, offJob, fillPage, flagged, shot, SITE, submit, type SiteOutcome, type SiteRun } from "./site-form.ts";
+import { closedPosting, detectSystem, hiringHost, hostOf, jobIdOf, NEEDS_ACCOUNT, sameSite, SYSTEM_LABEL, type ApplySystem } from "./systems.ts";
 
 /**
  * Applying on a company's own site, cheapest way first:
@@ -196,7 +196,7 @@ async function button(page: Page, name: RegExp, roles: ("button" | "link")[] = [
 
 /** Fields that make a page "the form" (not a lone search box or newsletter field). */
 async function formFields(page: Page) {
-  return (await readFields(body(page))).filter((f) => f.label && !NOT_APPLICATION.test(f.label));
+  return (await readFields(body(page))).filter(applicationField);
 }
 
 /**
@@ -352,7 +352,7 @@ async function aiNavigate(
     if (moved) return moved;
     await dismissCookies(run.page);
     const host = hostOf(run.page.url());
-    if (!sameSite(host, startHost) && detectSystem(run.page.url()) === "other") {
+    if (!sameSite(host, startHost) && detectSystem(run.page.url()) === "other" && !hiringHost(host)) {
       await shot(run, "left-site");
       return { status: "needs_attention", reason: `The navigator ended up off the company's site (${host}); stopped there.` };
     }

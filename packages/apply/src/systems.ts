@@ -87,6 +87,16 @@ export const hostOf = (url: string) => {
   }
 };
 
+/**
+ * Hiring systems without a flow of their own here, where a company's application is hosted
+ * (FusionAuth's is on fusionauth.applytojob.com, JazzHR): going there from the company's
+ * site is still applying, not wandering off.
+ */
+const HOSTED_HIRING =
+  /(^|\.)(applytojob\.com|jazzhr\.com|breezy\.hr|recruitee\.com|jobvite\.com|personio\.(de|com)|pinpointhq\.com|rippling(-ats)?\.com|gupy\.io|quickin\.io|homerun\.co|welcometothejungle\.com|factorialhr\.com|bizneo\.com|recruiterbox\.com|zohorecruit\.(com|eu)|comeet\.(com|co)|hirehive\.com|manatal\.com|freshteam\.com|dover\.com|wellfound\.com|jobscore\.com|hire\.trakstar\.com|recruitcrm\.io|polymer\.co|join\.com|kenjo\.io|softgarden\.(io|de)|talentlyft\.com|hiringthing\.com|catsone\.com|isolvedhire\.com|paylocity\.com|paycomonline\.net|ultipro\.com|ukg\.net|dayforcehcm\.com|oraclecloud\.com|forms\.gle|docs\.google\.com|typeform\.com|tally\.so|jotform\.com|airtable\.com)$/;
+
+export const hiringHost = (host: string) => HOSTED_HIRING.test(host);
+
 /** Same organisation's site: same host, or one is a subdomain of the other's registrable part (acme.com). */
 export function sameSite(a: string, b: string): boolean {
   const base = (h: string) => h.split(".").slice(-2).join(".");

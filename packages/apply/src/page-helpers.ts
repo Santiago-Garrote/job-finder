@@ -15,6 +15,8 @@ export interface PageField {
   maxLength?: number;
   /** The text around it on the page, for when the label was read wrong. */
   context?: string;
+  /** The form or search box it sits in, as that names itself ("Newsletter Form"). */
+  scope?: string;
 }
 
 export interface PageQuestion {
@@ -249,6 +251,49 @@ export function installPageHelpers() {
                 : "text";
       fields.push({ key, label: ctx.label, kind, required, options: [], value: type === "file" ? "" : (input.value ?? "").trim(), maxLength: maxLengthOf(el) });
     }
+    // Choices drawn without inputs (Google Forms): role="radio" / role="checkbox" elements in a
+    // group. Each option is marked with its text, like the input groups above, so filling clicks it.
+    const ariaText = (o: Element) =>
+      clean(o.getAttribute("aria-label")) || clean(o.getAttribute("data-value")) || clean((o as HTMLElement).innerText) || clean((o.parentElement as HTMLElement | null)?.innerText);
+    const ariaGroups = new Set<Element>();
+    for (const opt of Array.from(root.querySelectorAll("[role=radio], [role=checkbox]"))) {
+      if (opt.matches("input") || opt.querySelector("input") || opt.closest("[data-jf-key]")) continue;
+      const group = opt.closest("[role=radiogroup], [role=group], [role=list]") ?? opt.parentElement;
+      if (group) ariaGroups.add(group);
+    }
+    for (const group of ariaGroups) {
+      if (!shown(group, root)) continue;
+      const opts = Array.from(group.querySelectorAll("[role=radio], [role=checkbox]")).filter((o) => !o.matches("input") && !o.querySelector("input"));
+      if (!opts.length) continue;
+      const kind = opts[0]!.getAttribute("role") === "radio" ? "radio" : "checkbox";
+      const named = (group.getAttribute("aria-labelledby") ?? "")
+        .split(/\s+/)
+        .map((id) => (id ? (group.ownerDocument.getElementById(id) as HTMLElement | null)?.innerText : ""))
+        .join(" ");
+      const ctx = clean(named) ? { label: clean(named), raw: named } : clean(group.getAttribute("aria-label")) ? { label: clean(group.getAttribute("aria-label")), raw: group.getAttribute("aria-label") ?? "" } : contextLabel(group, root);
+      if (!ctx.label) continue;
+      const key = `jf-${n++}`;
+      group.setAttribute("data-jf-key", key);
+      fields.push({
+        key,
+        label: ctx.label,
+        kind,
+        required: group.getAttribute("aria-required") === "true" || /\*/.test(ctx.raw) || /\*/.test((group.closest("[role=listitem]") as HTMLElement | null)?.innerText ?? ""),
+        options: [
+          ...new Set(
+            opts
+              .map((o) => {
+                const text = ariaText(o);
+                if (text) o.setAttribute("data-jf-option", text);
+                return text;
+              })
+              .filter(Boolean),
+          ),
+        ],
+        value: opts.filter((o) => o.getAttribute("aria-checked") === "true").map(ariaText).join(", "),
+      });
+    }
+
     // Uploads with no file input: LinkedIn shows a bare "Cargar" / "Upload" button that opens a
     // file picker. The resume button is handled by the filler itself.
     for (const btn of Array.from(root.querySelectorAll<HTMLButtonElement>("button"))) {
@@ -259,7 +304,16 @@ export function installPageHelpers() {
       btn.setAttribute("data-jf-key", key);
       fields.push({ key, label: ctx.label, kind: "file", required: /\*\s*$/.test(ctx.raw.trim()), options: [], value: "" });
     }
-    for (const f of fields) f.context = surroundings(root.querySelector(`[data-jf-key="${f.key}"]`), root);
+    for (const f of fields) {
+      const el = root.querySelector(`[data-jf-key="${f.key}"]`);
+      f.context = surroundings(el, root);
+      const box = el?.closest("form, [role=search], [role=form]");
+      f.scope = box
+        ? [box.getAttribute("aria-label"), box.getAttribute("name"), box.id, box.getAttribute("data-name"), box.getAttribute("action"), box.getAttribute("role") === "search" ? "search" : ""]
+            .filter(Boolean)
+            .join(" ")
+        : "";
+    }
     return fields;
   };
 

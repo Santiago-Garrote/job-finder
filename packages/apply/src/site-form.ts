@@ -44,11 +44,11 @@ export type SiteOutcome = Extract<EasyApplyOutcome, { status: "submitted" | "dry
 
 // Validation and confirmation texts on company sites, English and Spanish.
 export const SITE = {
-  sent: /thank you for (applying|your (application|interest))|thanks for applying|application (has been |was )?(received|submitted|sent)|we('ve| have) received your application|gracias por (postularte|tu postulaci[oó]n|aplicar|tu inter[eé]s)|(postulaci[oó]n|solicitud) (fue )?(enviada|recibida)|recibimos tu (postulaci[oó]n|solicitud)/i,
+  sent: /thank you for (applying|your (application|interest))|thanks for applying|application (has been |was )?(received|submitted|sent)|we('ve| have) received your application|gracias por (postularte|tu postulaci[oó]n|aplicar|tu inter[eé]s)|(postulaci[oó]n|solicitud) (fue )?(enviada|recibida)|recibimos tu (postulaci[oó]n|solicitud)|merci (pour|de) votre candidature|candidature (a (bien )?été |bien )?(envoy[ée]e|re[çc]ue|transmise)|nous avons (bien )?re[çc]u votre candidature|obrigad[oa] (por (se candidatar|sua candidatura|aplicar))|candidatura (foi )?(enviada|recebida)/i,
   cookies: /^(accept( all)?( cookies)?|allow( all)?( cookies)?|i agree|agree|got it|ok|aceptar( todo| todas)?( las cookies)?|acepto|entendido|de acuerdo|permitir( todas)?)$/i,
   openForm: /^(apply( now| here| for this (job|position|role))?|i'?m interested|postular(me|se)?( ahora)?|aplicar( ahora)?( a (este|esta) (empleo|puesto|oferta|b[uú]squeda))?|quiero postularme|solicitar( empleo)?)$/i,
   next: /^(next|continue|save (and|&) continue|siguiente|continuar|guardar y continuar)\b/i,
-  submit: /^(submit( (your )?application)?|send( application)?|apply|complete application|enviar( (mi |la )?(postulaci[oó]n|solicitud))?|postular(me|se)?|finalizar( postulaci[oó]n)?)$/i,
+  submit: /^(submit( (your )?application)?|send( application)?|apply|complete application|enviar( (mi |la )?(postulaci[oó]n|solicitud))?|postular(me|se)?|finalizar( postulaci[oó]n)?|envoyer( ma candidature)?|postuler|soumettre( ma candidature)?|enviar candidatura|candidatar(-se)?)$/i,
 };
 
 export const body = (page: Page) => page.locator("body");
@@ -163,8 +163,22 @@ export async function disabledButton(run: SiteRun, button: Locator): Promise<Sit
  */
 export const NOT_APPLICATION = /search|buscar|newsletter|bolet[ií]n|marketing|cookie|suscrib|subscribe|sin dominio|without (the )?domain|employee|empleado|ya trabajas/i;
 
-/** Fields worth answering: labelled, not uploads, not "follow us" / newsletter / employee-login fields. */
-const answerable = (f: FormField) => f.kind !== "file" && !!f.label && !RE.follow.test(f.label) && !NOT_APPLICATION.test(f.label);
+/**
+ * Part of the application, not the page around it: a labelled field that isn't a newsletter,
+ * search or employee-login one, by its label or by the form it sits in (Ledgebrook's
+ * "Business email" is in a "Newsletter Form"), and not a list filter ("All locations").
+ */
+export const applicationField = (f: FormField) =>
+  !!f.label &&
+  !NOT_APPLICATION.test(f.label) &&
+  !NOT_APPLICATION.test(f.scope ?? "") &&
+  !(f.kind === "select" && FILTER_OPTION.test(f.options[0]?.trim() ?? ""));
+
+/** A list filter's first choice, "show everything" ("All locations"); never "All of the above". */
+const FILTER_OPTION = /^(all|todos|todas|tous|toutes)\b(?!.*\b(above|anteriores|ci-dessus|acima)\b)/i;
+
+/** Fields worth answering: part of the application, not uploads, not "follow us". */
+const answerable = (f: FormField) => f.kind !== "file" && !RE.follow.test(f.label) && applicationField(f);
 
 const LOADING = /^(cargando|loading)\b.*(formulario|form|solicitud|application)/i;
 
@@ -182,7 +196,19 @@ export async function formLoaded(page: Page) {
  * when a person has to step in (unknown required question or upload, a choice that
  * wouldn't stick). Returns how many fields were filled otherwise.
  */
+/**
+ * A page asking for a password is a sign-in or sign-up, wherever it shows up (BNY's comes
+ * after the first form is sent): it needs an account with the site, not an answer from you.
+ */
+async function accountWall(run: SiteRun): Promise<SiteOutcome | null> {
+  if (!(await run.page.locator("input[type=password]").first().isVisible().catch(() => false))) return null;
+  await shot(run, "account");
+  return { status: "external", reason: `The site asks you to log in or create an account; apply yourself at ${run.page.url()}` };
+}
+
 export async function fillPage(run: SiteRun): Promise<{ filled: number } | SiteOutcome> {
+  const wall = await accountWall(run);
+  if (wall) return wall;
   const root = body(run.page);
   const fields = await readFields(root);
   await snapshot(run, "form");
@@ -287,6 +313,8 @@ const confirmed = (run: SiteRun, confirmation: RegExp) =>
 async function lookAgain(run: SiteRun, button: Locator, confirmation: RegExp): Promise<SiteOutcome | { said: string }> {
   let said = "";
   for (let round = 1; round <= 2; round++) {
+    const wall = await accountWall(run);
+    if (wall) return wall;
     const fields = (await readFields(body(run.page))).filter(answerable);
     const invalid = await invalidKeys(run.page);
     let wrong = fields.filter((f) => invalid.has(f.key) || (f.required && !f.value));
@@ -315,17 +343,17 @@ async function lookAgain(run: SiteRun, button: Locator, confirmation: RegExp): P
     if (!wrong.length) break;
     run.log(`The page still wants: ${wrong.map((f) => f.label).join("; ")}. Filling them and submitting again`);
     const resolved = await run.answer(wrong);
-    const missing = resolved.filter((r) => r.value === null);
-    if (missing.length) {
-      const questions = missing.map((m) => {
-        const f = wrong.find((x) => x.key === m.key)!;
-        return { question: f.label, kind: f.kind, options: f.options };
-      });
-      return { status: "needs_attention", reason: `No truthful answer in your profile for: ${questions.map((q) => q.question).join("; ")}`, questions };
-    }
+    // Every field here is one the page wants, so each is treated as required.
+    const stop = stopFor(
+      wrong.map((f) => ({ ...f, required: true })),
+      resolved,
+    );
+    if (stop) return { status: "needs_attention", ...stop };
     const filled = await fillResolved(run, wrong, resolved);
     if (typeof filled !== "number") return filled;
-    await button.click();
+    // The site may have redrawn the form: the pinned button, else whichever submit button it has now.
+    const again = (await button.count()) ? button : run.page.getByRole("button", { name: SITE.submit }).first();
+    await again.click({ timeout: 10_000 }).catch(() => again.click({ force: true, timeout: 10_000 }));
     if (await confirmed(run, confirmation)) {
       await shot(run, "sent");
       return { status: "submitted" };
@@ -348,6 +376,10 @@ export async function submit(run: SiteRun, button: Locator, expect?: RegExp): Pr
     return { status: "dry_run" };
   }
   run.log("Submitting");
+  // Pinned with a mark of its own: the navigator's refs are redrawn whenever it looks again,
+  // and pressing submit a second time (lookAgain) needs the same button (ABGi's "c9").
+  await button.evaluate((el) => el.setAttribute("data-jf-submit", "")).catch(() => {});
+  button = run.page.locator("[data-jf-submit]").first();
   // Something drawn over the button (a sticky banner, a chat bubble): press it through that.
   await button.click({ timeout: 10_000 }).catch(() => button.click({ force: true }));
   const confirmation = expect ?? SITE.sent;
