@@ -1,5 +1,8 @@
 "use server";
 
+import { rm } from "node:fs/promises";
+import path from "node:path";
+import { storageDir } from "@jf/apply";
 import { Profile } from "@jf/core";
 import { draftSearches, parseSearchQuery, type SearchDraft } from "@jf/discovery";
 import { deleteSearchAndJobs, job, profile, search } from "@jf/db";
@@ -48,11 +51,16 @@ export async function saveSearch(input: SearchInput): Promise<SearchResult> {
   return { ok: true, id: row.id };
 }
 
-/** Delete a search and the jobs it found; jobs with application history stay (deleteSearchAndJobs). */
-export async function deleteSearch(id: string): Promise<{ deleted: number; kept: number }> {
-  const result = await deleteSearchAndJobs(db, id);
+/**
+ * Delete a search and everything it found that never went out, its unsent applications
+ * included, with their screenshots and saved pages; what was sent or replied to stays
+ * (deleteSearchAndJobs).
+ */
+export async function deleteSearch(id: string): Promise<{ deleted: number; kept: number; applications: number }> {
+  const { deleted, kept, applicationIds } = await deleteSearchAndJobs(db, id);
+  await Promise.all(applicationIds.map((a) => rm(path.join(storageDir(), "applications", a), { recursive: true, force: true }).catch(() => {})));
   revalidatePath("/", "layout");
-  return result;
+  return { deleted, kept, applications: applicationIds.length };
 }
 
 export async function setSearchEnabled(id: string, enabled: boolean) {
