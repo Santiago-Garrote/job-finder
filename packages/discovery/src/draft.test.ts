@@ -101,7 +101,17 @@ describe("draftSearches", () => {
 describe("planSearches", () => {
   const existing: PlannedSearch[] = [
     { id: "s1", name: "Contract worldwide", source: "linkedin", enabled: true, autoApply: true, minScore: 65, intervalHours: 6, query: {}, stats: "49 applications, 22 senior" },
-    { id: "s2", name: "Junior LatAm", source: "linkedin", enabled: true, autoApply: true, minScore: 55, intervalHours: 6, query: {}, stats: "32 applications, 0 senior" },
+    {
+      id: "s2",
+      name: "Junior LatAm",
+      source: "linkedin",
+      enabled: true,
+      autoApply: true,
+      minScore: 55,
+      intervalHours: 6,
+      query: { keywords: "Junior Software Engineer", location: "Latin America", remote: true, postedWithin: "week", filters: { titleExclude: ["Senior"] } },
+      stats: "32 applications, 0 senior",
+    },
   ];
   const planLlm = (object: object) => {
     const seen: GenerateObjectRequest<z.ZodType>[] = [];
@@ -121,17 +131,32 @@ describe("planSearches", () => {
     const { llm, seen } = planLlm({
       reply: "Borro la de contratos y ajusto la junior.",
       changes: [
-        { action: "delete", searchId: "s1", search: null, autoApply: false, why: "Mostly senior roles" },
-        { action: "update", searchId: "s2", search: junior, autoApply: true, why: "Exclude senior" },
-        { action: "create", searchId: null, search: { ...junior, name: "New" }, autoApply: true, why: "More reach" },
-        { action: "delete", searchId: "nope", search: null, autoApply: false, why: "Not one of theirs" },
-        { action: "update", searchId: "s2", search: null, autoApply: true, why: "No settings" },
-        { action: "create", searchId: null, search: { ...base, name: "Empty", source: "linkedin" }, autoApply: true, why: "Invalid: no keywords" },
+        { action: "delete", searchId: "s1", search: null, edits: [], autoApply: false, why: "Mostly senior roles" },
+        {
+          action: "update",
+          searchId: "s2",
+          search: null,
+          edits: [
+            { field: "titleExclude", value: "[\"Senior\",\"Sr\",\"Lead\"]" },
+            { field: "minScore", value: "60" },
+          ],
+          autoApply: true,
+          why: "Exclude senior",
+        },
+        { action: "create", searchId: null, search: { ...junior, name: "New" }, edits: [], autoApply: true, why: "More reach" },
+        { action: "delete", searchId: "nope", search: null, edits: [], autoApply: false, why: "Not one of theirs" },
+        { action: "update", searchId: "s2", search: null, edits: [], autoApply: true, why: "No settings" },
+        { action: "create", searchId: null, search: { ...base, name: "Empty", source: "linkedin" }, edits: [], autoApply: true, why: "Invalid: no keywords" },
       ],
     });
     const plan = await planSearches(llm, [{ role: "user", content: "Solo junior" }], { searches: existing });
     expect(plan.reply).toBe("Borro la de contratos y ajusto la junior.");
     expect(plan.changes.map((c) => `${c.action}:${"searchId" in c ? c.searchId : c.draft.name}`)).toEqual(["delete:s1", "update:s2", "create:New"]);
+    // An edit changes only what it names; the rest of the search stays as it was.
+    const edit = plan.changes[1]!;
+    if (edit.action !== "update") throw new Error("expected an update");
+    expect(edit.draft.minScore).toBe(60);
+    expect(edit.draft.query).toMatchObject({ source: "linkedin", query: { keywords: "Junior Software Engineer", location: "Latin America", filters: { titleExclude: ["Senior", "Sr", "Lead"] } } });
     // The model sees each search with its id, settings and stats, and the conversation.
     expect(seen[0]!.prompt).toContain("id s1");
     expect(seen[0]!.prompt).toContain("22 senior");

@@ -150,22 +150,54 @@ export type SearchChange =
   | { action: "update"; searchId: string; draft: SearchDraft; autoApply: boolean; why: string }
   | { action: "delete" | "pause" | "resume"; searchId: string; why: string };
 
+/** Settings an edit can change: the search's own, its query's, and its filters'. */
+const EDIT_FIELDS = [
+  "name",
+  "minScore",
+  "intervalHours",
+  "keywords",
+  "location",
+  "remote",
+  "postedWithin",
+  "jobTypes",
+  "skills",
+  "projectTypes",
+  "categories",
+  "boards",
+  "titleInclude",
+  "titleExclude",
+  "locationInclude",
+  "remoteOnly",
+  "maxAgeDays",
+  "engagement",
+  "minPayUsd",
+  "minPayPer",
+  "minProjectUsd",
+] as const;
+const FILTER_FIELDS = new Set<string>(["titleInclude", "titleExclude", "locationInclude", "remoteOnly", "maxAgeDays", "engagement", "minPayUsd", "minPayPer", "minProjectUsd"]);
+
+const EditOut = z.object({
+  field: z.enum(EDIT_FIELDS),
+  value: z.string().describe("The new value as JSON: a quoted string, a number, true or false, a list like [\"senior\",\"lead\"] (the whole list, not just what's added), or null to clear it"),
+});
+
 const ChangeOut = z.object({
   action: z.enum(["create", "update", "delete", "pause", "resume"]),
   searchId: z.string().nullable().describe("update, delete, pause, resume: the id of one of the user's searches. Null for create"),
-  search: DraftOut.nullable().describe("create and update: the whole search as it should be after the change (for update, start from its current settings and change only what's needed). Null for delete, pause, resume"),
+  search: DraftOut.nullable().describe("create only: the whole new search. Null otherwise"),
+  edits: z.array(EditOut).describe("update only: just the settings that change, each with its new value. Empty otherwise"),
   autoApply: z.boolean().describe("create and update: apply (or for Freelancer.com, bid) automatically to jobs at or above minScore"),
   why: z.string().describe("One sentence for the user: what this change does and why"),
 });
 
 const PlanOut = z.object({
-  reply: z.string().describe("Your message to the user: short, plain, in their language"),
+  reply: z.string().describe("Your message to the user: a few short sentences, plain, in their language; the changes speak for themselves"),
   changes: z.array(ChangeOut).max(10).describe("Changes to propose now; empty when you're only answering or asking"),
 });
 
 const PLAN_SYSTEM = `You help a job seeker set up the saved searches of their job-search tool, in a conversation. The tool runs each search on a schedule, scores every job against their profile, and (with auto-apply on) applies by itself to jobs scoring at least the search's minimum. You see their profile, their searches with how each has done so far, and the conversation.
 
-Each turn: answer in "reply", and propose changes in "changes" that get them what they asked for. Nothing you propose happens until they apply it, so propose a complete set (create what's missing, update what's off, delete or pause what works against them) rather than one step at a time. Ask one short question instead when something essential is unclear (the role, the level, where they can work, the kind of work), and propose nothing then.
+Each turn: answer in "reply", and propose changes in "changes" that get them what they asked for. Nothing you propose happens until they apply it, so propose a complete set (an edit lists only the settings that change) (create what's missing, update what's off, delete or pause what works against them) rather than one step at a time. Ask one short question instead when something essential is unclear (the role, the level, where they can work, the kind of work), and propose nothing then.
 
 Read the stats: a search whose applications go to roles above the user's level, or that finds jobs they can't take (wrong country, onsite elsewhere), wastes the daily limit and gets rejections; fix it with title or location filters, or delete it. Two searches finding the same jobs can become one. A search with no replies yet after few applications isn't bad by itself. Deleting a search deletes its jobs and its applications that weren't sent; what was sent stays. Prefer updating over delete-and-create when a search is close.
 
@@ -200,7 +232,8 @@ export async function planSearches(
     .filter(Boolean)
     .join("\n\n");
   const res = await llm.generateObject({ task: "extract", step: "plan-searches", system: PLAN_SYSTEM, prompt, schema: PlanOut, schemaName: "search_plan", maxTokens: 8000 });
-  const ids = new Set(context.searches.map((s) => s.id));
+  const byId = new Map(context.searches.map((s) => [s.id, s]));
+  const ids = new Set(byId.keys());
   const changes = res.object.changes.flatMap((c): SearchChange[] => {
     const why = c.why.trim();
     if (c.action === "create") {
@@ -213,9 +246,9 @@ export async function planSearches(
     }
     if (!c.searchId || !ids.has(c.searchId)) return [];
     if (c.action === "update") {
-      if (!c.search) return [];
+      if (!c.edits.length) return [];
       try {
-        return [{ action: "update", searchId: c.searchId, draft: toDraft(c.search), autoApply: c.autoApply, why }];
+        return [{ action: "update", searchId: c.searchId, draft: applyEdits(byId.get(c.searchId)!, c.edits), autoApply: c.autoApply, why }];
       } catch {
         return [];
       }
@@ -223,4 +256,28 @@ export async function planSearches(
     return [{ action: c.action, searchId: c.searchId, why }];
   });
   return { reply: res.object.reply.trim(), changes };
+}
+
+/** A search with an edit's changes on top of its current settings, validated like a saved one. */
+function applyEdits(s: PlannedSearch, edits: z.infer<typeof EditOut>[]): SearchDraft {
+  const query: Record<string, unknown> = { ...((s.query ?? {}) as Record<string, unknown>) };
+  const filters: Record<string, unknown> = { ...((query.filters ?? {}) as Record<string, unknown>) };
+  let { name, minScore, intervalHours } = s;
+  for (const e of edits) {
+    let value: unknown;
+    try {
+      value = JSON.parse(e.value);
+    } catch {
+      value = e.value;
+    }
+    const target = FILTER_FIELDS.has(e.field) ? filters : query;
+    // A list given as text ("Java, Kotlin") where the setting is a list.
+    if (typeof value === "string" && Array.isArray(target[e.field])) value = value.split(",").map((x) => x.trim()).filter(Boolean);
+    if (e.field === "name") name = String(value ?? name).trim() || name;
+    else if (e.field === "minScore") minScore = Math.min(100, Math.max(0, Math.round(Number(value) || minScore)));
+    else if (e.field === "intervalHours") intervalHours = Math.min(168, Math.max(1, Math.round(Number(value) || intervalHours)));
+    else if (value === null) delete target[e.field];
+    else target[e.field] = value;
+  }
+  return { name, query: parseSearchQuery(s.source, { ...query, filters }), minScore, intervalHours, why: "" };
 }

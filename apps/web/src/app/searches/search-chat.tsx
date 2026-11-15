@@ -76,9 +76,16 @@ export function SearchChat() {
     update(asked);
     setText("");
     think(async () => {
-      const res = await chatAboutSearches(asked.map(forModel));
+      // A reply that never arrives (the connection dropped, the server restarted) shows up
+      // in the chat instead of taking the page down; your message stays, to send again.
+      const res = await chatAboutSearches(asked.map(forModel)).catch((e: unknown) => ({
+        ok: false as const,
+        error: `The reply didn't arrive (${e instanceof Error ? e.message : String(e)}). Send it again.`,
+      }));
       if (!res.ok) {
         toast.error(res.error);
+        update(turns);
+        setText(content);
         return;
       }
       update([...asked, { role: "assistant", content: res.reply, proposals: res.changes.map((view) => ({ view, selected: true })) }]);
@@ -93,7 +100,10 @@ export function SearchChat() {
     if (!picked.length) return;
     if (picked.some((p) => p.view.change.action === "delete") && !confirm("Deleting a search also deletes its jobs and the applications that weren't sent. Go ahead?")) return;
     apply(async () => {
-      const res = await applySearchChanges(picked.map((p) => p.view.change));
+      const res = await applySearchChanges(picked.map((p) => p.view.change)).catch((e: unknown) => ({
+        ok: false,
+        results: [`Couldn't apply: ${e instanceof Error ? e.message : String(e)}`],
+      }));
       update(turns.map((t, j) => (j === turn ? { ...t, applied: res.results } : t)));
       if (res.ok) toast.success("Applied");
       else toast.error("Some changes couldn't be applied; see the chat.");
@@ -180,7 +190,7 @@ export function SearchChat() {
             )}
             {thinking && (
               <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                <Loader2 className="size-4 animate-spin" /> Looking at your searches…
+                <Loader2 className="size-4 animate-spin" /> Looking at your searches; this can take a minute…
               </div>
             )}
             <div ref={end} />
