@@ -65,7 +65,33 @@ function DailyLimit({
   );
 }
 
-export function ApplySettingsForm({
+/**
+ * One part of the apply settings, with its own Save. A part sends only its own fields,
+ * daily limits included (the server merges them by key).
+ */
+function useApplyPart(initial: ApplySettings) {
+  const [v, setV] = useState(initial);
+  const [saving, start] = useTransition();
+  const set = (patch: Partial<ApplySettings>) => setV((prev) => ({ ...prev, ...patch }));
+  const save = (pick: (v: ApplySettings) => Partial<ApplySettings>) =>
+    start(async () => {
+      const res = await saveApplySettings(pick(v));
+      if (res.ok) toast.success("Saved");
+      else toast.error(res.error);
+    });
+  return { v, set, saving, save };
+}
+
+function SaveButton({ saving, onClick }: { saving: boolean; onClick: () => void }) {
+  return (
+    <Button className="w-fit" disabled={saving} onClick={onClick}>
+      {saving ? <Loader2 className="animate-spin" /> : <Save />} Save
+    </Button>
+  );
+}
+
+/** Applying in general (auto-apply, dry run, pace) and the LinkedIn lane. */
+export function LinkedInSettingsForm({
   initial,
   session,
   today,
@@ -74,15 +100,13 @@ export function ApplySettingsForm({
   session: { connectedAt: string } | null;
   today: number;
 }) {
-  const [v, setV] = useState(initial);
-  const [saving, start] = useTransition();
-  const set = (patch: Partial<ApplySettings>) => setV((prev) => ({ ...prev, ...patch }));
+  const { v, set, saving, save } = useApplyPart(initial);
   const cap = v.dailyCap.linkedin ?? 15;
 
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Applying</CardTitle>
+        <CardTitle>Applying and LinkedIn</CardTitle>
         <CardDescription>
           Easy Apply on LinkedIn, from the job page or automatically for searches with auto-apply on. Today: {today}
           {cap === NO_LIMIT ? "" : ` of ${cap}`} attempts.
@@ -103,13 +127,13 @@ export function ApplySettingsForm({
         <div className="grid gap-4">
           <Toggle
             label="Auto-apply"
-            hint="The on/off switch for automatic applications. Turns itself off if LinkedIn shows a security check."
+            hint="The on/off switch for automatic applications, in both lanes. Turns itself off if LinkedIn shows a security check."
             checked={v.enabled}
             onChange={(enabled) => set({ enabled })}
           />
           <Toggle
             label="Dry run"
-            hint="Fill in everything but discard instead of sending. Keep it on until the answers on a few dry runs look right."
+            hint="Fill in everything but discard instead of sending, in both lanes. Keep it on until the answers on a few dry runs look right."
             checked={v.dryRun}
             onChange={(dryRun) => set({ dryRun })}
           />
@@ -148,22 +172,49 @@ export function ApplySettingsForm({
           />
         </div>
 
-        <div className="grid gap-4 border-t pt-6">
-          <div className="grid gap-0.5 text-sm">
-            <span className="font-medium">Company sites and email</span>
-            <span className="text-xs text-muted-foreground">
-              A second lane, running alongside LinkedIn&apos;s in its own browser that never logs into LinkedIn. It fills company
-              application pages (LinkedIn postings whose Apply leads off LinkedIn, once the LinkedIn lane has found where) and jobs
-              from other searches (Hacker News, We Work Remotely, Greenhouse, Lever, Ashby): the AI reads each posting for how to
-              apply, then fills its page (following Dry run above) or emails your application from your Gmail with your tailored CV.
-            </span>
-          </div>
-          <Toggle
-            label="Email dry run"
-            hint="Write the email, but don't send it: read a few on their application pages first. An email can't be taken back."
-            checked={v.email.dryRun}
-            onChange={(dryRun) => set({ email: { ...v.email, dryRun } })}
-          />
+        <SaveButton
+          saving={saving}
+          onClick={() =>
+            save((s) => ({
+              enabled: s.enabled,
+              dryRun: s.dryRun,
+              showBrowser: s.showBrowser,
+              minGapSeconds: s.minGapSeconds,
+              maxGapSeconds: s.maxGapSeconds,
+              dailyCap: { linkedin: s.dailyCap.linkedin ?? 15 },
+            }))
+          }
+        />
+      </CardContent>
+    </Card>
+  );
+}
+
+/** The company-site lane: company application pages and emailed applications. */
+export function SitesSettingsForm({ initial, today }: { initial: ApplySettings; today: number }) {
+  const { v, set, saving, save } = useApplyPart(initial);
+  const cap = v.dailyCap.other ?? 30;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Company sites and email</CardTitle>
+        <CardDescription>
+          A second lane, running alongside LinkedIn&apos;s in its own browser that never logs into LinkedIn. It fills company
+          application pages (LinkedIn postings whose Apply leads off LinkedIn, once the LinkedIn lane has found where) and jobs from
+          other searches (Hacker News, We Work Remotely, Greenhouse, Lever, Ashby): the AI reads each posting for how to apply, then
+          fills its page (following Dry run under Applying and LinkedIn) or emails your application from your Gmail with your
+          tailored CV. Today: {today}
+          {cap === NO_LIMIT ? "" : ` of ${cap}`} attempts.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="grid gap-6">
+        <Toggle
+          label="Email dry run"
+          hint="Write the email, but don't send it: read a few on their application pages first. An email can't be taken back."
+          checked={v.email.dryRun}
+          onChange={(dryRun) => set({ email: { ...v.email, dryRun } })}
+        />
+        <div className="grid gap-4 sm:grid-cols-2">
           <DailyLimit
             label="Company sites and emails per day"
             max={1000}
@@ -173,17 +224,28 @@ export function ApplySettingsForm({
             onChange={(other) => set({ dailyCap: { ...v.dailyCap, other } })}
           />
         </div>
+        <SaveButton saving={saving} onClick={() => save((s) => ({ email: s.email, dailyCap: { other: cap } }))} />
+      </CardContent>
+    </Card>
+  );
+}
 
-        <div className="grid gap-4 border-t pt-6">
-          <div className="grid gap-0.5 text-sm">
-            <span className="font-medium">Freelancer.com bids</span>
-            <span className="text-xs text-muted-foreground">
-              For searches with auto-apply on, the AI reads each project and decides whether to bid, the hours it really takes, the price
-              and the proposal. A bid must earn at least the search&apos;s minimum pay per hour of that estimate. Every decision, skips
-              included, is on the project&apos;s application page. Real bids need a token in <code className="font-mono">FREELANCER_TOKEN</code>{" "}
-              (accounts.freelancer.com/settings/develop, lasts 30 days).
-            </span>
-          </div>
+/** Freelancer.com bidding. */
+export function BiddingSettingsForm({ initial }: { initial: ApplySettings }) {
+  const { v, set, saving, save } = useApplyPart(initial);
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Freelancer.com bids</CardTitle>
+        <CardDescription>
+          For searches with auto-apply on, the AI reads each project and decides whether to bid, the hours it really takes, the price
+          and the proposal. A bid must earn at least the search&apos;s minimum pay per hour of that estimate. Every decision, skips
+          included, is on the project&apos;s application page. Real bids need a token in <code className="font-mono">FREELANCER_TOKEN</code>{" "}
+          (accounts.freelancer.com/settings/develop, lasts 30 days).
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="grid gap-6">
+        <div className="grid gap-4">
           <Toggle
             label="Bidding"
             hint="The on/off switch for judging and bidding on Freelancer.com projects."
@@ -196,6 +258,8 @@ export function ApplySettingsForm({
             checked={v.bidding.dryRun}
             onChange={(dryRun) => set({ bidding: { ...v.bidding, dryRun } })}
           />
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
           <DailyLimit
             label="Bids per day"
             max={500}
@@ -205,20 +269,10 @@ export function ApplySettingsForm({
             onChange={(freelancer) => set({ dailyCap: { ...v.dailyCap, freelancer } })}
           />
         </div>
-
-        <Button
-          className="w-fit"
-          disabled={saving}
-          onClick={() =>
-            start(async () => {
-              const res = await saveApplySettings(v);
-              if (res.ok) toast.success("Saved");
-              else toast.error(res.error);
-            })
-          }
-        >
-          {saving ? <Loader2 className="animate-spin" /> : <Save />} Save
-        </Button>
+        <SaveButton
+          saving={saving}
+          onClick={() => save((s) => ({ bidding: s.bidding, dailyCap: { freelancer: s.dailyCap.freelancer ?? 10 } }))}
+        />
       </CardContent>
     </Card>
   );

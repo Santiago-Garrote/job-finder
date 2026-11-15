@@ -322,11 +322,11 @@ export async function loadJob(id: string) {
   return { job: row, cvs, application: app ?? null };
 }
 
-/** Apply settings, the LinkedIn login state and today's usage of the daily cap. */
+/** Apply settings, the LinkedIn login state and today's usage of each lane's daily cap. */
 export async function loadApplyState() {
   await connection();
-  const [settings, session, today] = await Promise.all([getApplySettings(db), readSessionInfo(), attemptsToday(db)]);
-  return { settings, session, today };
+  const [settings, session, today, todaySites] = await Promise.all([getApplySettings(db), readSessionInfo(), attemptsToday(db), attemptsToday(db, "sites")]);
+  return { settings, session, today, todaySites };
 }
 
 export const APPLICATION_TABS = ["attention", "queued", "submitted", "dry_run", "all"] as const;

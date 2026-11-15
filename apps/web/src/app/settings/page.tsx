@@ -1,15 +1,17 @@
 import { LLM_STEPS, PRESETS, TASK_INFO, type LlmStep } from "@jf/core/llm";
 import { parseChannels } from "@jf/notify";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { connection } from "next/server";
-import { Suspense } from "react";
+import { Suspense, type ReactNode } from "react";
 import { Loading, PageHeader } from "@/components/page-header";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { cn } from "@/lib/utils";
 import { loadGithubStatus } from "@/server/github";
 import { phoneUrl } from "@/server/phone";
 import { loadApplyState, loadLlmSettings, loadLlmUsage, loadLlmUsageBySteps, loadMailStatus, loadPhones } from "@/server/queries";
-import { ApplySettingsForm } from "./apply-settings-form";
+import { BiddingSettingsForm, LinkedInSettingsForm, SitesSettingsForm } from "./apply-settings-form";
 import { GithubConnect } from "./github-connect";
 import { LlmSettingsForm } from "./llm-settings-form";
 import { NotifyTest } from "./notify-test";
@@ -17,40 +19,102 @@ import { PhoneList, PhonePairing } from "./phone-settings";
 
 export const metadata: Metadata = { title: "Settings" };
 
-export default function SettingsPage() {
+/** The sidebar's sections, in groups; the first is shown when none is asked for (?section=). */
+const GROUPS = [
+  {
+    label: "Applying",
+    sections: [
+      { id: "applying", label: "Applying and LinkedIn", render: () => <ApplySection part="linkedin" /> },
+      { id: "sites", label: "Company sites and email", render: () => <ApplySection part="sites" /> },
+      { id: "bids", label: "Freelancer bids", render: () => <ApplySection part="bids" /> },
+    ],
+  },
+  {
+    label: "Connections",
+    sections: [
+      { id: "inbox", label: "Inbox", render: () => <MailSection /> },
+      { id: "notifications", label: "Notifications", render: () => <NotifySection /> },
+      { id: "phone", label: "Phone", render: () => <PhoneSection /> },
+      { id: "github", label: "GitHub", render: () => <GithubSection /> },
+    ],
+  },
+  {
+    label: "AI",
+    sections: [
+      { id: "ai", label: "Providers", render: () => <LlmSection /> },
+      { id: "usage", label: "Usage", render: () => <UsageSection /> },
+    ],
+  },
+] satisfies { label: string; sections: { id: string; label: string; render: () => ReactNode }[] }[];
+
+const SECTIONS = GROUPS.flatMap((g) => g.sections);
+
+export default function SettingsPage({ searchParams }: PageProps<"/settings">) {
   return (
     <>
       <PageHeader
         title="Settings"
-        description="How applications are sent, and which AI providers job-finder uses for each task."
+        description="How applications are sent, where you're told about them, and which AI providers job-finder uses for each task."
       />
-      <div className="grid gap-6">
-        <Suspense fallback={<Loading />}>
-          <ApplySection />
-        </Suspense>
-        <Suspense fallback={<Loading />}>
-          <MailSection />
-        </Suspense>
-        <Suspense fallback={<Loading />}>
-          <NotifySection />
-        </Suspense>
-        <Suspense fallback={<Loading />}>
-          <PhoneSection />
-        </Suspense>
-        <Suspense fallback={<Loading />}>
-          <GithubSection />
-        </Suspense>
-        <Suspense fallback={<Loading />}>
-          <LlmSection />
-        </Suspense>
-        <Suspense fallback={<Loading label="Loading usage…" />}>
-          <UsageSection />
-        </Suspense>
-      </div>
+      {/* The section comes from the URL, which only exists at request time. */}
+      <Suspense
+        fallback={
+          <SettingsLayout active={null}>
+            <Loading />
+          </SettingsLayout>
+        }
+      >
+        <ChosenSection searchParams={searchParams} />
+      </Suspense>
     </>
   );
 }
 
+async function ChosenSection({ searchParams }: { searchParams: PageProps<"/settings">["searchParams"] }) {
+  const { section: raw } = await searchParams;
+  const section = SECTIONS.find((s) => s.id === raw) ?? SECTIONS[0]!;
+  return (
+    <SettingsLayout active={section.id}>
+      <Suspense key={section.id} fallback={<Loading />}>
+        {section.render()}
+      </Suspense>
+    </SettingsLayout>
+  );
+}
+
+/** Sidebar on the left (a row of links above the section on a phone), the section beside it. */
+function SettingsLayout({ active, children }: { active: string | null; children: ReactNode }) {
+  return (
+    <div className="grid gap-6 md:grid-cols-[13rem_minmax(0,1fr)] md:gap-8">
+      <nav aria-label="Settings sections" className="md:sticky md:top-6 md:self-start">
+        {/* On a phone the groups scroll sideways instead of stacking above the section. */}
+        <div className="-mx-4 flex gap-4 overflow-x-auto px-4 [scrollbar-width:none] md:mx-0 md:grid md:gap-5 md:overflow-visible md:px-0">
+          {GROUPS.map((g) => (
+            <div key={g.label} className="grid shrink-0 content-start gap-1">
+              <span className="px-3 text-xs font-medium tracking-wide text-muted-foreground uppercase">{g.label}</span>
+              <div className="flex gap-1 md:grid">
+                {g.sections.map((s) => (
+                  <Link
+                    key={s.id}
+                    href={`/settings?section=${s.id}`}
+                    aria-current={s.id === active ? "page" : undefined}
+                    className={cn(
+                      "rounded-md px-3 py-1.5 text-sm whitespace-nowrap text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
+                      s.id === active && "bg-muted font-medium text-foreground",
+                    )}
+                  >
+                    {s.label}
+                  </Link>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      </nav>
+      <div className="min-w-0">{children}</div>
+    </div>
+  );
+}
 
 /** Where you're told when an application needs you or a company replies (NOTIFY in .env). */
 async function NotifySection() {
@@ -74,7 +138,13 @@ async function NotifySection() {
             Sending to: <span className="font-medium">{channels.map((c) => c.name).join(", ")}</span>
           </p>
         ) : (
-          <p className="text-muted-foreground">Only the phone app (below). Add a channel here only if you want to be told somewhere else too.</p>
+          <p className="text-muted-foreground">
+            Only the{" "}
+            <Link href="/settings?section=phone" className="text-primary underline-offset-4 hover:underline">
+              phone app
+            </Link>
+            . Add a channel here only if you want to be told somewhere else too.
+          </p>
         )}
         {unknown.length > 0 && <p className="text-warning">Not recognised: {unknown.join(", ")}</p>}
         <div className="grid gap-1 text-muted-foreground">
@@ -232,9 +302,11 @@ async function MailSection() {
     </Card>
   );
 }
-async function ApplySection() {
-  const { settings, session, today } = await loadApplyState();
-  return <ApplySettingsForm initial={settings} session={session} today={today} />;
+async function ApplySection({ part }: { part: "linkedin" | "sites" | "bids" }) {
+  const { settings, session, today, todaySites } = await loadApplyState();
+  if (part === "sites") return <SitesSettingsForm initial={settings} today={todaySites} />;
+  if (part === "bids") return <BiddingSettingsForm initial={settings} />;
+  return <LinkedInSettingsForm initial={settings} session={session} today={today} />;
 }
 
 async function LlmSection() {

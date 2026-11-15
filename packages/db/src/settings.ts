@@ -58,7 +58,9 @@ export async function getApplySettings(db: Db): Promise<ApplySettings> {
 }
 
 export async function setApplySettings(db: Db, value: Partial<ApplySettings>): Promise<ApplySettings> {
-  const next = ApplySettings.parse({ ...(await getApplySettings(db)), ...value });
+  const current = await getApplySettings(db);
+  // Daily limits merge by key: a part of Settings sends only its own.
+  const next = ApplySettings.parse({ ...current, ...value, dailyCap: { ...current.dailyCap, ...value.dailyCap } });
   await db.insert(setting).values({ key: "apply", value: next }).onConflictDoUpdate({ target: setting.key, set: { value: next } });
   return next;
 }

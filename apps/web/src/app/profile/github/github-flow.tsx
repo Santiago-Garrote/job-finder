@@ -132,7 +132,7 @@ export function GithubFlow({ choices, automatic, account }: { choices: LlmChoice
           {account && "error" in account && <p className="text-sm text-warning">GitHub: {account.error}</p>}
           {!account && (
             <p className="text-sm text-muted-foreground">
-              <Link href="/settings#github" className="text-primary underline-offset-4 hover:underline">
+              <Link href="/settings?section=github" className="text-primary underline-offset-4 hover:underline">
                 Connect GitHub
               </Link>{" "}
               to pick from your repos, private ones and those you&apos;ve contributed to included, and to have projects written from your
