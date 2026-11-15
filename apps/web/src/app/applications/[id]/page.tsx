@@ -118,7 +118,7 @@ async function ApplicationDetail({ params }: { params: PageProps<"/applications/
           </Card>
         )}
         {!app.error && <ApplicationActions id={app.id} status={app.status} />}
-        <PendingQuestions questions={questions} title="Answer these to continue" />
+        <PendingQuestions questions={questions} title="Answer these to continue" current={app.id} />
         {app.bid && <BidCard bid={app.bid} status={app.status} />}
         {app.email && <EmailCard email={app.email} gmailAccount={process.env.GMAIL_USER ?? null} />}
 

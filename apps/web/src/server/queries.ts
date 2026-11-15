@@ -395,22 +395,33 @@ export async function loadApplication(id: string) {
 /** Questions applications stopped on, most asked first. With `only`, just those questions. */
 export async function loadPendingQuestions(only?: string[]) {
   await connection();
-  const rows = await db
-    .select({
-      id: pendingQuestion.id,
-      question: pendingQuestion.question,
-      kind: pendingQuestion.kind,
-      options: pendingQuestion.options,
-      timesAsked: pendingQuestion.timesAsked,
-      jobTitle: job.title,
-      company: job.company,
-    })
-    .from(pendingQuestion)
-    .leftJoin(job, eq(pendingQuestion.lastJobId, job.id))
-    .orderBy(desc(pendingQuestion.timesAsked), desc(pendingQuestion.lastSeenAt));
-  if (!only) return rows;
+  const [rows, waiting] = await Promise.all([
+    db
+      .select({
+        id: pendingQuestion.id,
+        key: pendingQuestion.key,
+        question: pendingQuestion.question,
+        kind: pendingQuestion.kind,
+        options: pendingQuestion.options,
+        timesAsked: pendingQuestion.timesAsked,
+        jobTitle: job.title,
+        company: job.company,
+      })
+      .from(pendingQuestion)
+      .leftJoin(job, eq(pendingQuestion.lastJobId, job.id))
+      .orderBy(desc(pendingQuestion.timesAsked), desc(pendingQuestion.lastSeenAt)),
+    // The applications stopped on each question (keys as in dropStrayQuestions: lowercased, whitespace collapsed).
+    db.execute<{ key: string; id: string; title: string; company: string }>(sql`
+      select distinct trim(regexp_replace(lower(m), '\\s+', ' ', 'g')) as key, a.id, j.title, j.company
+      from ${application} a join ${job} j on j.id = a.job_id, jsonb_array_elements_text(coalesce(a.missing, '[]'::jsonb)) m
+      where a.status = 'needs_attention'`),
+  ]);
+  const byKey = new Map<string, { id: string; title: string; company: string }[]>();
+  for (const w of waiting) byKey.set(w.key, [...(byKey.get(w.key) ?? []), { id: w.id, title: w.title, company: w.company }]);
+  const out = rows.map(({ key, ...r }) => ({ ...r, key, applications: byKey.get(key) ?? [] }));
+  if (!only) return out.map(({ key: _key, ...r }) => r);
   const wanted = new Set(only.map((q) => q.toLowerCase().replace(/\s+/g, " ").trim()));
-  return rows.filter((r) => wanted.has(r.question.toLowerCase().replace(/\s+/g, " ").trim()));
+  return out.filter((r) => wanted.has(r.key)).map(({ key: _key, ...r }) => r);
 }
 
 /** Everything that happened to an application, oldest first, with the email each came from. */

@@ -1,6 +1,7 @@
 "use client";
 
-import { Check, Loader2, Sparkles } from "lucide-react";
+import { ArrowRight, Check, Loader2, Sparkles } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -19,12 +20,14 @@ export interface PendingQuestion {
   timesAsked: number;
   jobTitle: string | null;
   company: string | null;
+  /** The applications stopped on it, waiting for your answer. */
+  applications: { id: string; title: string; company: string }[];
 }
 
 const selectClass =
   "h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30";
 
-function QuestionRow({ q }: { q: PendingQuestion }) {
+function QuestionRow({ q, current }: { q: PendingQuestion; current?: string }) {
   const router = useRouter();
   const [answer, setAnswer] = useState("");
   // Distinct, real choices ("on" is a browser default for unlabelled options, not a choice).
@@ -53,6 +56,8 @@ function QuestionRow({ q }: { q: PendingQuestion }) {
       router.refresh();
     });
   const id = `pq-${q.id}`;
+  // On an application's own page, the others waiting on it.
+  const waiting = q.applications.filter((a) => a.id !== current);
   return (
     <form
       className="grid gap-2 rounded-lg border p-3"
@@ -68,6 +73,17 @@ function QuestionRow({ q }: { q: PendingQuestion }) {
         Asked {q.timesAsked} time{q.timesAsked === 1 ? "" : "s"}
         {q.jobTitle && ` · last by ${q.jobTitle} at ${q.company}`}
       </p>
+      {waiting.length > 0 && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+          <span className="text-muted-foreground">Waiting on this:</span>
+          {waiting.map((a) => (
+            <Link key={a.id} href={`/applications/${a.id}`} className="inline-flex items-center gap-1 hover:underline">
+              {a.title} <span className="text-muted-foreground">at {a.company}</span>
+              <ArrowRight className="size-3" />
+            </Link>
+          ))}
+        </div>
+      )}
       {q.kind === "file" ? (
         <DocumentUpload questionId={q.id} inputId={id} onSaved={() => router.refresh()} />
       ) : (
@@ -106,7 +122,16 @@ function QuestionRow({ q }: { q: PendingQuestion }) {
  * Required questions applications stopped on. Each answer is saved as a screening
  * answer in your profile and reused for every form that asks something similar.
  */
-export function PendingQuestions({ questions, title = "Questions to answer" }: { questions: PendingQuestion[]; title?: string }) {
+export function PendingQuestions({
+  questions,
+  title = "Questions to answer",
+  current,
+}: {
+  questions: PendingQuestion[];
+  title?: string;
+  /** The application whose page this is, left out of each question's links. */
+  current?: string;
+}) {
   if (!questions.length) return null;
   return (
     <Card className="border-warning/40">
@@ -122,7 +147,7 @@ export function PendingQuestions({ questions, title = "Questions to answer" }: {
       </CardHeader>
       <CardContent className="grid gap-3">
         {questions.map((q) => (
-          <QuestionRow key={q.id} q={q} />
+          <QuestionRow key={q.id} q={q} current={current} />
         ))}
       </CardContent>
     </Card>
