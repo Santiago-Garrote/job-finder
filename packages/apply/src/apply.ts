@@ -3,6 +3,7 @@ import path from "node:path";
 import { Profile } from "@jf/core";
 import type { LlmProvider } from "@jf/core/llm";
 import { renderCvPdf } from "@jf/cv";
+import { waitForCode } from "@jf/mail";
 import { application, confirmSubmitted, job, mailMessage, profile, recordAttempt, search, setApplySettings, type ApplyLane, type Db, type Handoff, type HelpKind } from "@jf/db";
 import { and, desc, eq, gte, inArray, ne, sql } from "drizzle-orm";
 import type { Page } from "playwright";
@@ -232,6 +233,7 @@ export async function applyToJob(db: Db, llm: LlmProvider, jobId: string, opts: 
         dryRun: opts.dryRun,
         answer: (fields) => answerFields(fields, { profile: p.profile, llm, job: j }),
         document: (question) => documentFor(question, p.profile),
+        code: (since) => waitForCode({ since, log }),
       });
       return await finish(r.outcome, { answers: r.answers, artifacts: { screenshots: r.screenshots } });
     } finally {
@@ -414,5 +416,6 @@ async function fillCompanySite(db: Db, llm: LlmProvider, page: Page, url: string
     llm,
     answer: (fields) => answerFields(fields, { profile: p.profile, llm, job: j }),
     document: (question) => documentFor(question, p.profile),
+    code: (since) => waitForCode({ since, log: ctx.log }),
   });
 }

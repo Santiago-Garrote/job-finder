@@ -93,6 +93,18 @@ describe("reading a form's fields", { timeout: 30_000 }, () => {
     expect((await readFields(page.locator("body"))).find((f) => f.kind === "radio")!.value).toBe("Yes");
   });
 
+  // Socium (LinkedIn): an icon in the dialog made the error reader throw, and the counter under
+  // the field was taken for its question, so "Notice Period" was never retried as a number.
+  it("finds LinkedIn's 'Información incorrecta' under its field's own question, icons and counters around it", async () => {
+    await read(`
+      <h3>Additional Questions</h3><svg width="16" height="16"><path d="M0 0h16v16H0z"></path></svg>
+      <div><label for="np">Notice Period:*</label>
+        <div><input id="np" type="text" value="1 week" aria-describedby="np-info"></div>
+        <div id="np-info"><p>Información incorrecta</p><div><p aria-live="polite"><span aria-hidden="true">6/20</span><span>6 de 20 caracteres</span></p></div></div>
+      </div>`);
+    expect(await errorQuestions(page.locator("body"))).toEqual([{ question: "Notice Period:", kind: "text", options: [] }]);
+  });
+
   it("reads the character limit from LinkedIn's counter or maxlength", async () => {
     const fields = await read(`
       <label for="s">what is your expected salary *</label>

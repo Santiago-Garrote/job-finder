@@ -3,6 +3,7 @@ import path from "node:path";
 import type { LlmProvider } from "@jf/core/llm";
 import { renderCvPdf } from "@jf/cv";
 import { application, job, type Db, type Handoff } from "@jf/db";
+import { waitForCode } from "@jf/mail";
 import { eq } from "drizzle-orm";
 import type { BrowserContext, Page } from "playwright";
 import { answerFields, documentFor } from "./answer.ts";
@@ -121,6 +122,7 @@ async function prefill(
     llm: opts.llm,
     answer: (fields) => answerFields(fields, { profile: p.profile, llm: opts.llm, job: row.job }),
     document: (question) => documentFor(question, p.profile),
+    code: (since) => waitForCode({ since }),
   });
 }
 

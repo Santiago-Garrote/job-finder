@@ -61,6 +61,8 @@ export interface FillOptions {
   answer: (fields: FormField[]) => Promise<Resolution[]>;
   /** A saved document for an upload question (transcripts, certificates…), or null. */
   document?: (question: string) => Promise<string | null>;
+  /** The one-time code a site emailed after `since` (Oracle's sign-in), or null. */
+  code?: (since: Date) => Promise<string | null>;
   /** Handoff: fill it in again and leave the form open where it stops (dry run, so before Submit). */
   prefill?: boolean;
 }
@@ -360,15 +362,35 @@ async function numbersOnly(dialog: Locator, errors: UnansweredQuestion[], record
   let changed = false;
   for (const f of await readFields(dialog)) {
     if (!asked.has(f.label) || !["text", "number"].includes(f.kind)) continue;
-    const amount = f.value.match(/\d[\d.,]*/)?.[0];
-    if (!amount || amount === f.value) continue;
-    // Thousands separators out; a decimal part kept only when it isn't one ("1.500" is 1500).
-    const digits = /[.,]\d{1,2}$/.test(amount) ? amount.replace(/[.,](?=\d{3}\b)/g, "").replace(",", ".") : amount.replace(/[.,]/g, "");
+    const digits = asNumber(f.value, f.label);
+    if (!digits || digits === f.value) continue;
     await fill(dialog, f, digits);
     record({ question: f.label, answer: digits, source: "ai", basis: `LinkedIn wanted a number; was "${f.value}"` });
     changed = true;
   }
   return changed;
+}
+
+const UNIT_DAYS: [RegExp, number][] = [
+  [/\b(days?|d[ií]as?|jours?)\b/i, 1],
+  [/\b(weeks?|semanas?|semaines?)\b/i, 7],
+  [/\b(months?|mes(es)?|mois)\b/i, 30],
+];
+const daysIn = (text: string) => UNIT_DAYS.find(([re]) => re.test(text))?.[1] ?? null;
+
+/**
+ * An answer as the plain number a field wants: the amount among its words ("1500 USD" is
+ * 1500; thousands separators out, "1.500" is 1500), converted when it's a duration and the
+ * question names its unit ("1 week" for a notice period "in days" is 7). Null without one.
+ */
+export function asNumber(value: string, label: string): string | null {
+  const amount = value.match(/\d[\d.,]*/)?.[0];
+  if (!amount) return null;
+  const digits = /[.,]\d{1,2}$/.test(amount) ? amount.replace(/[.,](?=\d{3}\b)/g, "").replace(",", ".") : amount.replace(/[.,]/g, "");
+  const from = daysIn(value);
+  const to = daysIn(label);
+  if (!from || !to || from === to) return digits;
+  return String(Math.round((Number(digits) * from) / to));
 }
 
 /** Close the dialog and discard the draft, so nothing half-filled is left behind; a handoff's refill leaves it open for you. */

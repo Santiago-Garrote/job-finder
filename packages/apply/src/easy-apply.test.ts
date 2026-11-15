@@ -7,7 +7,7 @@ import { chromium, type Browser, type Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { z } from "zod";
 import { answerFields, bestSuggestion, countryCode, matchScreening, pickOption, similarity, stopFor, type FormField } from "./answer.ts";
-import { easyApply, openJob, splitOptions } from "./easy-apply.ts";
+import { asNumber, easyApply, openJob, splitOptions } from "./easy-apply.ts";
 
 const JOB_URL = "https://www.linkedin.com/jobs/view/123/";
 const fixture = (name: string) => readFile(new URL(`../fixtures/${name}`, import.meta.url), "utf8");
@@ -308,6 +308,15 @@ describe("answer matching", () => {
     expect(stop.questions?.map((q) => q.question)).toEqual(["Salary expectations"]);
     expect(stop.reason).toMatch(/No truthful answer in your profile for: Salary expectations\. It couldn't make sense of "Garbled"/);
     expect(stopFor([f("a", "x")], [{ key: "a", value: "1", source: "ai" }])).toBeNull();
+  });
+
+  it("turns a rejected answer into the plain number LinkedIn wants, in the question's unit", () => {
+    expect(asNumber("1500 USD", "Expected salary")).toBe("1500");
+    expect(asNumber("2.000.000 ARS", "Salary")).toBe("2000000");
+    expect(asNumber("1 week", "Notice Period:")).toBe("1");
+    expect(asNumber("1 week", "Notice period (in days)")).toBe("7");
+    expect(asNumber("2 months", "Notice period in weeks")).toBe("9");
+    expect(asNumber("as soon as possible", "Notice period")).toBeNull();
   });
 
   it("picks the typeahead suggestion that matches, ignoring accents", () => {

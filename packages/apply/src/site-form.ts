@@ -22,6 +22,7 @@ export interface SiteRun {
   dryRun: boolean;
   answer: (fields: FormField[]) => Promise<Resolution[]>;
   document?: (question: string) => Promise<string | null>;
+  code?: (since: Date) => Promise<string | null>;
   answers: FormAnswer[];
   screenshots: string[];
   /** Step counter for screenshot and snapshot names. */
@@ -47,7 +48,7 @@ export const SITE = {
   sent: /thank you for (applying|your (application|interest))|thanks for applying|application (has been |was )?(received|submitted|sent)|we('ve| have) received your application|gracias por (postularte|tu postulaci[oó]n|aplicar|tu inter[eé]s)|(postulaci[oó]n|solicitud) (fue )?(enviada|recibida)|recibimos tu (postulaci[oó]n|solicitud)|merci (pour|de) votre candidature|candidature (a (bien )?été |bien )?(envoy[ée]e|re[çc]ue|transmise)|nous avons (bien )?re[çc]u votre candidature|obrigad[oa] (por (se candidatar|sua candidatura|aplicar))|candidatura (foi )?(enviada|recebida)/i,
   cookies: /^(accept( all)?( cookies)?|allow( all)?( cookies)?|i agree|agree|got it|ok|aceptar( todo| todas)?( las cookies)?|acepto|entendido|de acuerdo|permitir( todas)?)$/i,
   openForm: /^(apply( now| here| for this (job|position|role))?|i'?m interested|postular(me|se)?( ahora)?|aplicar( ahora)?( a (este|esta) (empleo|puesto|oferta|b[uú]squeda))?|quiero postularme|solicitar( empleo)?)$/i,
-  next: /^(next|continue|save (and|&) continue|siguiente|continuar|guardar y continuar)\b/i,
+  next: /^(next|continue|save (and|&) continue|verify|confirm|siguiente|continuar|guardar y continuar|verificar|confirmar|suivant|continuer|valider|v[ée]rifier|pr[óo]ximo|avan[çc]ar)\b/i,
   submit: /^(submit( (your )?application)?|send( application)?|apply|complete application|enviar( (mi |la )?(postulaci[oó]n|solicitud))?|postular(me|se)?|finalizar( postulaci[oó]n)?|envoyer( ma candidature)?|postuler|soumettre( ma candidature)?|enviar candidatura|candidatar(-se)?)$/i,
 };
 
@@ -131,9 +132,18 @@ export async function snapshot(run: SiteRun, name: string) {
   await writeFile(path.join(run.dir, `site-step-${run.step}-${name}.html`), await run.page.content().catch(() => "")).catch(() => {});
 }
 
-/** The questions a page flags after a submit/next ("required", "obligatorio"), as a needs-attention outcome. */
+/**
+ * The questions a page flags as needing an answer ("required", "obligatorio"). Not a box for
+ * an emailed code: its instructions ("Enter the verification code…") read like a validation
+ * message, and the code comes from your inbox on the next step, not from you.
+ */
+export async function pageErrors(run: SiteRun) {
+  return (await errorQuestions(body(run.page))).filter((q) => !CODE_FIELD.test(q.question));
+}
+
+/** The questions a page flags after a submit/next, as a needs-attention outcome. */
 export async function flagged(run: SiteRun, fallback: string): Promise<SiteOutcome> {
-  const qs = await errorQuestions(body(run.page));
+  const qs = await pageErrors(run);
   await shot(run, `step-${run.step}-errors`);
   if (!qs.length) return { status: "needs_attention", reason: fallback };
   return { status: "needs_attention", reason: `The site says these need an answer: ${qs.map((q) => q.question).join("; ")}`, questions: qs };
@@ -206,12 +216,40 @@ async function accountWall(run: SiteRun): Promise<SiteOutcome | null> {
   return { status: "external", reason: `The site asks you to log in or create an account; apply yourself at ${run.page.url()}` };
 }
 
+/** A box for the one-time code a site just emailed (Oracle: "Enter the verification code"). */
+const CODE_FIELD = /verification code|verify|\bpin\b|one[- ]time|passcode|security code|access code|enter (the )?code|c[oó]digo( de verificaci[oó]n)?|code de v[ée]rification/i;
+
+/**
+ * Fill the code a site emailed, from your inbox: one box, or one box per digit. Null when
+ * the page asks for none; an outcome when it asks and no code came.
+ */
+async function emailedCode(run: SiteRun, fields: FormField[]): Promise<SiteOutcome | { filled: number } | null> {
+  const boxes = fields.filter((f) => (f.kind === "text" || f.kind === "number") && CODE_FIELD.test(f.label) && !f.value);
+  if (!boxes.length) return null;
+  run.log("The site emailed a verification code; reading it from your inbox");
+  // The email was set off by the step just before this one.
+  const code = run.code ? await run.code(new Date(Date.now() - 3 * 60_000)).catch(() => null) : null;
+  if (!code) {
+    await shot(run, "code");
+    return { status: "needs_attention", reason: `The site emailed a verification code that didn't arrive in your inbox in time; finish it at ${run.page.url()}` };
+  }
+  const perDigit = boxes.length > 1 && boxes.length === code.length;
+  for (const [i, f] of boxes.entries()) {
+    if (!perDigit && i > 0) break;
+    await fill(run.page.locator("body"), f, perDigit ? code[i]! : code);
+  }
+  record(run, { question: boxes[0]!.label, answer: "(the code from your email)", source: "contact" });
+  return { filled: perDigit ? boxes.length : 1 };
+}
+
 export async function fillPage(run: SiteRun): Promise<{ filled: number } | SiteOutcome> {
   const wall = await accountWall(run);
   if (wall) return wall;
   const root = body(run.page);
   const fields = await readFields(root);
   await snapshot(run, "form");
+  const coded = await emailedCode(run, fields);
+  if (coded) return coded;
   let filled = 0;
 
   for (const f of fields.filter((x) => x.kind === "file")) {
@@ -358,7 +396,7 @@ async function lookAgain(run: SiteRun, button: Locator, confirmation: RegExp): P
       await shot(run, "sent");
       return { status: "submitted" };
     }
-    if ((await errorQuestions(body(run.page))).length) return await flagged(run, "The site rejected an answer");
+    if ((await pageErrors(run)).length) return await flagged(run, "The site rejected an answer");
   }
   return { said };
 }
@@ -393,7 +431,7 @@ export async function submit(run: SiteRun, button: Locator, expect?: RegExp): Pr
     return { status: "needs_attention", reason: `The site showed a captcha when submitting, so it wasn't sent; apply yourself at ${run.page.url()}` };
   }
   // Still on the form with "required" messages: those are questions to answer.
-  if ((await errorQuestions(body(run.page))).length) return await flagged(run, "The site rejected an answer");
+  if ((await pageErrors(run)).length) return await flagged(run, "The site rejected an answer");
   const looked = await lookAgain(run, button, confirmation);
   if ("status" in looked) return looked;
   return {

@@ -74,7 +74,7 @@ async function sites(routes: Record<string, string>): Promise<Page> {
 
 const events = (p: Page) => p.evaluate(() => (window as unknown as { events?: string[] }).events ?? []);
 
-async function apply(page: Page, url: string, opts: { dryRun: boolean; llm: LlmProvider; store?: RuleStore }) {
+async function apply(page: Page, url: string, opts: { dryRun: boolean; llm: LlmProvider; store?: RuleStore; code?: (since: Date) => Promise<string | null> }) {
   const opened = await openCompanySite(page, { url, dir, log: () => {}, store: opts.store ?? memoryRuleStore(), pace: 0 });
   if (opened.done) return { system: opened.system, ...opened.done };
   const r = await opened.fill({
@@ -82,6 +82,7 @@ async function apply(page: Page, url: string, opts: { dryRun: boolean; llm: LlmP
     dryRun: opts.dryRun,
     llm: opts.llm,
     answer: (fields) => answerFields(fields, { profile, llm: opts.llm, job: { title: "Backend Developer", company: "Acme" } }),
+    code: opts.code,
   });
   return { system: opened.system, ...r };
 }
@@ -229,6 +230,41 @@ describe("company sites", { timeout: 60_000 }, () => {
     const r = await apply(page, url, { dryRun: false, llm: fakeLlm({}).llm });
     expect(r.outcome).toEqual({ status: "submitted" });
     expect(await events(page)).toEqual(["sent"]);
+  });
+
+  // JPMorgan (Oracle's candidate site): email first, then a code sent to it, then the form.
+  const ORACLE = "https://acme.fa.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/job/1/apply/email";
+  const oracle = `<main><div id="email"><h2>Enter your email address.</h2>
+      <label for="em">Email Address *</label><input id="em" type="email" required>
+      <input type="checkbox" id="t" required><label for="t">I agree with the terms and conditions</label>
+      <button type="button" id="n1">Next</button></div>
+    <div id="pin" hidden><h2>Confirm your identity</h2><p>Enter the verification code we sent to your email.</p>
+      <div role="group" aria-label="Verification code">${[1, 2, 3, 4, 5, 6].map((i) => `<input aria-label="Verification code digit ${i}" maxlength="1" class="d">`).join("")}</div>
+      <button type="button" id="n2">Verify</button></div>
+    <div id="form" hidden><label for="fn">First Name *</label><input id="fn" required><button type="button" id="go">Submit</button></div></main>
+    <script>
+      window.events = [];
+      const $ = (id) => document.getElementById(id);
+      $("n1").onclick = () => { if (!$("em").value || !$("t").checked) return; window.events.push("email:" + $("em").value); $("email").hidden = true; $("pin").hidden = false; };
+      $("n2").onclick = () => { const c = [...document.querySelectorAll(".d")].map((d) => d.value).join(""); if (c !== "482913") return; window.events.push("code"); $("pin").hidden = true; $("form").hidden = false; };
+      $("go").onclick = () => { window.events.push("sent:" + $("fn").value); document.querySelector("main").innerHTML = "<h1>Thank you for applying</h1>"; };
+    </script>`;
+
+  it("an emailed verification code is read from your inbox and typed in, then the form is sent", async () => {
+    const page = await sites({ [ORACLE]: oracle });
+    let asked: Date | null = null;
+    const r = await apply(page, ORACLE, { dryRun: false, llm: fakeLlm({}).llm, code: async (since) => ((asked = since), "482913") });
+    expect(r.outcome).toEqual({ status: "submitted" });
+    expect(await events(page)).toEqual(["email:ada@example.com", "code", "sent:Ada"]);
+    expect(asked).not.toBeNull();
+  });
+
+  it("a code that never arrives stops for you to finish on the site, not as a question", async () => {
+    const page = await sites({ [ORACLE]: oracle });
+    const r = await apply(page, ORACLE, { dryRun: false, llm: fakeLlm({}).llm, code: async () => null });
+    expect(r.outcome.status).toBe("needs_attention");
+    expect("reason" in r.outcome && r.outcome.reason).toContain("verification code");
+    expect("questions" in r.outcome && r.outcome.questions).toBeFalsy();
   });
 
   it("stops on a captcha", async () => {

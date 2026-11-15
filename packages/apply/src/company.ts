@@ -4,7 +4,7 @@ import type { Locator, Page } from "playwright";
 import { z } from "zod";
 import { errorQuestions, installHelpers, readFields, setPace, type EasyApplyResult, type FillOptions } from "./easy-apply.ts";
 import { BUILTIN_RULES, exactName, runRule, type Rule, type RuleStep, type RuleStore } from "./rules.ts";
-import { advance, applicationField, blocker, body, disabledButton, dismissCookies, formLoaded, holdSends, offJob, fillPage, flagged, shot, SITE, submit, type SiteOutcome, type SiteRun } from "./site-form.ts";
+import { advance, applicationField, blocker, pageErrors, body, disabledButton, dismissCookies, formLoaded, holdSends, offJob, fillPage, flagged, shot, SITE, submit, type SiteOutcome, type SiteRun } from "./site-form.ts";
 import { closedPosting, detectSystem, hiringHost, hostOf, jobIdOf, NEEDS_ACCOUNT, sameSite, SYSTEM_LABEL, type ApplySystem } from "./systems.ts";
 
 /**
@@ -128,7 +128,7 @@ export async function openCompanySite(page: Page, opts: CompanySiteOptions): Pro
     system,
     done: null,
     fill: async (fill) => {
-      Object.assign(run, { cvPath: fill.cvPath, dryRun: fill.dryRun, answer: fill.answer, document: fill.document, llm: fill.llm });
+      Object.assign(run, { cvPath: fill.cvPath, dryRun: fill.dryRun, answer: fill.answer, document: fill.document, code: fill.code, llm: fill.llm });
       if (fill.dryRun && !run.prefill) await holdSends(run);
       return result(await applyThrough(run, { ...opts, system, llm: fill.llm }));
     },
@@ -237,7 +237,7 @@ async function genericFlow(run: SiteRun): Promise<SiteOutcome | null> {
     if (!next) return null;
     const stuck = (await disabledButton(run, next)) ?? (await advance(run, next));
     if (stuck) return stuck;
-    if ((await errorQuestions(body(run.page))).length && (await next.isVisible().catch(() => false))) {
+    if ((await pageErrors(run)).length && (await next.isVisible().catch(() => false))) {
       return await flagged(run, "The site rejected an answer");
     }
   }
@@ -358,7 +358,7 @@ async function aiNavigate(
     }
 
     const fields = await formFields(run.page);
-    const errors = await errorQuestions(body(run.page));
+    const errors = await pageErrors(run);
     const buttons = await clickables(run.page);
     const headings = (await run.page.locator("h1, h2, h3").allInnerTexts().catch(() => [])).map((h) => h.trim()).filter(Boolean).slice(0, 8);
     const snapshot = [

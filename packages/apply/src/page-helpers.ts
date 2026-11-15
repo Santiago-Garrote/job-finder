@@ -44,7 +44,7 @@ export function installPageHelpers() {
     !el.closest("label, legend, select, option, button") &&
     (ERROR.test(text) || !!el.closest(".artdeco-inline-feedback--error, [data-test-form-element-error-messages]"));
   // Lines around a field that aren't its question: button captions, file hints, bare choices.
-  const NOISE = /^(cargar|upload|subir|browse|examinar|attach|adjuntar|dropbox|google drive|enter manually|yes|no|s[ií])$|^(pdf|doc|docx)\b|^(accepted|allowed|supported) (file )?(types|formats)|^(tipos|formatos) de archivo|\b\d+ ?mb\b/i;
+  const NOISE = /^(cargar|upload|subir|browse|examinar|attach|adjuntar|dropbox|google drive|enter manually|yes|no|s[ií])$|^(pdf|doc|docx)\b|^(accepted|allowed|supported) (file )?(types|formats)|^(tipos|formatos) de archivo|\b\d+ ?mb\b|^\d+ ?\/ ?\d+|^\d+ (de|of) \d+ (caracteres|characters)/i;
 
   // Hidden means display:none / visibility:hidden on it or an ancestor. Size isn't used:
   // LinkedIn wraps groups in zero-size (display: contents) elements and visually hides inputs.
@@ -338,8 +338,9 @@ export function installPageHelpers() {
 
   const errorQuestions = (root: Element): PageQuestion[] => {
     const out = new Map<string, PageQuestion>();
+    // SVG elements (icons) have no innerText: reading it threw, and the caller took that for "no errors".
     const messages = Array.from(root.querySelectorAll<HTMLElement>("*")).filter(
-      (el) => el.children.length === 0 && shown(el, root) && isMessage(el, el.innerText.trim()),
+      (el) => el.children.length === 0 && shown(el, root) && isMessage(el, (el.innerText ?? el.textContent ?? "").trim()),
     );
     for (const msg of messages) {
       // Walk out to the field the message belongs to, then take its question.
@@ -349,7 +350,11 @@ export function installPageHelpers() {
         const upload = node ? Array.from(node.querySelectorAll("button")).find(isUploadButton) : undefined;
         const control = node?.querySelector("input, select, textarea") ?? upload;
         if (!node || !control) continue;
-        const { label } = contextLabel(control, root);
+        // A text box's or select's own label first, as readFields names it, so the two agree on the
+        // question. Not a choice's: its label is the option ("Yes"), the question is around the group.
+        const single = (control instanceof HTMLInputElement && !["radio", "checkbox"].includes(control.type)) || control instanceof HTMLTextAreaElement || control instanceof HTMLSelectElement;
+        const own = single ? control.labels?.[0]?.innerText : "";
+        const label = clean(own) || (single ? clean(control.getAttribute("aria-label")) : "") || contextLabel(control, root).label;
         if (!label) break;
         const choices = choiceLabels(node);
         const select = node.querySelector("select");
