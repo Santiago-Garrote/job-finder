@@ -85,7 +85,7 @@ async function ChosenSection({ searchParams }: { searchParams: PageProps<"/setti
 /** Sidebar on the left (a row of links above the section on a phone), the section beside it. */
 function SettingsLayout({ active, children }: { active: string | null; children: ReactNode }) {
   return (
-    <div className="grid gap-6 md:grid-cols-[13rem_minmax(0,1fr)] md:gap-8">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-6 md:grid-cols-[13rem_minmax(0,1fr)] md:gap-8">
       <nav aria-label="Settings sections" className="md:sticky md:top-6 md:self-start">
         {/* On a phone the groups scroll sideways instead of stacking above the section. */}
         <div className="-mx-4 flex gap-4 overflow-x-auto px-4 [scrollbar-width:none] md:mx-0 md:grid md:gap-5 md:overflow-visible md:px-0">
