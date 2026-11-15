@@ -62,12 +62,17 @@ export function SearchChat() {
   const [applying, apply] = useTransition();
   const end = useRef<HTMLDivElement>(null);
 
-  useEffect(() => setTurns(load()), []);
+  useEffect(() => {
+    setTurns(load());
+  }, []);
   const update = (next: Turn[]) => {
     setTurns(next);
     store(next);
   };
-  useEffect(() => end.current?.scrollIntoView({ block: "nearest" }), [turns.length, thinking]);
+  // A block body: scrollIntoView returns a promise in newer browsers, which React would take for a cleanup function.
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: "nearest" });
+  }, [turns.length, thinking]);
 
   const send = () => {
     const content = text.trim();
