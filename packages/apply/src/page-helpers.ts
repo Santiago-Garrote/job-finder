@@ -85,6 +85,24 @@ export function installPageHelpers() {
     /^upload-/.test(btn.getAttribute("data-view-name") ?? "") ||
     /^(cargar|upload|subir|adjuntar|attach|seleccionar archivo|choose file)\b/i.test(clean((btn as HTMLElement).innerText));
 
+  /**
+   * A lone checkbox's own text when no <label> holds it ("I agree…" in a <b> beside it):
+   * the nearest ancestor's text, while that ancestor holds no other field. contextLabel
+   * skips it as the choice's text and would name the checkbox after the form's first question.
+   */
+  const besideText = (el: Element, root: Element): string => {
+    let n = el.parentElement;
+    for (let k = 0; k < 3 && n && n !== root; k++, n = n.parentElement) {
+      const others = Array.from(n.querySelectorAll("input, select, textarea")).filter(
+        (o) => o !== el && !["hidden", "submit", "button", "image", "reset"].includes((o as HTMLInputElement).type),
+      );
+      if (others.length) break;
+      const text = clean((n as HTMLElement).innerText);
+      if (text) return text;
+    }
+    return "";
+  };
+
   /** The question for `start`: the first meaningful line of text around it, walking outwards. */
   const contextLabel = (start: Element, root: Element): { label: string; raw: string } => {
     let node: Element | null = start;
@@ -143,7 +161,7 @@ export function installPageHelpers() {
           if (!shown(el.parentElement, root)) continue;
           const key = `jf-${n++}`;
           el.setAttribute("data-jf-key", key);
-          const own = clean(input.labels?.[0]?.innerText) || clean(el.getAttribute("aria-label"));
+          const own = clean(input.labels?.[0]?.innerText) || clean(el.getAttribute("aria-label")) || besideText(el, root);
           const ctx = own ? { label: own, raw: input.labels?.[0]?.innerText ?? "" } : contextLabel(el, root);
           fields.push({
             key,

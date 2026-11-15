@@ -40,6 +40,19 @@ describe("reading a form's fields", { timeout: 30_000 }, () => {
     expect(fields[0]).toMatchObject({ label: "Resume/CV", kind: "file", required: true });
   });
 
+  // Machine Learning Technologies: the agreement's text sits beside the checkbox, no <label>.
+  it("names a lone checkbox by the text beside it, not the form's first question", async () => {
+    const fields = await read(`
+      <form><ul>
+        <li><span>*Applicant Full Name</span><span><input type="text" name="r_name" required></span></li>
+        <li><span>*Email</span><span><input type="email" name="r_email" required></span></li>
+      </ul>
+      <div class="iabb"><input type="checkbox" required><b>I agree to the Terms of Service and Privacy Policy.</b></div>
+      </form>`);
+    expect(fields.find((f) => f.kind === "checkbox")).toMatchObject({ label: "I agree to the Terms of Service and Privacy Policy.", required: true });
+    expect(fields.filter((f) => /Full Name/.test(f.label)).map((f) => f.kind)).toEqual(["text"]);
+  });
+
   it("reads the character limit from LinkedIn's counter or maxlength", async () => {
     const fields = await read(`
       <label for="s">what is your expected salary *</label>
