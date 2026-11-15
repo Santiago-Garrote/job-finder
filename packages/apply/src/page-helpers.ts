@@ -236,7 +236,11 @@ export function installPageHelpers() {
           .map((o) => o.text.trim());
         const chosen = select.selectedOptions[0];
         const value = chosen && chosen.value && options.includes(chosen.text.trim()) ? chosen.text.trim() : "";
-        fields.push({ key, label: ctx.label, kind: "select", required, options, value });
+        // A list filter: its "show everything" choice ("All locations", often with no value, so
+        // not among the options above) or a list-filter library's attribute (Finsweet's fs-list-field).
+        const first = select.options[0]?.text.trim() ?? "";
+        const filter = /^(all|todos|todas|tous|toutes)\b(?!.*\b(above|anteriores|ci-dessus|acima)\b)/i.test(first) || select.hasAttribute("fs-list-field") || select.hasAttribute("fs-cmsfilter-field");
+        fields.push({ key, label: ctx.label, kind: "select", required, options, value, ...(filter && { scope: "list filter" }) });
         continue;
       }
       const kind =
@@ -308,11 +312,13 @@ export function installPageHelpers() {
       const el = root.querySelector(`[data-jf-key="${f.key}"]`);
       f.context = surroundings(el, root);
       const box = el?.closest("form, [role=search], [role=form]");
-      f.scope = box
+      f.scope = [f.scope, box
         ? [box.getAttribute("aria-label"), box.getAttribute("name"), box.id, box.getAttribute("data-name"), box.getAttribute("action"), box.getAttribute("role") === "search" ? "search" : ""]
             .filter(Boolean)
             .join(" ")
-        : "";
+        : ""]
+        .filter(Boolean)
+        .join(" ");
     }
     return fields;
   };

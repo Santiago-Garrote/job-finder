@@ -60,9 +60,12 @@ describe("reading a form's fields", { timeout: 30_000 }, () => {
   it("a listing's filter and a newsletter box aren't application fields; a real form's are", async () => {
     const listing = await read(`
       <label for="loc">LOCATION</label><select id="loc"><option>All locations</option><option>Remote - US</option></select>
+      <label for="dep">DEPARTMENT</label><select id="dep" fs-list-field="department"><option value="">Select an option</option><option value="Eng">Engineering</option></select>
+      <label for="loc2">Office</label><select id="loc2"><option value="">All offices</option><option value="Canada">Canada</option></select>
       <a href="/job/1">Full Stack Engineer</a>
+      <label><input type="checkbox"> Analytics Consent</label>
       <form aria-label="Newsletter Form"><input type="email" placeholder="Business email *" required><input type="submit" value="Submit"></form>`);
-    expect(listing.length).toBe(2);
+    expect(listing.length).toBe(5);
     expect(listing.filter(applicationField)).toEqual([]);
 
     const form = await read(`

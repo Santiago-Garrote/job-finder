@@ -171,7 +171,7 @@ export async function disabledButton(run: SiteRun, button: Locator): Promise<Sit
  * Fields on a careers page that aren't part of the application: search boxes, newsletter
  * sign-ups, and employee logins ("¿Ya trabajas en belo?" asks for an email "sin dominio").
  */
-export const NOT_APPLICATION = /search|buscar|newsletter|bolet[ií]n|marketing|cookie|suscrib|subscribe|sin dominio|without (the )?domain|employee|empleado|ya trabajas/i;
+export const NOT_APPLICATION = /search|buscar|list filter|(analytics|personali[sz]ation|advertising|functional|performance|statistics|preferences) (consent|cookies)|newsletter|bolet[ií]n|marketing|cookie|suscrib|subscribe|sin dominio|without (the )?domain|employee|empleado|ya trabajas/i;
 
 /**
  * Part of the application, not the page around it: a labelled field that isn't a newsletter,
