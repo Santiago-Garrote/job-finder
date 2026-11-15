@@ -42,7 +42,7 @@ export interface FlowPhase {
 }
 
 const W = 1140;
-const NODE_H = 72;
+const NODE_H = 86;
 
 const TONE: Record<Tone, string> = {
   system: "border-border bg-card",
