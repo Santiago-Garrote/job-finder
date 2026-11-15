@@ -4,6 +4,7 @@ import {
   activity,
   application,
   applicationEvent,
+  applyAttempt,
   cvVersion,
   getApplySettings,
   getLlmConfig,
@@ -558,4 +559,82 @@ export async function loadSearchStats(): Promise<Map<string, string>> {
         .join(" "),
     ]),
   );
+}
+
+export const AUTOMATION_PERIODS = ["7", "30", "all"] as const;
+export type AutomationPeriod = (typeof AUTOMATION_PERIODS)[number];
+
+/**
+ * How automatic applying really is, over the period: of every finished attempt (and
+ * Freelancer.com bid), how many stopped on you and for what; the same per application,
+ * per way of applying and per day; and the latest ones that needed you.
+ */
+export async function loadAutomation(period: AutomationPeriod) {
+  await connection();
+  const since = period === "all" ? undefined : gte(applyAttempt.at, sql`now() - make_interval(days => ${Number(period)})`);
+  const helped = sql`${applyAttempt.help} is not null`;
+  const way = sql<string>`case when ${applyAttempt.source} = 'freelancer' then 'freelancer' when ${applyAttempt.lane} = 'linkedin' or (${applyAttempt.lane} is null and ${applyAttempt.source} = 'linkedin') then 'linkedin' else 'sites' end`;
+  const [[totals], byKind, byWay, perDay, recent] = await Promise.all([
+    db
+      .select({
+        attempts: count(),
+        helped: sql<number>`count(*) filter (where ${helped})`.mapWith(Number),
+        applications: sql<number>`count(distinct ${applyAttempt.applicationId})`.mapWith(Number),
+        applicationsHelped: sql<number>`count(distinct ${applyAttempt.applicationId}) filter (where ${helped})`.mapWith(Number),
+        sent: sql<number>`count(*) filter (where ${applyAttempt.outcome} in ('submitted', 'dry_run'))`.mapWith(Number),
+      })
+      .from(applyAttempt)
+      .where(since),
+    db
+      .select({
+        help: applyAttempt.help,
+        n: count(),
+        // A "did it go through?" the company's email answered later, without you.
+        byEmail: sql<number>`count(*) filter (where ${application.handoff}->>'settledBy' = 'email')`.mapWith(Number),
+      })
+      .from(applyAttempt)
+      .leftJoin(application, eq(application.id, applyAttempt.applicationId))
+      .where(and(since, helped))
+      .groupBy(applyAttempt.help)
+      .orderBy(desc(count())),
+    db
+      .select({ way, attempts: count(), helped: sql<number>`count(*) filter (where ${helped})`.mapWith(Number) })
+      .from(applyAttempt)
+      .where(since)
+      .groupBy(way)
+      .orderBy(desc(count())),
+    db
+      .select({
+        day: sql<string>`to_char(${applyAttempt.at}, 'YYYY-MM-DD')`,
+        attempts: count(),
+        helped: sql<number>`count(*) filter (where ${helped})`.mapWith(Number),
+      })
+      .from(applyAttempt)
+      .where(and(since, gte(applyAttempt.at, sql`now() - interval '30 days'`)))
+      .groupBy(sql`1`)
+      .orderBy(sql`1`),
+    db
+      .select({
+        id: applyAttempt.id,
+        at: applyAttempt.at,
+        help: applyAttempt.help,
+        note: applyAttempt.note,
+        applicationId: applyAttempt.applicationId,
+        title: job.title,
+        company: job.company,
+      })
+      .from(applyAttempt)
+      .leftJoin(application, eq(application.id, applyAttempt.applicationId))
+      .leftJoin(job, eq(job.id, application.jobId))
+      .where(and(since, helped))
+      .orderBy(desc(applyAttempt.at))
+      .limit(25),
+  ]);
+  return {
+    totals: totals ?? { attempts: 0, helped: 0, applications: 0, applicationsHelped: 0, sent: 0 },
+    byKind: byKind.filter((r) => r.help).map((r) => ({ ...r, help: r.help! })),
+    byWay,
+    perDay,
+    recent,
+  };
 }

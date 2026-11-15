@@ -8,6 +8,7 @@ export const LINKS = [
   { href: "/searches", label: "Searches" },
   { href: "/applications", label: "Applications" },
   { href: "/activity", label: "Activity" },
+  { href: "/automation", label: "Automation" },
   { href: "/tailor", label: "Tailor CV" },
   { href: "/how-it-works", label: "How it works" },
   { href: "/settings", label: "Settings" },

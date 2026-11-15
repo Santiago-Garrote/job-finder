@@ -338,6 +338,34 @@ export const applicationEvent = pgTable(
   (t) => [index("application_event_app").on(t.applicationId)],
 );
 
+/**
+ * Why an attempt stopped on you: a handoff kind, or what isn't about one application —
+ * LinkedIn's login expired, LinkedIn showed a security check (auto-apply was paused), or
+ * it failed every automatic retry.
+ */
+export type HelpKind = Handoff["kind"] | "login" | "security_check" | "gave_up";
+
+/**
+ * Every finished application attempt (and Freelancer.com bid), kept for good: how it
+ * ended and whether it needed you. The Automation page counts these. Unlike
+ * application.handoff, which is cleared when it's queued again, a help stays recorded.
+ */
+export const applyAttempt = pgTable(
+  "apply_attempt",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+    applicationId: uuid("application_id").references(() => application.id, { onDelete: "set null" }),
+    source: text("source").notNull(),
+    lane: text("lane").$type<ApplyLane>(),
+    /** submitted, dry_run, needs_attention, external, failed, cancelled, queued (logged out). */
+    outcome: text("outcome").notNull(),
+    help: text("help").$type<HelpKind>(),
+    note: text("note"),
+  },
+  (t) => [index("apply_attempt_at").on(t.at)],
+);
+
 export const activityLevel = pgEnum("activity_level", ["info", "warn", "error"]);
 
 /**

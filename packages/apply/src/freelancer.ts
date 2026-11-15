@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { extractNumbers, HOURS_PER, Profile, unbackedClaims } from "@jf/core";
 import type { LlmProvider } from "@jf/core/llm";
-import { application, job, profile, search, setting, type Bid, type Db } from "@jf/db";
+import { application, job, profile, recordAttempt, search, setting, type Bid, type Db } from "@jf/db";
 import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { facts } from "./answer.ts";
@@ -268,8 +268,9 @@ export async function bidOnJob(db: Db, llm: LlmProvider, jobId: string, opts: { 
     .where(eq(application.jobId, jobId))
     .returning({ id: application.id });
   if (!app) throw new Error("That project isn't queued.");
-  const done = async (set: Partial<typeof application.$inferInsert>) => {
+  const done = async (set: Partial<typeof application.$inferInsert> & { status: string }) => {
     await db.update(application).set({ lastAttemptAt: new Date(), ...set }).where(eq(application.id, app.id));
+    await recordAttempt(db, { applicationId: app.id, source: j.source, lane: null, outcome: set.status, help: null });
   };
 
   try {

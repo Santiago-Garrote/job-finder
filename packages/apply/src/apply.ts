@@ -3,7 +3,7 @@ import path from "node:path";
 import { Profile } from "@jf/core";
 import type { LlmProvider } from "@jf/core/llm";
 import { renderCvPdf } from "@jf/cv";
-import { application, confirmSubmitted, job, mailMessage, profile, search, setApplySettings, type ApplyLane, type Db, type Handoff } from "@jf/db";
+import { application, confirmSubmitted, job, mailMessage, profile, recordAttempt, search, setApplySettings, type ApplyLane, type Db, type Handoff, type HelpKind } from "@jf/db";
 import { and, desc, eq, gte, inArray, ne, sql } from "drizzle-orm";
 import type { Page } from "playwright";
 import { answerFields, documentFor } from "./answer.ts";
@@ -119,18 +119,22 @@ export async function applyToJob(db: Db, llm: LlmProvider, jobId: string, opts: 
         : outcome.status === "blocked"
           ? "needs_attention"
           : outcome.status;
+    const error = outcome.status === "logged_out" ? "Your LinkedIn login expired. Run `pnpm linkedin:login`, then retry." : reason;
+    const handoff = handoffFor(outcome, j);
     await db
       .update(application)
       .set({
         status,
-        error: outcome.status === "logged_out" ? "Your LinkedIn login expired. Run `pnpm linkedin:login`, then retry." : reason,
+        error,
         lastAttemptAt: new Date(),
         submittedAt: outcome.status === "submitted" ? new Date() : undefined,
         missing: outcome.status === "needs_attention" && outcome.questions?.length ? outcome.questions.map((q) => q.question) : null,
-        handoff: handoffFor(outcome, j),
+        handoff,
         ...extra,
       })
       .where(eq(application.id, appId));
+    const help: HelpKind | null = outcome.status === "logged_out" ? "login" : outcome.status === "blocked" ? "security_check" : (handoff?.kind ?? null);
+    await recordAttempt(db, { applicationId: appId, source: j.source, lane, outcome: status, help, note: help ? error : null });
     if (outcome.status === "submitted" || (outcome.status === "cancelled" && /already applied/i.test(outcome.reason))) {
       await db.update(job).set({ status: "applied" }).where(eq(job.id, jobId));
     }
@@ -242,6 +246,7 @@ export async function applyToJob(db: Db, llm: LlmProvider, jobId: string, opts: 
         ? { kind: "finish", url: j.applyUrl ?? j.url, note: `It failed ${app!.attempts} times: ${message.split("\n")[0]}`, state: "waiting", at: new Date().toISOString() }
         : null;
     await db.update(application).set({ status: "failed", error: message.slice(0, 2000), lastAttemptAt: new Date(), handoff }).where(eq(application.id, appId));
+    await recordAttempt(db, { applicationId: appId, source: j.source, lane, outcome: "failed", help: handoff ? "gave_up" : null, note: handoff?.note ?? null });
     throw e;
   }
 }
