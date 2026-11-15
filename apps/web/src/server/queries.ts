@@ -468,3 +468,39 @@ export async function loadPhones() {
   const now = Date.now();
   return (await listPhones(db)).map((p) => ({ ...p, connected: !!p.lastSeenAt && now - p.lastSeenAt.getTime() < 150_000 }));
 }
+
+/** Live numbers for the How it works diagram: the pipeline's, plus where every application is and what replies said. */
+export async function loadFlow() {
+  await connection();
+  const n = (q: ReturnType<typeof sql>) => sql<number>`(${q})`.mapWith(Number);
+  const [pipeline, [row], statuses, kinds, events] = await Promise.all([
+    loadPipeline(),
+    db
+      .select({
+        searches: n(sql`select count(*) from ${search} where ${search.enabled}`),
+        belowMin: n(sql`select count(*) from ${job} join ${search} on ${search.id} = ${job.searchId}
+          where ${job.matchScore} < ${search.minScore} and ${job.source} <> 'freelancer'`),
+        bidsWaiting: n(sql`select count(*) from ${application} join ${job} on ${job.id} = ${application.jobId}
+          where ${job.source} = 'freelancer' and ${application.status} in ('queued', 'in_progress')`),
+      })
+      .from(sql`(select 1) as one`),
+    db.select({ status: application.status, n: count() }).from(application).groupBy(application.status),
+    db
+      .select({ kind: sql<string>`${application.handoff}->>'kind'`, n: count() })
+      .from(application)
+      .where(sql`${application.handoff}->>'state' in ('waiting', 'requested', 'open')`)
+      .groupBy(sql`${application.handoff}->>'kind'`),
+    db
+      .select({ type: applicationEvent.type, n: sql<number>`count(distinct ${applicationEvent.applicationId})`.mapWith(Number) })
+      .from(applicationEvent)
+      .groupBy(applicationEvent.type),
+  ]);
+  return {
+    pipeline,
+    ...row!,
+    status: Object.fromEntries(statuses.map((s) => [s.status, s.n])) as Partial<Record<(typeof applicationStatus.enumValues)[number], number>>,
+    waiting: Object.fromEntries(kinds.map((k) => [k.kind, k.n])) as Record<string, number>,
+    replies: Object.fromEntries(events.map((e) => [e.type, e.n])) as Record<string, number>,
+  };
+}
+export type Flow = Awaited<ReturnType<typeof loadFlow>>;

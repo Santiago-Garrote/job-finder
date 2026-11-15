@@ -9,6 +9,7 @@ export const LINKS = [
   { href: "/applications", label: "Applications" },
   { href: "/activity", label: "Activity" },
   { href: "/tailor", label: "Tailor CV" },
+  { href: "/how-it-works", label: "How it works" },
   { href: "/settings", label: "Settings" },
 ] as const;
 
