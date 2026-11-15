@@ -17,10 +17,13 @@ import { db } from "./db";
 export async function saveApplySettings(input: unknown): Promise<{ ok: true } | { ok: false; error: string }> {
   const parsed = ApplySettings.partial().safeParse(input);
   if (!parsed.success) return { ok: false, error: z.prettifyError(parsed.error) };
-  if ((parsed.data.minGapSeconds ?? 0) > (parsed.data.maxGapSeconds ?? Infinity)) {
+  // Zod fills defaults even for fields left out of a partial; keep only what this part of Settings sent, or saving one part resets the others.
+  const sent = new Set(Object.keys(input as object));
+  const patch: Partial<ApplySettings> = Object.fromEntries(Object.entries(parsed.data).filter(([k]) => sent.has(k)));
+  if ((patch.minGapSeconds ?? 0) > (patch.maxGapSeconds ?? Infinity)) {
     return { ok: false, error: "The shortest gap can't be longer than the longest." };
   }
-  await setApplySettings(db, parsed.data);
+  await setApplySettings(db, patch);
   // Every page showing the mode (job pages, Applications) has to reflect it right away.
   revalidatePath("/", "layout");
   return { ok: true };
