@@ -11,6 +11,8 @@ describe("handoffFor", () => {
     expect(kind({ status: "external", reason: "Universia asks you to sign in with a Universia account to apply" })).toBe("account");
     expect(kind({ status: "external", reason: "SuccessFactors needs an account for each company; apply yourself at https://x.example/job/1" })).toBe("account");
     expect(kind({ status: "needs_attention", reason: "Couldn't find the way through this site on its own." })).toBe("finish");
+    // A field it read wrong: yours to finish on the site, never a question.
+    expect(kind({ status: "needs_attention", reason: 'It couldn\'t make sense of "*Applicant Full Name" (a checkbox field) on this form, so it stopped instead of guessing; finish the form on the site' })).toBe("finish");
     expect(kind({ status: "needs_attention", reason: "Submitted, but the site didn't confirm it. Check the company's page or your email." })).toBe("confirm");
     expect(kind({ status: "needs_attention", reason: "Submitted, but LinkedIn didn't confirm it. Check the posting." })).toBe("confirm");
     expect(kind({ status: "external", reason: "Couldn't follow LinkedIn's Apply button to the company's site" })).toBe("manual");

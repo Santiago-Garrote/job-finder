@@ -13,6 +13,8 @@ export interface PageField {
   value: string;
   /** The most characters the field takes (maxlength, or a "0/20" counter beside it). */
   maxLength?: number;
+  /** The text around it on the page, for when the label was read wrong. */
+  context?: string;
 }
 
 export interface PageQuestion {
@@ -257,7 +259,27 @@ export function installPageHelpers() {
       btn.setAttribute("data-jf-key", key);
       fields.push({ key, label: ctx.label, kind: "file", required: /\*\s*$/.test(ctx.raw.trim()), options: [], value: "" });
     }
+    for (const f of fields) f.context = surroundings(root.querySelector(`[data-jf-key="${f.key}"]`), root);
     return fields;
+  };
+
+  /**
+   * What the page says around a field: the closest text to it first (what sits beside a
+   * checkbox), then its wider block, cut short. The answerer checks the label against it,
+   * so a field read under the wrong question (a checkbox named after the form's first
+   * field) is caught.
+   */
+  const surroundings = (el: Element | null, root: Element): string => {
+    let near = "";
+    let n = el;
+    for (let k = 0; k < 5 && n && n !== root; k++) {
+      n = n.parentElement;
+      const text = lines((n as HTMLElement | null)?.innerText);
+      if (!text.length) continue;
+      if (!near) near = text.join(" · ");
+      if (text.length > 1) return (near === text.join(" · ") ? near : `${near.slice(0, 200)} | ${text.join(" · ")}`).slice(0, 400);
+    }
+    return near.slice(0, 400);
   };
 
   const errorQuestions = (root: Element): PageQuestion[] => {

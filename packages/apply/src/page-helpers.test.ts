@@ -51,6 +51,8 @@ describe("reading a form's fields", { timeout: 30_000 }, () => {
       </form>`);
     expect(fields.find((f) => f.kind === "checkbox")).toMatchObject({ label: "I agree to the Terms of Service and Privacy Policy.", required: true });
     expect(fields.filter((f) => /Full Name/.test(f.label)).map((f) => f.kind)).toEqual(["text"]);
+    // The text around each field goes with it, closest first, to check the label against.
+    expect(fields.find((f) => f.kind === "checkbox")!.context).toMatch(/^I agree to the Terms of Service/);
   });
 
   it("reads the character limit from LinkedIn's counter or maxlength", async () => {

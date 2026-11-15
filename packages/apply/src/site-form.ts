@@ -3,7 +3,7 @@ import path from "node:path";
 import type { LlmProvider } from "@jf/core/llm";
 import type { FormAnswer } from "@jf/db";
 import type { Locator, Page } from "playwright";
-import { similarity, type FormField, type Resolution } from "./answer.ts";
+import { similarity, stopFor, type FormField, type Resolution } from "./answer.ts";
 import { checkPage } from "./check.ts";
 import { hostOf, jobIdOf, sameSite } from "./systems.ts";
 import { errorQuestions, fill, OptionError, readFields, RE, uploadTo, type EasyApplyOutcome, type UnansweredQuestion } from "./easy-apply.ts";
@@ -216,14 +216,10 @@ export async function fillPage(run: SiteRun): Promise<{ filled: number } | SiteO
   if (!toFill.length) return { filled };
   run.log(`Filling ${toFill.length} field${toFill.length === 1 ? "" : "s"}`);
   const resolved = await run.answer(toFill);
-  const missing = resolved.filter((r) => r.value === null && toFill.find((f) => f.key === r.key)?.required);
-  if (missing.length) {
-    const questions = missing.map((m) => {
-      const f = toFill.find((x) => x.key === m.key)!;
-      return { question: f.label, kind: f.kind, options: f.options };
-    });
+  const stop = stopFor(toFill, resolved);
+  if (stop) {
     await shot(run, `step-${run.step}-unanswered`);
-    return { status: "needs_attention", reason: `No truthful answer in your profile for: ${questions.map((q) => q.question).join("; ")}`, questions };
+    return { status: "needs_attention", ...stop };
   }
   const done = await fillResolved(run, toFill, resolved);
   return typeof done === "number" ? { filled: filled + done } : done;

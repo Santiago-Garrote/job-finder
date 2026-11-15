@@ -21,6 +21,8 @@ export interface FormField {
   value: string;
   /** The most characters the field takes, when it says. */
   maxLength?: number;
+  /** The text around it on the page, to check the label against. */
+  context?: string;
 }
 
 const CONSENT =
@@ -28,8 +30,12 @@ const CONSENT =
 
 export type Resolution =
   | { key: string; value: string; source: FormAnswer["source"]; basis?: string }
-  /** No truthful answer; a required field with this stops the application. */
-  | { key: string; value: null; reason: string };
+  /**
+   * No truthful answer; a required field with this stops the application. `misread`: the
+   * question doesn't fit the field (a name asked as Yes/No), so the form was read wrong and
+   * it's not a question for you.
+   */
+  | { key: string; value: null; reason: string; misread?: boolean };
 
 const norm = (s: string) =>
   s
@@ -115,6 +121,7 @@ const AiAnswers = z.object({
       /** Exact option text for choice fields; digits only for number fields; null when the facts don't say. */
       value: z.string().nullable(),
       basis: z.string().describe("Which fact the answer rests on, or why it's unknown"),
+      misread: z.boolean().describe("True when the question can't be what this field asks (it doesn't fit the field's type or options) and the context doesn't say what it really asks"),
     }),
   ),
 });
@@ -130,7 +137,8 @@ Rules:
 - Yes/no about having a skill or degree: "Yes" only if the facts show it.
 - Open questions about the candidate's work ("Describe a project…", "Tell us about a time…", "How do you use…", "What is the most challenging…", "Do you have knowledge of…" as free text): write the answer as the candidate, in first person and in the question's language, 60–180 words. Build it only from the experiences, bullets, projects and skills above: pick the most relevant real experience, and name the company, technologies and results as the facts state them. Don't add numbers, tools, events or opinions the facts don't contain; describing how a listed technology works is fine, claiming work that isn't listed is not. Lead with professional experience when it fits, projects otherwise. Answer what is asked, confidently, from the strongest relevant facts: no disclaimers, apologies or comments on the candidate's seniority or what they haven't done (leaving something out is honest; volunteering weaknesses only hurts). value = null only when nothing in the facts relates to the question.
 - Something only the candidate can supply (a link to a video or recording, a file, references, a portfolio not in the facts): value = null.
-- Short factual fields: if unsure, value = null. Leaving a field for the candidate is always acceptable; a false answer is not.`;
+- Short factual fields: if unsure, value = null. Leaving a field for the candidate is always acceptable; a false answer is not.
+- The question was read from the page by a program and can be wrong. Check it fits the field: its type and options, and the page text in "context". If it can't be what the field asks (a name, email or phone asked as Yes/No, options unrelated to the question), work out from "context" what the field really asks and answer that (e.g. a lone checkbox beside "I agree to the Terms of Service" is "Yes"). If the context doesn't make it clear either, value = null and misread = true. Otherwise misread = false.`;
 
 /** Everything the profile says, as plain lines for a prompt. */
 export function facts(p: Profile): string {
@@ -222,7 +230,9 @@ export async function answerFields(
         facts(ctx.profile),
         "",
         "Fields to fill (JSON):",
-        JSON.stringify(rest.map((f) => ({ key: f.key, question: f.label, type: f.kind, options: f.options.length ? f.options : undefined, maxLength: f.maxLength }))),
+        JSON.stringify(
+          rest.map((f) => ({ key: f.key, question: f.label, type: f.kind, options: f.options.length ? f.options : undefined, maxLength: f.maxLength, context: f.context || undefined })),
+        ),
       ].join("\n"),
       schema: AiAnswers,
       schemaName: "form_answers",
@@ -232,7 +242,7 @@ export async function answerFields(
     for (const f of rest) {
       const a = res.object.answers.find((x) => x.key === f.key);
       if (!a?.value) {
-        out.set(f.key, { key: f.key, value: null, reason: a?.basis || "no answer in your profile" });
+        out.set(f.key, { key: f.key, value: null, reason: a?.basis || "no answer in your profile", ...(a?.misread && { misread: true }) });
         continue;
       }
       // Hold the model to the field's shape: real options, real numbers.
@@ -316,4 +326,22 @@ export function bestSuggestion(suggestions: string[], wanted: string): string | 
     return w.every((x) => have.has(x));
   });
   return fits.sort((a, b) => a.length - b.length)[0] ?? null;
+}
+
+/**
+ * Why a step stops, from its answers: required fields with no truthful answer become
+ * questions for you, and fields read wrong (misread) don't: no answer of yours could fit
+ * them. Null when nothing required is left.
+ */
+export function stopFor(fields: FormField[], resolved: Resolution[]): { reason: string; questions?: { question: string; kind: FieldKind; options: string[] }[] } | null {
+  const stopped = resolved.filter((r): r is Extract<Resolution, { value: null }> => r.value === null && !!fields.find((f) => f.key === r.key)?.required);
+  if (!stopped.length) return null;
+  const field = (key: string) => fields.find((f) => f.key === key)!;
+  const questions = stopped.filter((r) => !r.misread).map((r) => ({ question: field(r.key).label, kind: field(r.key).kind, options: field(r.key).options }));
+  const misread = stopped.filter((r) => r.misread).map((r) => `"${field(r.key).label}" (a ${field(r.key).kind} field)`);
+  const parts = [
+    questions.length && `No truthful answer in your profile for: ${questions.map((q) => q.question).join("; ")}`,
+    misread.length && `It couldn't make sense of ${misread.join(", ")} on this form, so it stopped instead of guessing; finish the form on the site`,
+  ].filter(Boolean);
+  return { reason: parts.join(". "), ...(questions.length && { questions }) };
 }

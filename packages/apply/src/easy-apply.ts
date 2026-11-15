@@ -2,7 +2,7 @@ import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { FormAnswer } from "@jf/db";
 import type { BrowserContext, Locator, Page } from "playwright";
-import { bestSuggestion, type FieldKind, type FormField, type Resolution } from "./answer.ts";
+import { bestSuggestion, stopFor, type FieldKind, type FormField, type Resolution } from "./answer.ts";
 import { hasLinkedInSession } from "./browser.ts";
 import { installPageHelpers, type PageHelpers } from "./page-helpers.ts";
 
@@ -276,23 +276,10 @@ async function fillForm(page: Page, button: Locator, opts: EasyApplyOptions, rec
     if (toFill.length) {
       opts.log(`Step ${step}: ${toFill.length} field${toFill.length === 1 ? "" : "s"}`);
       const resolved = await opts.answer(toFill);
-      const missing = resolved.filter((r) => r.value === null && toFill.find((f) => f.key === r.key)?.required);
-      if (missing.length) {
-        const questions = missing.map((m) => {
-          const f = toFill.find((x) => x.key === m.key)!;
-          return { question: f.label, kind: f.kind, options: f.options };
-        });
+      const stop = stopFor(toFill, resolved);
+      if (stop) {
         await shot(`step-${step}-unanswered`, dialog);
-        return await bail(
-          page,
-          dialog,
-          opts,
-          result({
-            status: "needs_attention",
-            reason: `No truthful answer in your profile for: ${questions.map((q) => q.question).join("; ")}`,
-            questions,
-          }),
-        );
+        return await bail(page, dialog, opts, result({ status: "needs_attention", ...stop }));
       }
       for (const r of resolved) {
         const f = toFill.find((x) => x.key === r.key)!;

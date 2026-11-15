@@ -6,7 +6,7 @@ import type { GenerateObjectRequest, LlmProvider } from "@jf/core/llm";
 import { chromium, type Browser, type Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { z } from "zod";
-import { answerFields, bestSuggestion, countryCode, matchScreening, pickOption, similarity } from "./answer.ts";
+import { answerFields, bestSuggestion, countryCode, matchScreening, pickOption, similarity, stopFor, type FormField } from "./answer.ts";
 import { easyApply, openJob, splitOptions } from "./easy-apply.ts";
 
 const JOB_URL = "https://www.linkedin.com/jobs/view/123/";
@@ -258,6 +258,50 @@ describe("answer matching", () => {
     );
     expect(r[0]).toMatchObject({ key: "a", value: "Yes" });
     expect(llm.calls).toBe(0);
+  });
+
+  it("a question that can't fit its field is misread, not a question for you", async () => {
+    let prompt = "";
+    const llm: LlmProvider = {
+      name: "fake",
+      model: "fake",
+      async generateObject<T extends z.ZodType>(req: GenerateObjectRequest<T>) {
+        prompt = req.prompt;
+        const object = { answers: [{ key: "a", value: null, basis: "A name can't be Yes or No", misread: true }] };
+        return { object: object as z.infer<T>, provider: "fake", model: "fake", usage: {} };
+      },
+    };
+    const field: FormField = {
+      key: "a",
+      label: "*Applicant Full Name",
+      kind: "checkbox",
+      required: true,
+      options: ["Yes", "No"],
+      value: "",
+      context: "*Applicant Full Name · *Email · Submit",
+    };
+    const r = await answerFields([field], { profile, llm, job: { title: "Dev", company: "Acme" } });
+    expect(r[0]).toMatchObject({ key: "a", value: null, misread: true });
+    // The answerer sees the page text, to check the label against.
+    expect(prompt).toContain("*Email · Submit");
+
+    const stop = stopFor([field], r)!;
+    expect(stop.questions).toBeUndefined();
+    expect(stop.reason).toMatch(/couldn't make sense of "\*Applicant Full Name" \(a checkbox field\).*finish the form on the site/);
+  });
+
+  it("stops on real questions and misread fields together, asking you only the real ones", () => {
+    const f = (key: string, label: string): FormField => ({ key, label, kind: "text", required: true, options: [], value: "" });
+    const stop = stopFor(
+      [f("a", "Salary expectations"), f("b", "Garbled"), f("c", "Optional")],
+      [
+        { key: "a", value: null, reason: "not in the facts" },
+        { key: "b", value: null, reason: "?", misread: true },
+      ],
+    )!;
+    expect(stop.questions?.map((q) => q.question)).toEqual(["Salary expectations"]);
+    expect(stop.reason).toMatch(/No truthful answer in your profile for: Salary expectations\. It couldn't make sense of "Garbled"/);
+    expect(stopFor([f("a", "x")], [{ key: "a", value: "1", source: "ai" }])).toBeNull();
   });
 
   it("picks the typeahead suggestion that matches, ignoring accents", () => {
