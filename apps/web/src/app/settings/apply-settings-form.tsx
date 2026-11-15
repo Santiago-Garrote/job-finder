@@ -1,6 +1,6 @@
 "use client";
 
-import { NO_LIMIT, type ApplySettings } from "@jf/db";
+import type { ApplySettings } from "@jf/db";
 import { Loader2, Save } from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -21,6 +21,9 @@ function Toggle({ label, hint, checked, onChange }: { label: string; hint: strin
     </label>
   );
 }
+
+/** A daily limit of 0 means none (@jf/db NO_LIMIT; that module is server-only). */
+const NO_LIMIT = 0;
 
 /** A daily limit with a "No limit" switch (stored as 0). */
 function DailyLimit({
