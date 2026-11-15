@@ -150,7 +150,7 @@ export function FlowDiagram({ phases, nodes, edges }: { phases: FlowPhase[]; nod
               </span>
               {n.count != null && (
                 <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-                  {n.count} {n.count === 1 ? (n.countLabel ?? "").replace(/s\b/, "") : (n.countLabel ?? "")}
+                  {n.count} {n.count === 1 ? (n.countLabel ?? "").replace(/(?<!e)s\b/, "") : (n.countLabel ?? "")}
                 </span>
               )}
             </span>

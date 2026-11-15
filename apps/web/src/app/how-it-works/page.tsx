@@ -79,7 +79,7 @@ function nodes(f: Flow): FlowNode[] {
       sub: "Where to look, how often, minimum score, auto-apply",
       tone: "you",
       count: f.searches,
-      countLabel: "searches on",
+      countLabel: f.searches === 1 ? "search on" : "searches on",
       href: "/searches",
       note: "Each search is a query on one source (LinkedIn, Greenhouse, Lever, Ashby, Hacker News, We Work Remotely, Freelancer.com) with an interval, a minimum match score, and an auto-apply switch. Only searches with auto-apply on send applications by themselves.",
     },
