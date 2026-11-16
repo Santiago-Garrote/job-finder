@@ -102,6 +102,11 @@ export async function advance(run: SiteRun, button: Locator): Promise<SiteOutcom
   const before = run.held.length;
   await button.click();
   await settle(run);
+  // A challenge that pressing Next set off (JPMorgan's email page): yours to solve.
+  if (!run.prefill && (await visibleCaptcha(run.page))) {
+    await shot(run, "captcha");
+    return { status: "needs_attention", reason: `The site showed a captcha after Next; solve it and finish at ${run.page.url()}` };
+  }
   if (!run.dryRun || run.held.length === before) return null;
   run.log(`Dry run: this step sends your details to the company (${run.held[before]}); stopped here`);
   await shot(run, `step-${run.step}-would-send`);
@@ -477,10 +482,15 @@ async function visibleCaptcha(page: Page): Promise<boolean> {
       Array.from(document.querySelectorAll("iframe")).some((f) => {
         const src = f.src || "";
         if (!/recaptcha|hcaptcha|turnstile|challenges\.cloudflare/i.test(src + " " + f.title)) return false;
-        if (/size=invisible/.test(src) || f.closest(".grecaptcha-badge")) return false;
+        if (f.closest(".grecaptcha-badge")) return false;
         const r = f.getBoundingClientRect();
         const style = getComputedStyle(f);
-        return r.width > 20 && r.height > 20 && style.visibility !== "hidden" && style.display !== "none";
+        if (style.visibility === "hidden" || style.display === "none" || style.opacity === "0") return false;
+        // On screen, not parked out of view the way background ones wait (top: -10000px).
+        if (r.bottom <= 0 || r.top >= innerHeight || r.right <= 0 || r.left >= innerWidth) return false;
+        // An "invisible" captcha that escalated to a challenge (JPMorgan's hCaptcha, "click the
+        // matching shapes") keeps size=invisible in its URL: what counts is a challenge-sized frame.
+        return /size=invisible/.test(src) ? r.width > 150 && r.height > 150 : r.width > 20 && r.height > 20;
       }),
     )
     .catch(() => false);

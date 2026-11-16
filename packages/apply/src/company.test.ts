@@ -319,6 +319,25 @@ describe("company sites", { timeout: 60_000 }, () => {
     expect(await events(page)).toEqual([]);
   });
 
+  // JPMorgan: Next on the email page escalates an "invisible" hCaptcha to a challenge.
+  it("a captcha challenge that Next sets off stops for you as a captcha", async () => {
+    const url = "https://acme.fa.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/job/4/apply/email";
+    const page = await sites({
+      [url]: `<main><label for="em">Email Address *</label><input id="em" type="email" required>
+        <button id="next">Next</button></main>
+        <script>document.getElementById("next").onclick = () => {
+          const f = document.createElement("iframe");
+          f.title = "hCaptcha challenge";
+          f.src = "https://newassets.hcaptcha.com/captcha/v1/x/static/hcaptcha.html#frame=challenge&size=invisible";
+          f.style = "position:fixed;top:160px;left:380px;width:520px;height:570px;border:0";
+          document.body.appendChild(f);
+        };</script>`,
+    });
+    const r = await apply(page, url, { dryRun: false, llm: fakeLlm({}).llm });
+    expect(r.outcome.status).toBe("needs_attention");
+    expect("reason" in r.outcome && r.outcome.reason).toMatch(/captcha/);
+  });
+
   it("stops on a captcha", async () => {
     const url = "https://careers.captcha-co.com/apply";
     const page = await sites({ [url]: await fixture("captcha.html") });
