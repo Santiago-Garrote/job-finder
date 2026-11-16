@@ -325,13 +325,17 @@ describe("company sites", { timeout: 60_000 }, () => {
     const page = await sites({
       [url]: `<main><label for="em">Email Address *</label><input id="em" type="email" required>
         <button id="next">Next</button></main>
-        <script>document.getElementById("next").onclick = () => {
+        <script>
+          // Like hCaptcha: the challenge frame waits off screen, and slides in seconds after Next.
           const f = document.createElement("iframe");
           f.title = "hCaptcha challenge";
           f.src = "https://newassets.hcaptcha.com/captcha/v1/x/static/hcaptcha.html#frame=challenge&size=invisible";
-          f.style = "position:fixed;top:160px;left:380px;width:520px;height:570px;border:0";
+          f.style = "position:absolute;top:-9999px;left:1px;width:300px;height:150px;border:0;visibility:hidden";
           document.body.appendChild(f);
-        };</script>`,
+          document.getElementById("next").onclick = () => setTimeout(() => {
+            f.style = "position:fixed;top:150px;left:440px;width:400px;height:600px;border:0";
+          }, 2500);
+        </script>`,
     });
     const r = await apply(page, url, { dryRun: false, llm: fakeLlm({}).llm });
     expect(r.outcome.status).toBe("needs_attention");

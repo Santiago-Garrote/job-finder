@@ -100,13 +100,22 @@ export async function settle(run: SiteRun) {
 /** Press a Next-type button. In a dry run, an outcome when that would have sent your details. */
 export async function advance(run: SiteRun, button: Locator): Promise<SiteOutcome | null> {
   const before = run.held.length;
-  await button.click();
-  await settle(run);
-  // A challenge that pressing Next set off (JPMorgan's email page): yours to solve.
-  if (!run.prefill && (await visibleCaptcha(run.page))) {
+  const captcha = async () => {
     await shot(run, "captcha");
-    return { status: "needs_attention", reason: `The site showed a captcha after Next; solve it and finish at ${run.page.url()}` };
-  }
+    return { status: "needs_attention" as const, reason: `The site showed a captcha after Next; solve it and finish at ${run.page.url()}` };
+  };
+  // A click a challenge covers (pressed again under it) is that captcha, not a failure.
+  const clicked = await button.click({ timeout: 15_000 }).then(
+    () => null,
+    async (e: unknown) => {
+      if (await visibleCaptcha(run.page)) return "captcha" as const;
+      throw e;
+    },
+  );
+  if (clicked === "captcha" && !run.prefill) return captcha();
+  await settle(run);
+  // A challenge that pressing Next set off (JPMorgan's email page) slides in seconds later: yours to solve.
+  if (!run.prefill && (await captchaAppears(run.page))) return captcha();
   if (!run.dryRun || run.held.length === before) return null;
   run.log(`Dry run: this step sends your details to the company (${run.held[before]}); stopped here`);
   await shot(run, `step-${run.step}-would-send`);
@@ -476,6 +485,21 @@ export async function submit(run: SiteRun, button: Locator, expect?: RegExp): Pr
  * Turnstile. Invisible reCAPTCHA (Greenhouse puts one on every form, shown only as a
  * corner badge) scores the visit in the background and asks nothing, so it doesn't count.
  */
+/**
+ * Whether a captcha challenge comes up within a few seconds. Only waits on a page that has
+ * a captcha frame at all (hidden, ready to escalate), so other pages aren't slowed down.
+ */
+async function captchaAppears(page: Page, ms = 6_000): Promise<boolean> {
+  const armed = await page
+    .evaluate(() => Array.from(document.querySelectorAll("iframe")).some((f) => /recaptcha|hcaptcha|turnstile|challenges\.cloudflare/i.test(f.src + " " + f.title)))
+    .catch(() => false);
+  for (let waited = 0; ; waited += 500) {
+    if (await visibleCaptcha(page)) return true;
+    if (!armed || waited >= ms) return false;
+    await page.waitForTimeout(500);
+  }
+}
+
 async function visibleCaptcha(page: Page): Promise<boolean> {
   return page
     .evaluate(() =>
