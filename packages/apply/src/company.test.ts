@@ -267,6 +267,37 @@ describe("company sites", { timeout: 60_000 }, () => {
     expect("questions" in r.outcome && r.outcome.questions).toBeFalsy();
   });
 
+  // JPMorgan (Oracle): the email page draws seconds after "Apply Now"; looking at once saw nothing.
+  it("waits for a form that draws seconds after pressing Apply", async () => {
+    const url = "https://acme.fa.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/job/2";
+    const page = await sites({
+      [url]: `<main><h1>Backend Developer</h1><button id="apply">APPLY NOW</button></main>
+        <script>
+          window.events = [];
+          document.getElementById("apply").onclick = () => setTimeout(() => {
+            document.querySelector("main").innerHTML = '<label for="fn">First Name *</label><input id="fn" required><button id="go">Submit</button>';
+            document.getElementById("go").onclick = () => { window.events.push("sent:" + document.getElementById("fn").value); document.querySelector("main").innerHTML = "<h1>Thank you for applying</h1>"; };
+          }, 2000);
+        </script>`,
+    });
+    const r = await apply(page, url, { dryRun: false, llm: fakeLlm({}).llm });
+    expect(r.outcome).toEqual({ status: "submitted" });
+    expect(await events(page)).toEqual(["sent:Ada"]);
+  });
+
+  // Ledgebrook: a careers listing whose only "Submit" is the newsletter's.
+  it("never presses a newsletter's Submit for the application's", async () => {
+    const url = "https://www.listing-co.com/careers";
+    const page = await sites({
+      [url]: `<main><h1>Open Positions</h1><a href="/job/1">Full Stack Engineer</a>
+        <form aria-label="Newsletter Form" onsubmit="window.events.push('newsletter'); return false"><input type="email" placeholder="Business email *"><input type="submit" value="Submit"></form></main>
+        <script>window.events = [];</script>`,
+    });
+    const r = await apply(page, url, { dryRun: false, llm: fakeLlm({}, () => ({ action: "stop", ref: null, reason: "only a list of jobs" })).llm });
+    expect(r.outcome.status).toBe("needs_attention");
+    expect(await events(page)).toEqual([]);
+  });
+
   it("stops on a captcha", async () => {
     const url = "https://careers.captcha-co.com/apply";
     const page = await sites({ [url]: await fixture("captcha.html") });

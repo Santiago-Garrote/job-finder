@@ -4,7 +4,7 @@ import type { Locator, Page } from "playwright";
 import { z } from "zod";
 import { errorQuestions, installHelpers, readFields, setPace, type EasyApplyResult, type FillOptions } from "./easy-apply.ts";
 import { BUILTIN_RULES, exactName, runRule, type Rule, type RuleStep, type RuleStore } from "./rules.ts";
-import { advance, applicationField, blocker, pageErrors, body, disabledButton, dismissCookies, formLoaded, holdSends, offJob, fillPage, flagged, shot, SITE, submit, type SiteOutcome, type SiteRun } from "./site-form.ts";
+import { advance, applicationField, blocker, formShown, NOT_APPLICATION, pageErrors, body, disabledButton, dismissCookies, formLoaded, holdSends, offJob, fillPage, flagged, shot, SITE, submit, type SiteOutcome, type SiteRun } from "./site-form.ts";
 import { closedPosting, detectSystem, hiringHost, hostOf, jobIdOf, NEEDS_ACCOUNT, sameSite, SYSTEM_LABEL, type ApplySystem } from "./systems.ts";
 
 /**
@@ -187,8 +187,18 @@ async function button(page: Page, name: RegExp, roles: ("button" | "link")[] = [
   const scopes = (await modal.count().catch(() => 0)) ? [modal, page] : [page];
   for (const scope of scopes) {
     for (const role of roles) {
-      const el = scope.getByRole(role, { name }).first();
-      if (await el.isVisible().catch(() => false)) return el;
+      for (const el of (await scope.getByRole(role, { name }).all().catch(() => [])).slice(0, 10)) {
+        if (!(await el.isVisible().catch(() => false))) continue;
+        // Not a newsletter's or search box's own button (Ledgebrook's newsletter "Submit").
+        const box = await el
+          .evaluate((n) => {
+            const f = n.closest("form, [role=search]");
+            return f ? [f.getAttribute("aria-label"), f.getAttribute("name"), f.id, f.getAttribute("data-name"), f.getAttribute("role")].join(" ") : "";
+          })
+          .catch(() => "");
+        if (box && NOT_APPLICATION.test(box)) continue;
+        return el;
+      }
     }
   }
   return null;
@@ -224,8 +234,7 @@ async function genericFlow(run: SiteRun): Promise<SiteOutcome | null> {
       if (!open) return null;
       run.log(`Pressing "${(await open.innerText().catch(() => "Apply")).trim()}"`);
       await open.click();
-      await run.page.waitForLoadState("domcontentloaded").catch(() => {});
-      await run.page.waitForTimeout(500);
+      await formShown(run.page);
       continue;
     }
 
@@ -436,8 +445,7 @@ async function aiNavigate(
           run.log(`It opened ${hostOf(opened.url())} in a new tab; going on there`);
           run.page = opened;
         }
-        await run.page.waitForLoadState("domcontentloaded").catch(() => {});
-        await run.page.waitForTimeout(500);
+        await formShown(run.page);
         // Cookie banners come and go: optional when replayed.
         steps.push({ action: "click", target: step, ...(SITE.cookies.test(target.name) ? { optional: true } : {}) });
         break;

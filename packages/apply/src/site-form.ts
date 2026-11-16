@@ -193,6 +193,21 @@ const answerable = (f: FormField) => f.kind !== "file" && !RE.follow.test(f.labe
 const LOADING = /^(cargando|loading)\b.*(formulario|form|solicitud|application)/i;
 
 /** A form the site is still loading ("Cargando formulario de solicitud"): wait for it, up to 15 s. */
+/**
+ * After pressing "Apply": wait for the next page's form to draw. Single-page sites
+ * (Oracle's candidate sites) show it seconds after the click; looking at once found an
+ * empty page and gave up. Up to ~10 s, less as soon as a field shows.
+ */
+export async function formShown(page: Page) {
+  await page.waitForLoadState("domcontentloaded").catch(() => {});
+  for (let i = 0; i < 20; i++) {
+    await page.waitForTimeout(500);
+    const field = page.locator("input:visible:not([type=hidden]):not([type=submit]):not([type=button]), select:visible, textarea:visible, [role=radio]:visible").first();
+    if (await field.isVisible().catch(() => false)) break;
+  }
+  await formLoaded(page);
+}
+
 export async function formLoaded(page: Page) {
   for (let i = 0; i < 30; i++) {
     if (!(await page.getByText(LOADING).first().isVisible().catch(() => false))) return;
@@ -391,7 +406,13 @@ async function lookAgain(run: SiteRun, button: Locator, confirmation: RegExp): P
     if (typeof filled !== "number") return filled;
     // The site may have redrawn the form: the pinned button, else whichever submit button it has now.
     const again = (await button.count()) ? button : run.page.getByRole("button", { name: SITE.submit }).first();
-    await again.click({ timeout: 10_000 }).catch(() => again.click({ force: true, timeout: 10_000 }));
+    // No submit button left at all: the page moved on, so whether it went through is for the confirmation check.
+    if (!(await again.count())) break;
+    const pressed = await again
+      .click({ timeout: 10_000 })
+      .then(() => true)
+      .catch(() => again.click({ force: true, timeout: 10_000 }).then(() => true, () => false));
+    if (!pressed) break;
     if (await confirmed(run, confirmation)) {
       await shot(run, "sent");
       return { status: "submitted" };
