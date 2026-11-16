@@ -41,7 +41,8 @@ export function installPageHelpers() {
   const isMessage = (el: Element, text: string) =>
     text.length < 120 &&
     !looksLikeQuestion(text) &&
-    !el.closest("label, legend, select, option, button") &&
+    // Nor a heading: Oracle's page title "Enter your email address." reads like one.
+    !el.closest("label, legend, select, option, button, h1, h2, h3, h4, h5, h6, [role=heading]") &&
     (ERROR.test(text) || !!el.closest(".artdeco-inline-feedback--error, [data-test-form-element-error-messages]"));
   // Lines around a field that aren't its question: button captions, file hints, bare choices.
   const NOISE = /^(cargar|upload|subir|browse|examinar|attach|adjuntar|dropbox|google drive|enter manually|yes|no|s[ií])$|^(pdf|doc|docx)\b|^(accepted|allowed|supported) (file )?(types|formats)|^(tipos|formatos) de archivo|\b\d+ ?mb\b|^\d+ ?\/ ?\d+|^\d+ (de|of) \d+ (caracteres|characters)/i;

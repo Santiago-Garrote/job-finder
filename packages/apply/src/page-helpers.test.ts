@@ -108,6 +108,13 @@ describe("reading a form's fields", { timeout: 30_000 }, () => {
     expect(await errorQuestions(page.locator("body"))).toEqual([{ question: "Notice Period:", kind: "text", options: [] }]);
   });
 
+  // JPMorgan (Oracle): the page's title, "Enter your email address.", isn't a validation message.
+  it("a heading that reads like an instruction isn't an error", async () => {
+    await read(`<h1><span>Authentication screen.</span><span>Enter your email address.</span></h1>
+      <label for="em">Email Address *</label><input id="em" type="email" value="ada@example.com" required>`);
+    expect(await errorQuestions(page.locator("body"))).toEqual([]);
+  });
+
   it("reads the character limit from LinkedIn's counter or maxlength", async () => {
     const fields = await read(`
       <label for="s">what is your expected salary *</label>
