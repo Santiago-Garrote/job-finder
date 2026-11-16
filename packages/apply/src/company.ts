@@ -215,6 +215,8 @@ async function formFields(page: Page) {
  */
 async function genericFlow(run: SiteRun): Promise<SiteOutcome | null> {
   const seen = new Map<string, number>();
+  // Once per run: a page with nothing on it yet may still be drawing (Oracle's job page).
+  let waited = false;
   for (let i = 0; i < 12; i++) {
     run.step++;
     const blocked = await blockerFor(run);
@@ -231,6 +233,11 @@ async function genericFlow(run: SiteRun): Promise<SiteOutcome | null> {
     if (!fields.length) {
       // No form yet, so nothing can be sent: a "Send application" button here only opens it (Teamtailor).
       const open = (await button(run.page, SITE.openForm, ["button", "link"])) ?? (await button(run.page, SITE.submit, ["button", "link"]));
+      if (!open && !waited) {
+        waited = true;
+        await formShown(run.page, { orApply: true });
+        continue;
+      }
       if (!open) return null;
       run.log(`Pressing "${(await open.innerText().catch(() => "Apply")).trim()}"`);
       await open.click();

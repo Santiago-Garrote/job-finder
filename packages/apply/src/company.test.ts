@@ -285,6 +285,27 @@ describe("company sites", { timeout: 60_000 }, () => {
     expect(await events(page)).toEqual(["sent:Ada"]);
   });
 
+  // JPMorgan again: the job page itself (and its Apply button) draws seconds after loading.
+  it("waits for a job page that draws its Apply button seconds after loading", async () => {
+    const url = "https://acme.fa.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/job/3";
+    const page = await sites({
+      [url]: `<main></main>
+        <script>
+          window.events = [];
+          setTimeout(() => {
+            document.querySelector("main").innerHTML = '<h1>Backend Developer</h1><button id="apply">APPLY NOW</button>';
+            document.getElementById("apply").onclick = () => {
+              document.querySelector("main").innerHTML = '<label for="fn">First Name *</label><input id="fn" required><button id="go">Submit</button>';
+              document.getElementById("go").onclick = () => { window.events.push("sent:" + document.getElementById("fn").value); document.querySelector("main").innerHTML = "<h1>Thank you for applying</h1>"; };
+            };
+          }, 2500);
+        </script>`,
+    });
+    const r = await apply(page, url, { dryRun: false, llm: fakeLlm({}).llm });
+    expect(r.outcome).toEqual({ status: "submitted" });
+    expect(await events(page)).toEqual(["sent:Ada"]);
+  });
+
   // Ledgebrook: a careers listing whose only "Submit" is the newsletter's.
   it("never presses a newsletter's Submit for the application's", async () => {
     const url = "https://www.listing-co.com/careers";

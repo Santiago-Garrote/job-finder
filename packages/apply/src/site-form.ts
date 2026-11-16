@@ -194,16 +194,21 @@ const LOADING = /^(cargando|loading)\b.*(formulario|form|solicitud|application)/
 
 /** A form the site is still loading ("Cargando formulario de solicitud"): wait for it, up to 15 s. */
 /**
- * After pressing "Apply": wait for the next page's form to draw. Single-page sites
- * (Oracle's candidate sites) show it seconds after the click; looking at once found an
- * empty page and gave up. Up to ~10 s, less as soon as a field shows.
+ * Wait for a single-page site to draw: a form field, or an "Apply" button to open one.
+ * Oracle's candidate sites (JPMorgan) draw the job page and the form seconds after
+ * loading; looking at once found an empty page and gave up. Up to ~10 s, less as soon
+ * as something shows.
  */
-export async function formShown(page: Page) {
+export async function formShown(page: Page, opts: { orApply?: boolean } = {}) {
   await page.waitForLoadState("domcontentloaded").catch(() => {});
   for (let i = 0; i < 20; i++) {
     await page.waitForTimeout(500);
     const field = page.locator("input:visible:not([type=hidden]):not([type=submit]):not([type=button]), select:visible, textarea:visible, [role=radio]:visible").first();
     if (await field.isVisible().catch(() => false)) break;
+    // Waiting for the page itself (not after pressing Apply, whose button may linger): its Apply button counts.
+    if (!opts.orApply) continue;
+    const open = page.getByRole("button", { name: SITE.openForm }).or(page.getByRole("link", { name: SITE.openForm })).first();
+    if (await open.isVisible().catch(() => false)) break;
   }
   await formLoaded(page);
 }
