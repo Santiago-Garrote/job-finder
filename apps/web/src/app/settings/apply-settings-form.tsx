@@ -214,6 +214,12 @@ export function SitesSettingsForm({ initial, today }: { initial: ApplySettings; 
           checked={v.email.dryRun}
           onChange={(dryRun) => set({ email: { ...v.email, dryRun } })}
         />
+        <Toggle
+          label="Let the AI see the page when it's stuck"
+          hint="When the AI can't find the way through a site from the page's text, it also gets a screenshot. Gets through more sites; each stuck one takes a few slower calls."
+          checked={v.seePage}
+          onChange={(seePage) => set({ seePage })}
+        />
         <div className="grid gap-4 sm:grid-cols-2">
           <DailyLimit
             label="Company sites and emails per day"
@@ -224,7 +230,7 @@ export function SitesSettingsForm({ initial, today }: { initial: ApplySettings; 
             onChange={(other) => set({ dailyCap: { ...v.dailyCap, other } })}
           />
         </div>
-        <SaveButton saving={saving} onClick={() => save((s) => ({ email: s.email, dailyCap: { other: cap } }))} />
+        <SaveButton saving={saving} onClick={() => save((s) => ({ email: s.email, seePage: s.seePage, dailyCap: { other: cap } }))} />
       </CardContent>
     </Card>
   );

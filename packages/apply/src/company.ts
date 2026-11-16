@@ -1,3 +1,4 @@
+import path from "node:path";
 import type { LlmProvider } from "@jf/core/llm";
 import type { FormAnswer } from "@jf/db";
 import type { Locator, Page } from "playwright";
@@ -96,8 +97,9 @@ export async function openCompanySite(page: Page, opts: CompanySiteOptions): Pro
     held: [],
     jobId: jobIdOf(page.url()) ?? jobIdOf(opts.url),
     prefill: opts.prefill,
+    level: "standard",
   };
-  const result = (outcome: SiteOutcome): EasyApplyResult => ({ outcome, answers: run.answers, screenshots: run.screenshots });
+  const result = (outcome: SiteOutcome): EasyApplyResult => ({ outcome, answers: run.answers, screenshots: run.screenshots, level: run.level });
   const system = detectSystem(page.url(), await page.content().catch(() => ""));
   opts.log(`Company site: ${SYSTEM_LABEL[system]} (${hostOf(page.url())})`);
 
@@ -128,7 +130,7 @@ export async function openCompanySite(page: Page, opts: CompanySiteOptions): Pro
     system,
     done: null,
     fill: async (fill) => {
-      Object.assign(run, { cvPath: fill.cvPath, dryRun: fill.dryRun, answer: fill.answer, document: fill.document, code: fill.code, llm: fill.llm });
+      Object.assign(run, { cvPath: fill.cvPath, dryRun: fill.dryRun, answer: fill.answer, document: fill.document, code: fill.code, llm: fill.llm, seePage: fill.seePage ?? true });
       if (fill.dryRun && !run.prefill) await holdSends(run);
       return result(await applyThrough(run, { ...opts, system, llm: fill.llm }));
     },
@@ -152,6 +154,7 @@ async function applyThrough(run: SiteRun, opts: CompanySiteOptions & { system: A
   for (const rule of rules) {
     if (!fresh) await restart(run, opts.url);
     fresh = false;
+    run.level = "recipe";
     const r = await runRule(rule, run);
     if (r.status === "rule_failed") {
       run.log(`Those steps didn't fit (${r.reason}); trying another way`);
@@ -163,11 +166,13 @@ async function applyThrough(run: SiteRun, opts: CompanySiteOptions & { system: A
   }
 
   if (!fresh) await restart(run, opts.url);
+  run.level = "standard";
   const generic = await genericFlow(run);
   if (generic) return generic;
 
   if (opts.llm) {
     await restart(run, opts.url);
+    run.level = "ai";
     const learned = await aiNavigate(run, { ...opts, llm: opts.llm });
     if (learned) return learned;
   }
@@ -299,8 +304,8 @@ async function blockedOutcome(run: SiteRun, blocked: "captcha" | "account"): Pro
 }
 
 /** Buttons, links and tabs on the page, each marked with a ref the navigator can name. */
-async function clickables(page: Page): Promise<{ ref: string; role: "button" | "link" | "tab"; name: string }[]> {
-  return page.evaluate(() => {
+async function clickables(page: Page, opts: { unnamed?: boolean } = {}): Promise<{ ref: string; role: "button" | "link" | "tab"; name: string }[]> {
+  return page.evaluate((unnamed) => {
     for (const el of Array.from(document.querySelectorAll("[data-jf-ref]"))) el.removeAttribute("data-jf-ref");
     const out: { ref: string; role: "button" | "link" | "tab"; name: string }[] = [];
     const els = Array.from(
@@ -310,8 +315,10 @@ async function clickables(page: Page): Promise<{ ref: string; role: "button" | "
       const r = el.getBoundingClientRect();
       const style = getComputedStyle(el);
       if (!r.width || !r.height || style.visibility === "hidden" || style.display === "none") continue;
-      const name = (el.innerText || (el as HTMLInputElement).value || el.getAttribute("aria-label") || "").trim().replace(/\s+/g, " ").slice(0, 80);
-      if (!name) continue;
+      const named = (el.innerText || (el as HTMLInputElement).value || el.getAttribute("aria-label") || el.getAttribute("title") || "").trim().replace(/\s+/g, " ").slice(0, 80);
+      // Icon-only buttons have no name; with a screenshot the AI can still tell what they are.
+      if (!named && !unnamed) continue;
+      const name = named || "(icon, no text)";
       const role = el.getAttribute("role") === "tab" ? "tab" : el.tagName === "A" || el.getAttribute("role") === "link" ? "link" : "button";
       const ref = `c${out.length + 1}`;
       el.setAttribute("data-jf-ref", ref);
@@ -319,7 +326,39 @@ async function clickables(page: Page): Promise<{ ref: string; role: "button" | "
       if (out.length >= 60) break;
     }
     return out;
-  });
+  }, !!opts.unnamed);
+}
+
+/**
+ * A screenshot of the page with each button's ref (c1, c2…) drawn on it, so the AI can name
+ * what it sees by ref, never by position. The tags are removed right after. Null if it failed.
+ */
+async function taggedScreenshot(run: SiteRun): Promise<string | null> {
+  await run.page
+    .evaluate(() => {
+      const layer = document.createElement("div");
+      layer.id = "jf-ref-tags";
+      layer.style.cssText = "position:absolute;left:0;top:0;width:0;height:0;z-index:2147483647;pointer-events:none";
+      for (const el of Array.from(document.querySelectorAll<HTMLElement>("[data-jf-ref]"))) {
+        const r = el.getBoundingClientRect();
+        if (!r.width || !r.height) continue;
+        const tag = document.createElement("span");
+        tag.textContent = el.getAttribute("data-jf-ref");
+        tag.style.cssText = `position:absolute;left:${r.left + scrollX}px;top:${Math.max(0, r.top + scrollY - 14)}px;background:#ffeb3b;color:#000;font:bold 12px/14px monospace;padding:0 3px;border:1px solid #000;border-radius:3px`;
+        layer.appendChild(tag);
+      }
+      document.body.appendChild(layer);
+    })
+    .catch(() => {});
+  const file = path.join(run.dir, `nav-${String(run.step).padStart(2, "0")}.png`);
+  // Long pages are cut at 5000 px: the way on is near the top, and a taller image only gets shrunk.
+  const height = await run.page.evaluate(() => document.documentElement.scrollHeight).catch(() => 900);
+  const width = run.page.viewportSize()?.width ?? 1280;
+  const ok = await run.page
+    .screenshot({ path: file, fullPage: true, clip: { x: 0, y: 0, width, height: Math.min(height, 5000) } })
+    .then(() => true, () => false);
+  await run.page.evaluate(() => document.getElementById("jf-ref-tags")?.remove()).catch(() => {});
+  return ok ? file : null;
 }
 
 const NavAction = z.object({
@@ -342,7 +381,8 @@ Rules:
 - Only use refs listed in the snapshot. Never create accounts, log in, or leave the company's site.
 - When the page shows empty form fields, fill before pressing next or submit.
 - Don't repeat an action that didn't change anything; choose another or stop.
-- Popups asking for your email for job alerts, newsletters or "similar jobs" are not the application: close or skip them, never fill or submit them.`;
+- Popups asking for your email for job alerts, newsletters or "similar jobs" are not the application: close or skip them, never fill or submit them.
+- When a screenshot comes with the snapshot, each button and link in it carries a yellow tag with its ref (c1, c2…): use it to see what the page really shows (layout, icon-only buttons, what covers what), and still answer with a ref from the list, never a position.`;
 
 /**
  * The AI fallback. Each turn it sees a short text snapshot of the page and picks one
@@ -359,6 +399,16 @@ async function aiNavigate(
   const steps: RuleStep[] = [{ action: "dismissCookies" }];
   const history: string[] = [];
   run.log("Asking the AI which way to go on this site");
+  // Text first; when that's stuck (it would give up, a move changed nothing, a ref that isn't
+  // there), the AI also sees a screenshot, for the rest of the run (Settings: seePage).
+  const canSee = run.seePage !== false;
+  let seeing = false;
+  let lastPage = "";
+  const see = (why: string) => {
+    seeing = true;
+    run.level = "ai_vision";
+    run.log(`Letting the AI see the page (${why})`);
+  };
 
   for (let turn = 0; turn < 25; turn++) {
     run.step++;
@@ -375,7 +425,7 @@ async function aiNavigate(
 
     const fields = await formFields(run.page);
     const errors = await pageErrors(run);
-    const buttons = await clickables(run.page);
+    let buttons = await clickables(run.page, { unnamed: seeing });
     const headings = (await run.page.locator("h1, h2, h3").allInnerTexts().catch(() => [])).map((h) => h.trim()).filter(Boolean).slice(0, 8);
     const snapshot = [
       `URL: ${run.page.url()}`,
@@ -394,16 +444,50 @@ async function aiNavigate(
       `Your earlier actions: ${history.join("; ") || "(none)"}`,
     ].join("\n");
 
-    const res = await opts.llm.generateObject({
-      task: "answer",
-      step: "navigate-site",
-      system: NAVIGATE_SYSTEM,
-      prompt: `<page>\n${snapshot}\n</page>`,
-      schema: NavAction,
-      schemaName: "navigation_step",
-      maxTokens: 300,
-    });
-    const action = res.object;
+    // The page as it was the last turn (the earlier actions aside): the last move changed nothing.
+    const page = snapshot.slice(0, snapshot.indexOf("Your earlier actions:"));
+    if (page === lastPage && canSee && !seeing) see("its last move changed nothing");
+    lastPage = page;
+
+    const ask = async () => {
+      if (!seeing) {
+        const res = await opts.llm.generateObject({
+          task: "answer",
+          step: "navigate-site",
+          system: NAVIGATE_SYSTEM,
+          prompt: `<page>\n${snapshot}\n</page>`,
+          schema: NavAction,
+          schemaName: "navigation_step",
+          maxTokens: 300,
+        });
+        return res.object;
+      }
+      // Refs again with icon-only buttons included, drawn on the screenshot.
+      buttons = await clickables(run.page, { unnamed: true });
+      const image = await taggedScreenshot(run);
+      const text = (await body(run.page).innerText().catch(() => "")).replace(/[ \t]+/g, " ").replace(/\n{2,}/g, "\n").slice(0, 6000);
+      const listed = [...snapshot.split("\n").filter((l) => !/^c\d+ (button|link|tab) /.test(l) && l !== "Buttons and links:"), "Buttons and links:", ...buttons.map((b) => `${b.ref} ${b.role} "${b.name}"`)].join("\n");
+      const res = await opts.llm.generateObject({
+        task: "answer",
+        step: "navigate-site",
+        system: NAVIGATE_SYSTEM,
+        prompt: `<page>\n${listed}\n</page>\n<visible-text>\n${text}\n</visible-text>${image ? "\nThe screenshot shows this page, each button and link tagged with its ref." : ""}`,
+        ...(image ? { images: [image] } : {}),
+        schema: NavAction,
+        schemaName: "navigation_step",
+        maxTokens: 300,
+      });
+      return res.object;
+    };
+
+    let action = await ask();
+    // About to give up, or naming a button that isn't there: look at the page before deciding.
+    const lost = action.action === "stop" && (!action.stopped || action.stopped === "nothing");
+    const missing = (action.action === "click" || action.action === "submit") && !buttons.some((b) => b.ref === action.ref);
+    if (canSee && !seeing && (lost || missing)) {
+      see(lost ? "it found no way on as text" : "it named a button that isn't there");
+      action = await ask();
+    }
     const target = action.ref ? buttons.find((b) => b.ref === action.ref) : undefined;
     history.push(`${action.action}${target ? ` "${target.name}"` : ""}`);
 

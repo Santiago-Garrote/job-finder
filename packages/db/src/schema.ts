@@ -178,6 +178,15 @@ export interface Handoff {
  * A Freelancer.com project as the AI judged it: bid or skip, the hours it would really
  * take, the price and the proposal. Kept for skips too, so you can see how it judges.
  */
+/**
+ * How far up the bot had to go to get through an application, cheapest first: a saved
+ * route replayed (no AI), the standard flow (Easy Apply, email, the usual Apply → fill →
+ * Next → Submit), the AI navigator reading the page as text, and the AI seeing a
+ * screenshot when that wasn't enough. Whether it then still needed you is the status.
+ */
+export const AUTOMATION_LEVELS = ["recipe", "standard", "ai", "ai_vision"] as const;
+export type AutomationLevel = (typeof AUTOMATION_LEVELS)[number];
+
 /** The worker's two application lanes, run side by side (see @jf/apply apply.ts). */
 export type ApplyLane = "linkedin" | "sites";
 
@@ -266,6 +275,8 @@ export const application = pgTable(
     linkedinAt: timestamp("linkedin_at", { withTimezone: true }),
     /** Applied by email: what was (or, in a dry run, would be) sent. */
     email: jsonb("email").$type<SentEmail>(),
+    /** How far up the bot had to go on its last attempt (AUTOMATION_LEVELS). */
+    level: text("level").$type<AutomationLevel>(),
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex("application_job").on(t.jobId), index("application_status_idx").on(t.status)],
@@ -362,6 +373,8 @@ export const applyAttempt = pgTable(
     outcome: text("outcome").notNull(),
     help: text("help").$type<HelpKind>(),
     note: text("note"),
+    /** How far up the bot had to go (AUTOMATION_LEVELS); null for bids and older attempts. */
+    level: text("level").$type<AutomationLevel>(),
   },
   (t) => [index("apply_attempt_at").on(t.at)],
 );

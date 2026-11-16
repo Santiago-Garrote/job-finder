@@ -74,7 +74,7 @@ async function sites(routes: Record<string, string>): Promise<Page> {
 
 const events = (p: Page) => p.evaluate(() => (window as unknown as { events?: string[] }).events ?? []);
 
-async function apply(page: Page, url: string, opts: { dryRun: boolean; llm: LlmProvider; store?: RuleStore; code?: (since: Date) => Promise<string | null> }) {
+async function apply(page: Page, url: string, opts: { dryRun: boolean; llm: LlmProvider; store?: RuleStore; code?: (since: Date) => Promise<string | null>; seePage?: boolean }) {
   const opened = await openCompanySite(page, { url, dir, log: () => {}, store: opts.store ?? memoryRuleStore(), pace: 0 });
   if (opened.done) return { system: opened.system, ...opened.done };
   const r = await opened.fill({
@@ -83,6 +83,7 @@ async function apply(page: Page, url: string, opts: { dryRun: boolean; llm: LlmP
     llm: opts.llm,
     answer: (fields) => answerFields(fields, { profile, llm: opts.llm, job: { title: "Backend Developer", company: "Acme" } }),
     code: opts.code,
+    seePage: opts.seePage,
   });
   return { system: opened.system, ...r };
 }
@@ -340,6 +341,47 @@ describe("company sites", { timeout: 60_000 }, () => {
     const r = await apply(page, url, { dryRun: false, llm: fakeLlm({}).llm });
     expect(r.outcome.status).toBe("needs_attention");
     expect("reason" in r.outcome && r.outcome.reason).toMatch(/captcha/);
+  });
+
+  // A way in a text summary can't describe: an icon-only button.
+  const ICONS = "https://careers.icon-co.com/jobs/9";
+  const icons = `<main><h1>Backend Developer</h1><p>Press the paper plane to apply.</p>
+      <a href="/jobs">All jobs</a>
+      <button id="go" aria-describedby="x"><svg width="24" height="24"><path d="M2 21l21-9L2 3v7l15 2-15 2z"></path></svg></button></main>
+    <script>
+      window.events = [];
+      document.getElementById("go").onclick = () => {
+        document.querySelector("main").innerHTML = '<label for="fn">First Name *</label><input id="fn" required><label for="cv">Resume *</label><input id="cv" type="file" required><button id="send">Send application</button>';
+        document.getElementById("send").onclick = () => { window.events.push("sent:" + document.getElementById("fn").value); document.querySelector("main").innerHTML = "<h1>Thank you for applying</h1>"; };
+      };
+    </script>`;
+  // Text only: no way on. With the screenshot and page text: the icon button.
+  const looks: Navigate = (snapshot) => {
+    const ref = (name: string) =>
+      snapshot
+        .split("\n")
+        .find((l) => l.endsWith(` button "${name}"`))
+        ?.split(" ")[0] ?? null;
+    if (snapshot.includes("Send application")) return /empty$/m.test(snapshot) ? { action: "fill", ref: null, reason: "empty" } : { action: "submit", ref: ref("Send application"), reason: "done" };
+    if (!snapshot.includes("<visible-text>")) return { action: "stop", ref: null, reason: "no apply button", stopped: "nothing" };
+    return { action: "click", ref: ref("(icon, no text)"), reason: "the paper plane button applies" };
+  };
+
+  it("when the AI is stuck on text it sees the page, and the run is tagged as needing that", async () => {
+    const page = await sites({ [ICONS]: icons });
+    const { llm, calls } = fakeLlm({}, looks);
+    const r = await apply(page, ICONS, { dryRun: false, llm });
+    expect(r.outcome).toEqual({ status: "submitted" });
+    expect(await events(page)).toEqual(["sent:Ada"]);
+    expect(r.level).toBe("ai_vision");
+    expect(calls.navigate).toBeGreaterThan(1);
+  });
+
+  it("with seeing the page off, it stops where text alone found no way, tagged as the AI", async () => {
+    const page = await sites({ [ICONS]: icons });
+    const r = await apply(page, ICONS, { dryRun: false, llm: fakeLlm({}, looks).llm, seePage: false });
+    expect(r.outcome.status).toBe("needs_attention");
+    expect(r.level).toBe("ai");
   });
 
   it("stops on a captcha", async () => {

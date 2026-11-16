@@ -35,6 +35,8 @@ export const ApplySettings = z.object({
       dryRun: z.boolean().default(true),
     })
     .default({ enabled: true, dryRun: true }),
+  /** When the AI navigator is stuck on a company site, let it see a screenshot of the page (slower, more AI usage). */
+  seePage: z.boolean().default(true),
   /** Open a visible browser window while applying (local use). Off on a headless server. */
   showBrowser: z.boolean().default(true),
   /** Random pause between applications, seconds. */

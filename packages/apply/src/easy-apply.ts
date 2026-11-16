@@ -1,6 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
-import type { FormAnswer } from "@jf/db";
+import type { AutomationLevel, FormAnswer } from "@jf/db";
 import type { BrowserContext, Locator, Page } from "playwright";
 import { bestSuggestion, stopFor, type FieldKind, type FormField, type Resolution } from "./answer.ts";
 import { hasLinkedInSession } from "./browser.ts";
@@ -44,6 +44,8 @@ export interface EasyApplyResult {
   answers: FormAnswer[];
   /** File names inside the application's directory. */
   screenshots: string[];
+  /** How far up the bot had to go (company sites; Easy Apply is the standard flow). */
+  level?: AutomationLevel;
 }
 
 export interface OpenOptions {
@@ -63,6 +65,8 @@ export interface FillOptions {
   document?: (question: string) => Promise<string | null>;
   /** The one-time code a site emailed after `since` (Oracle's sign-in), or null. */
   code?: (since: Date) => Promise<string | null>;
+  /** When the AI navigator is stuck, let it see a screenshot of the page (Settings: seePage). */
+  seePage?: boolean;
   /** Handoff: fill it in again and leave the form open where it stops (dry run, so before Submit). */
   prefill?: boolean;
 }

@@ -4,7 +4,7 @@ import { Profile } from "@jf/core";
 import type { LlmProvider } from "@jf/core/llm";
 import { renderCvPdf } from "@jf/cv";
 import { waitForCode } from "@jf/mail";
-import { application, confirmSubmitted, job, mailMessage, profile, recordAttempt, search, setApplySettings, type ApplyLane, type Db, type Handoff, type HelpKind } from "@jf/db";
+import { application, confirmSubmitted, getApplySettings, job, mailMessage, profile, recordAttempt, search, setApplySettings, type ApplyLane, type Db, type Handoff, type HelpKind } from "@jf/db";
 import { and, desc, eq, gte, inArray, ne, sql } from "drizzle-orm";
 import type { Page } from "playwright";
 import { answerFields, documentFor } from "./answer.ts";
@@ -132,10 +132,12 @@ export async function applyToJob(db: Db, llm: LlmProvider, jobId: string, opts: 
         missing: outcome.status === "needs_attention" && outcome.questions?.length ? outcome.questions.map((q) => q.question) : null,
         handoff,
         ...extra,
+        // Easy Apply, email and the like are the standard flow; company sites say how far they went.
+        level: extra.level ?? "standard",
       })
       .where(eq(application.id, appId));
     const help: HelpKind | null = outcome.status === "logged_out" ? "login" : outcome.status === "blocked" ? "security_check" : (handoff?.kind ?? null);
-    await recordAttempt(db, { applicationId: appId, source: j.source, lane, outcome: status, help, note: help ? error : null });
+    await recordAttempt(db, { applicationId: appId, source: j.source, lane, outcome: status, help, note: help ? error : null, level: extra.level ?? "standard" });
     if (outcome.status === "submitted" || (outcome.status === "cancelled" && /already applied/i.test(outcome.reason))) {
       await db.update(job).set({ status: "applied" }).where(eq(job.id, jobId));
     }
@@ -192,7 +194,7 @@ export async function applyToJob(db: Db, llm: LlmProvider, jobId: string, opts: 
         log(`It applies on ${siteUrl}`);
         const r = await fillCompanySite(db, llm, page, siteUrl, { job: j, profile: p, appId, dir, dryRun: opts.dryRun, log });
         keepOpen = r.outcome.status === "needs_attention" && !!r.outcome.keepOpen && !opts.headless && !opts.lane;
-        return await finish(r.outcome, { answers: r.answers, artifacts: { screenshots: r.screenshots } });
+        return await finish(r.outcome, { answers: r.answers, artifacts: { screenshots: r.screenshots }, level: r.level });
       }
       // Check for Easy Apply first, so a posting that can't be applied to costs no AI call.
       const opened = await openJob(page, { url: j.url, dir, log });
@@ -217,7 +219,7 @@ export async function applyToJob(db: Db, llm: LlmProvider, jobId: string, opts: 
         const r = await applyOnCompanySite(db, llm, page, { job: j, profile: p, appId, dir, dryRun: opts.dryRun, log });
         const shots = [...opened.done.screenshots, ...r.screenshots];
         keepOpen = r.outcome.status === "needs_attention" && !!r.outcome.keepOpen && !opts.headless && !opts.lane;
-        return await finish(r.outcome, { answers: r.answers, artifacts: { screenshots: shots } });
+        return await finish(r.outcome, { answers: r.answers, artifacts: { screenshots: shots }, level: r.level });
       }
       if (opened.done) {
         return await finish(opened.done.outcome, { answers: opened.done.answers, artifacts: { screenshots: opened.done.screenshots } });
@@ -417,5 +419,6 @@ async function fillCompanySite(db: Db, llm: LlmProvider, page: Page, url: string
     answer: (fields) => answerFields(fields, { profile: p.profile, llm, job: j }),
     document: (question) => documentFor(question, p.profile),
     code: (since) => waitForCode({ since, log: ctx.log }),
+    seePage: (await getApplySettings(db)).seePage,
   });
 }

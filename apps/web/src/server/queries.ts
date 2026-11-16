@@ -360,6 +360,7 @@ export async function loadApplications(tab: ApplicationTab) {
       matchScore: job.matchScore,
       url: job.url,
       applySystem: job.applySystem,
+      level: application.level,
       /** The latest thing that happened after applying (received, interview, rejected…). */
       stage: sql<string | null>`(select ${applicationEvent.type}::text from ${applicationEvent} where ${applicationEvent.applicationId} = ${application.id} and ${applicationEvent.type} <> 'note' order by ${applicationEvent.at} desc limit 1)`,
     })
@@ -587,7 +588,7 @@ export async function loadAutomation(period: AutomationPeriod) {
   const since = period === "all" ? undefined : gte(applyAttempt.at, sql`now() - make_interval(days => ${Number(period)})`);
   const helped = sql`${applyAttempt.help} is not null`;
   const way = sql<string>`case when ${applyAttempt.source} = 'freelancer' then 'freelancer' when ${applyAttempt.lane} = 'linkedin' or (${applyAttempt.lane} is null and ${applyAttempt.source} = 'linkedin') then 'linkedin' else 'sites' end`;
-  const [[totals], byKind, byWay, perDay, recent] = await Promise.all([
+  const [[totals], byKind, byWay, perDay, recent, byLevel] = await Promise.all([
     db
       .select({
         attempts: count(),
@@ -642,6 +643,11 @@ export async function loadAutomation(period: AutomationPeriod) {
       .where(and(since, helped))
       .orderBy(desc(applyAttempt.at))
       .limit(25),
+    db
+      .select({ level: applyAttempt.level, attempts: count(), helped: sql<number>`count(*) filter (where ${helped})`.mapWith(Number) })
+      .from(applyAttempt)
+      .where(and(since, sql`${applyAttempt.level} is not null`))
+      .groupBy(applyAttempt.level),
   ]);
   return {
     totals: totals ?? { attempts: 0, helped: 0, applications: 0, applicationsHelped: 0, sent: 0 },
@@ -649,6 +655,7 @@ export async function loadAutomation(period: AutomationPeriod) {
     byWay,
     perDay,
     recent,
+    byLevel: byLevel.map((r) => ({ ...r, level: r.level! })),
   };
 }
 

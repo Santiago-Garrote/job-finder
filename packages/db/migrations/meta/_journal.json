@@ -148,6 +148,13 @@
       "when": 1794757216809,
       "tag": "0020_apply_attempts",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1794790421648,
+      "tag": "0021_automation_level",
+      "breakpoints": true
     }
   ]
 }

@@ -8,6 +8,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { APPLICATION_STATUS, EVENT_TYPE, TONE_CLASS } from "@/lib/application-status";
 import { ago } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { LevelTag } from "@/components/level-tag";
 import { PendingQuestions } from "@/components/pending-questions";
 import { APPLICATION_TABS, loadApplications, loadPendingQuestions, loadUnmatchedMail, type ApplicationTab } from "@/server/queries";
 import { UnmatchedMailCard } from "./unmatched-mail";
@@ -92,6 +93,7 @@ async function ApplicationList({ searchParams }: { searchParams: PageProps<"/app
                             {stage.label}
                           </span>
                         )}
+                        <LevelTag level={a.level} status={a.status} className="mt-1 block" />
                       </TableCell>
                       <TableCell className="min-w-56 whitespace-normal">
                         <Link href={`/applications/${a.id}`} className="font-medium hover:underline">

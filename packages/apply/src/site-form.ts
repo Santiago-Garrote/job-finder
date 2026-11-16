@@ -1,7 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { LlmProvider } from "@jf/core/llm";
-import type { FormAnswer } from "@jf/db";
+import type { AutomationLevel, FormAnswer } from "@jf/db";
 import type { Locator, Page } from "playwright";
 import { similarity, stopFor, type FormField, type Resolution } from "./answer.ts";
 import { checkPage } from "./check.ts";
@@ -38,6 +38,10 @@ export interface SiteRun {
   llm?: LlmProvider;
   /** A handoff's refill (CompanySiteOptions.prefill): a captcha doesn't stop it. */
   prefill?: boolean;
+  /** How far up it has had to go so far: saved route, standard flow, AI, AI with a screenshot. */
+  level: AutomationLevel;
+  /** The AI navigator may see a screenshot when stuck. */
+  seePage?: boolean;
 }
 
 /** What ends a run: sent, stopped before sending (dry run), or a person has to look. */

@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import { Loading, PageHeader } from "@/components/page-header";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { AUTOMATION_LEVEL, TONE_CLASS } from "@/lib/application-status";
 import { ago } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { AUTOMATION_PERIODS, loadAutomation, type AutomationPeriod } from "@/server/queries";
@@ -47,7 +48,7 @@ export default function AutomationPage({ searchParams }: PageProps<"/automation"
 async function Automation({ searchParams }: { searchParams: PageProps<"/automation">["searchParams"] }) {
   const { period: raw } = await searchParams;
   const period: AutomationPeriod = AUTOMATION_PERIODS.includes(raw as AutomationPeriod) ? (raw as AutomationPeriod) : "30";
-  const { totals: t, byKind, byWay, perDay, recent } = await loadAutomation(period);
+  const { totals: t, byKind, byWay, perDay, recent, byLevel } = await loadAutomation(period);
   const auto = t.attempts - t.helped;
 
   const tiles = [
@@ -127,6 +128,8 @@ async function Automation({ searchParams }: { searchParams: PageProps<"/automati
               </CardContent>
             )}
           </Card>
+
+          <Levels rows={byLevel} />
 
           <div className="grid gap-6 lg:grid-cols-2">
             <Card>
@@ -246,6 +249,48 @@ function PerDay({ rows, days }: { rows: { day: string; attempts: number; helped:
           <span>{label(series[0]!.day)}</span>
           <span>Today</span>
         </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+/**
+ * How far up the bot had to go per attempt, cheapest first: the share of attempts that
+ * stopped at each level, and of those, how many still needed you.
+ */
+function Levels({ rows }: { rows: { level: string; attempts: number; helped: number }[] }) {
+  const total = rows.reduce((n, r) => n + r.attempts, 0);
+  if (!total) return null;
+  const order = Object.keys(AUTOMATION_LEVEL);
+  const sorted = [...rows].sort((a, b) => order.indexOf(a.level) - order.indexOf(b.level));
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>How far it had to go</CardTitle>
+        <CardDescription>
+          The furthest the bot had to go on each attempt, cheapest first. Counted from when this was recorded; the dark part of a
+          bar still needed you after it.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="grid gap-4">
+        {sorted.map((r) => {
+          const l = AUTOMATION_LEVEL[r.level] ?? { label: r.level, tone: "muted" as const, hint: "" };
+          return (
+            <div key={r.level} className="grid gap-1">
+              <div className="flex items-baseline justify-between gap-4 text-sm">
+                <span className={cn("w-fit rounded-md px-2 py-0.5 text-xs font-medium", TONE_CLASS[l.tone])}>{l.label}</span>
+                <span className="tabular-nums text-muted-foreground">
+                  {r.attempts} · {pct(r.attempts, total)} of attempts{r.helped ? ` · ${r.helped} still needed you` : ""}
+                </span>
+              </div>
+              <div className="flex h-2 overflow-hidden rounded-full bg-muted">
+                <div className="h-full bg-primary" style={{ width: `${((r.attempts - r.helped) / total) * 100}%` }} />
+                <div className="h-full bg-warning" style={{ width: `${(r.helped / total) * 100}%` }} />
+              </div>
+              <p className="text-xs text-muted-foreground">{l.hint}</p>
+            </div>
+          );
+        })}
       </CardContent>
     </Card>
   );

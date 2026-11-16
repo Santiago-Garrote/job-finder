@@ -11,6 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { APPLICATION_STATUS, TONE_CLASS } from "@/lib/application-status";
 import { gmailLink } from "@/lib/gmail";
 import { cn } from "@/lib/utils";
+import { LevelTag } from "@/components/level-tag";
 import { PendingQuestions } from "@/components/pending-questions";
 import { loadApplication, loadPendingQuestions, loadTimeline } from "@/server/queries";
 import { ApplicationActions } from "./application-actions";
@@ -70,6 +71,7 @@ async function ApplicationDetail({ params }: { params: PageProps<"/applications/
         description={
           <span className="flex flex-wrap items-center gap-2">
             <span className={cn("rounded-md px-2 py-0.5 text-xs font-medium", TONE_CLASS[s.tone])}>{s.label}</span>
+            <LevelTag level={app.level} status={app.status} />
             <span>
               {app.attempts} attempt{app.attempts === 1 ? "" : "s"}
               {app.lastAttemptAt && ` · last ${app.lastAttemptAt.toLocaleString()}`}
