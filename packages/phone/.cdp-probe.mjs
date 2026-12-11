@@ -1,0 +1,11 @@
+import WebSocket from "ws";
+const list = await (await fetch("http://127.0.0.1:9222/json")).json();
+const page = list.find((t) => t.type === "page" && t.url.includes("web.whatsapp.com"));
+const ws = new WebSocket(page.webSocketDebuggerUrl);
+await new Promise((r) => ws.once("open", r));
+let n = 0;
+const call = (method, params) => new Promise((res) => { const id = ++n; ws.on("message", function h(d) { const m = JSON.parse(d); if (m.id === id) { ws.off("message", h); res(m.result); } }); ws.send(JSON.stringify({ id, method, params })); });
+const js = async (expression) => (await call("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true }));
+const r = await js(process.argv[2]);
+console.log(JSON.stringify(r.result?.value ?? r, null, 1).slice(0, 4000));
+ws.close();

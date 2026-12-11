@@ -16,10 +16,10 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className={`${sans.variable} ${mono.variable}`} suppressHydrationWarning>
-      <body className="min-h-dvh font-sans">
+      <body className="min-h-dvh overflow-x-clip font-sans">
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
           <Nav />
-          <main className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6">{children}</main>
+          <main className="w-full px-4 py-8 sm:px-6">{children}</main>
           <Toaster richColors />
         </ThemeProvider>
       </body>

@@ -16,6 +16,7 @@ export class AnthropicProvider implements LlmProvider {
   }
 
   async generateObject<T extends z.ZodType>(req: GenerateObjectRequest<T>): Promise<LlmResponse<z.infer<T>>> {
+    if (req.web) throw new LlmError("this provider can't search the web", this.name, "config");
     const images = await Promise.all((req.images ?? []).map(imageData));
     const content: Anthropic.ContentBlockParam[] = [
       ...images.map((i): Anthropic.ImageBlockParam => ({ type: "image", source: { type: "base64", media_type: i.mediaType, data: i.base64 } })),

@@ -157,7 +157,7 @@ function nodes(f: Flow): FlowNode[] {
       tone: "system",
       count: p.queued,
       countLabel: "queued",
-      href: "/applications?tab=queued",
+      href: "/applications?tab=send",
       gates: "Auto-apply, daily limits, gaps",
       note: "Matches from auto-apply searches join the queue within half an hour, except systems that need an account per company (Workday, Taleo, SuccessFactors, iCIMS). Two lanes take from it side by side, each at its own pace and daily limit. Applications you retry, or that stopped and can move on, come back here.",
     },
@@ -243,7 +243,7 @@ function nodes(f: Flow): FlowNode[] {
       tone: "good",
       count: f.status.submitted ?? 0,
       countLabel: "sent",
-      href: "/applications?tab=submitted",
+      href: "/applications?tab=waiting",
       note: "The page said thank you (or the company's email confirmed it later). The job is marked applied, and from here it waits for replies.",
     },
     {
@@ -257,7 +257,7 @@ function nodes(f: Flow): FlowNode[] {
       count: f.status.dry_run ?? 0,
       countLabel: "dry runs",
       next: "↺ queue again when dry run is off",
-      href: "/applications?tab=dry_run",
+      href: "/applications?tab=send",
       note: "Everything was filled in and screenshotted, then discarded before Submit, for you to check the answers. Turn dry run off and these go back in the queue to be sent for real.",
     },
     {
@@ -271,7 +271,7 @@ function nodes(f: Flow): FlowNode[] {
       count: f.waiting.confirm ?? 0,
       countLabel: "waiting",
       next: "→ sent, by the company's email or you",
-      href: "/applications?tab=attention",
+      href: "/applications?tab=send",
       note: "Submit was pressed but the page showed no confirmation and no errors. The company's \"we received your application\" email settles it by itself; otherwise you say whether it went through (it went through → sent; it didn't → it runs again).",
     },
     {
@@ -284,7 +284,7 @@ function nodes(f: Flow): FlowNode[] {
       tone: "you",
       count: (f.status.needs_attention ?? 0) + (f.status.external ?? 0),
       countLabel: "waiting",
-      href: "/applications?tab=attention",
+      href: "/applications?tab=send",
       note: "It stopped at something it won't guess or can't do: a question your profile doesn't answer, a captcha, a sign-in, or a site it couldn't get through. Each shows up on your phone with what happened and screenshots.",
     },
     {
@@ -298,7 +298,7 @@ function nodes(f: Flow): FlowNode[] {
       count: f.status.failed ?? 0,
       countLabel: "failed",
       next: "↺ retried, up to 3 times",
-      href: "/applications?tab=all",
+      href: "/applications",
       note: "Something broke (a page that didn't load, a button that never appeared). It's retried by itself after 30 minutes × attempts so far, three attempts in all; after that it waits for you to retry it.",
     },
     {
@@ -325,7 +325,7 @@ function nodes(f: Flow): FlowNode[] {
       count: p.questions,
       countLabel: "questions",
       next: "↺ queue once answered",
-      href: "/applications?tab=attention",
+      href: "/applications?tab=send",
       note: "A question your profile can't answer truthfully (a salary, a start date, a file to upload). Answer it once, by hand or with \"Write with AI\"; it's saved to your profile and every application waiting only on it goes back in the queue by itself.",
     },
     {
@@ -339,7 +339,7 @@ function nodes(f: Flow): FlowNode[] {
       count: (f.waiting.captcha ?? 0) + (f.waiting.finish ?? 0),
       countLabel: "waiting",
       next: "→ sent when you submit",
-      href: "/applications?tab=attention",
+      href: "/applications?tab=send",
       note: "\"Open it here\" opens the form in a window on the server, filled in again up to where it stopped, and streams it to your phone: you solve the captcha or the step it couldn't, and submit. Seeing the site's thank-you marks it sent.",
     },
     {
@@ -353,7 +353,7 @@ function nodes(f: Flow): FlowNode[] {
       count: f.waiting.account ?? 0,
       countLabel: "waiting",
       next: "↺ queue, signed in",
-      href: "/applications?tab=attention",
+      href: "/applications?tab=send",
       note: "The site asks you to log in or sign up. Do it once in the window; the sign-in is kept, and closing the window puts the application back in the queue to run signed in. Workday, Taleo and the like need one account per company, so those stay yours to send.",
     },
     {
@@ -367,7 +367,7 @@ function nodes(f: Flow): FlowNode[] {
       count: f.waiting.manual ?? 0,
       countLabel: "waiting",
       next: "→ sent by the company's email, or mark it",
-      href: "/applications?tab=attention",
+      href: "/applications?tab=send",
       note: "A site that refuses the automated browser, a posting that doesn't say how to apply, or a LinkedIn Apply it couldn't follow: the link is there for you. When the company's confirmation arrives, it's marked sent by itself; or mark it yourself.",
     },
     // 8 · Replies
@@ -381,7 +381,7 @@ function nodes(f: Flow): FlowNode[] {
       tone: "system",
       count: p.waitingReply,
       countLabel: "waiting",
-      href: "/applications?tab=submitted",
+      href: "/applications?tab=waiting",
       note: "Gmail tells the worker the moment an email arrives. Job emails (from hiring systems, LinkedIn, or naming a company you applied to) are read by the AI, which says what they mean, and matched to the application: by LinkedIn's job link, the company's name or its email domain. Applications you sent yourself on LinkedIn are picked up from LinkedIn's \"sent\" email.",
     },
     {

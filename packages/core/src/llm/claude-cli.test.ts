@@ -52,3 +52,21 @@ it("rejects output that doesn't match the schema", async () => {
   const bin = fakeCli({ type: "result", subtype: "success", is_error: false, structured_output: { nope: 1 } });
   await expect(new ClaudeCliProvider("sonnet", { bin }).generateObject(req)).rejects.toMatchObject({ reason: "invalid_output" });
 });
+
+it("gives a web call the web tools and nothing else", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "jf-fake-claude-"));
+  const bin = path.join(dir, "claude");
+  const argsFile = path.join(dir, "args");
+  const ok = JSON.stringify({ type: "result", subtype: "success", is_error: false, structured_output: { name: "x" } });
+  writeFileSync(bin, `#!/bin/sh\nprintf '%s\\n' "$@" > ${argsFile}\ncat > /dev/null\ncat <<'JSON'\n${ok}\nJSON\n`);
+  chmodSync(bin, 0o755);
+  const { readFileSync } = await import("node:fs");
+  const toolsOf = () => {
+    const a = readFileSync(argsFile, "utf8").split("\n");
+    return [a[a.indexOf("--tools") + 1], a.includes("--allowedTools") ? a[a.indexOf("--allowedTools") + 1] : null];
+  };
+  await new ClaudeCliProvider("sonnet", { bin }).generateObject({ ...req, web: true });
+  expect(toolsOf()).toEqual(["WebSearch,WebFetch", "WebSearch,WebFetch"]);
+  await new ClaudeCliProvider("sonnet", { bin }).generateObject(req);
+  expect(toolsOf()).toEqual(["", null]);
+});

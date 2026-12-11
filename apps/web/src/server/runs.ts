@@ -4,6 +4,7 @@ import { extractRequirements, githubProjects, importProfile, MAX_PICKED_REPOS, m
 import { applyToJob, cvFingerprint, readSessionInfo, type EasyApplyOutcome } from "@jf/apply";
 import { analyzePending, awaitingApplyCheck, awaitingDescription, describeJob, pausedUntil, runSearch } from "@jf/discovery";
 import { cvVersion, getApplySettings, job } from "@jf/db";
+import { findTargets } from "@jf/outreach";
 import { asc, eq, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { extractText } from "unpdf";
@@ -177,6 +178,7 @@ export async function runSearchNow(formData: FormData, emit: Emit) {
   const stats = await runSearch(db, searchId, { log: (label) => emit({ type: "info", label }) });
   revalidatePath("/searches");
   revalidatePath("/jobs");
+  revalidatePath("/hunts", "layout");
   if (stats.added || stats.described) {
     emit({ type: "step", label: "Reading the new offers" });
     const llm = await getLlm({ override: overrideFrom(formData), emit });
@@ -217,6 +219,7 @@ export async function runDescribe(formData: FormData, emit: Emit) {
   const a = await analyzePending(db, llm, { jobId, log: (label) => emit({ type: "info", label }) });
   revalidatePath(`/jobs/${jobId}`);
   revalidatePath("/jobs");
+  revalidatePath("/hunts", "layout");
   if (a.rateLimited) return emit({ type: "error", message: "Every AI provider is at its limit; the worker will read it later." });
   emit({ type: "done" });
 }
@@ -262,6 +265,7 @@ export async function runFetchAll(formData: FormData, emit: Emit, kind: keyof ty
     if (r.status === "throttled") {
       const at = r.until.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
       revalidatePath("/jobs");
+      revalidatePath("/hunts", "layout");
       return emit({
         type: "error",
         message: `LinkedIn refused after ${fetched} ${k.noun}. The worker continues with the other ${waiting.length - i} after ${at}.`,
@@ -286,6 +290,7 @@ export async function runFetchAll(formData: FormData, emit: Emit, kind: keyof ty
     }
   }
   revalidatePath("/jobs");
+  revalidatePath("/hunts", "layout");
   emit({
     type: "info",
     label: `Done: ${fetched} of ${waiting.length} · ${methods.easy_apply} Easy Apply, ${methods.offsite} company site${methods.unknown ? `, ${methods.unknown} unclear` : ""}`,
@@ -311,6 +316,7 @@ export async function runApply(formData: FormData, emit: Emit) {
     log: (label) => emit({ type: "info", label }),
   });
   revalidatePath("/applications");
+  revalidatePath("/hunts", "layout");
   revalidatePath(`/jobs/${jobId}`);
   const o = r.outcome;
   const message: Record<EasyApplyOutcome["status"], string> = {
@@ -325,4 +331,20 @@ export async function runApply(formData: FormData, emit: Emit) {
   if (o.status === "submitted" || o.status === "dry_run") emit({ type: "info", label: message[o.status] });
   else return emit({ type: "error", message: `${message[o.status]} Details: /applications/${r.applicationId}` });
   emit({ type: "done", redirect: `/applications/${r.applicationId}` });
+}
+
+/** Search the web for new targets for a campaign; they're added unverified, for you to check. */
+export async function runFindTargets(formData: FormData, emit: Emit) {
+  const campaignId = String(formData.get("campaignId") ?? "");
+  const count = Math.max(1, Math.min(25, Number(formData.get("count")) || 10));
+  const hint = String(formData.get("hint") ?? "");
+  const llm = await getLlm({ override: overrideFrom(formData), emit });
+  emit({ type: "step", label: "Searching the web" });
+  const r = await findTargets(db, llm, { campaignId, count, hint, log: (label) => emit({ type: "info", label: label.trim() }) });
+  emit({
+    type: "step",
+    label: `Added ${r.added.length}${r.skipped.length ? `, skipped ${r.skipped.length} (${r.skipped.map((s) => `${s.name}: ${s.why}`).join("; ")})` : ""}. Check each one below.`,
+  });
+  revalidatePath("/campaigns", "layout");
+  emit({ type: "done" });
 }

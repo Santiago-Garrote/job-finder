@@ -37,7 +37,9 @@ nix develop .#android -c adb install -r apps/android/app/build/outputs/apk/debug
 | `packages/discovery` | Job sources (LinkedIn guest search, Greenhouse, Lever, Ashby), filters, search pipeline, requirement analysis |
 | `packages/apply` | LinkedIn Easy Apply: browser session, form filler, answer resolution, application queue and caps; Freelancer.com bidding (AI decision, pay floor, truth-checked proposal) |
 | `packages/mail` | Inbox watcher (Gmail IMAP IDLE, read-only): matches replies to applications, classifies them (patterns, AI fallback) and records them as events |
+| `packages/outreach` | Outreach campaigns (see [DESIGN-outreach.md](DESIGN-outreach.md)): targets with verification, truth-checked drafts, idempotent email sends within caps and hours, follow-ups, replies classified and answered as they arrive (through the inbox watcher), stages |
+| `packages/whatsapp` | Reads (never sends) your WhatsApp through WhatsApp Web open on this machine with DevTools on (`QTWEBENGINE_REMOTE_DEBUGGING=127.0.0.1:9222 zapzap`, or `WHATSAPP_DEVTOOLS`): messages with your outreach targets arrive the moment WhatsApp Web gets them |
 | `packages/phone` | Phone companion server (see [PLAN-phone.md](PLAN-phone.md)): notes derived from questions, handoffs and news, kept in step over one WebSocket; pairing; `pnpm phone:client <url> <code>` to try it from a terminal |
 | `apps/android` | The phone app (Kotlin, not in the pnpm workspace): one WebSocket to `packages/phone`, notes as notifications with buttons and reply boxes |
-| `apps/web` | Next.js UI: profile, searches, jobs inbox, tailoring, CV preview, settings, dashboard |
+| `apps/web` | Next.js UI: dashboard, Today, profile, Hunts (each a track of the job search: Overview, Searches, Jobs, Applications, Chats, Results; plus all jobs, all searches, automation, tailoring), Campaigns (the same structure per campaign), settings |
 | `apps/worker` | Runs due searches, fetches and reads new job offers, sends queued applications and Freelancer.com bids within the caps |

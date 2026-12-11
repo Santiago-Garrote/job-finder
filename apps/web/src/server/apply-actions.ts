@@ -33,6 +33,7 @@ export async function saveApplySettings(input: unknown): Promise<{ ok: true } | 
 export async function retryApplication(id: string) {
   await requeue(db, id);
   revalidatePath("/applications");
+  revalidatePath("/hunts", "layout");
   revalidatePath(`/applications/${id}`);
 }
 
@@ -40,6 +41,7 @@ export async function retryApplication(id: string) {
 export async function markApplicationSubmitted(id: string) {
   await markSubmitted(db, id);
   revalidatePath("/applications");
+  revalidatePath("/hunts", "layout");
   revalidatePath(`/applications/${id}`);
 }
 
@@ -55,5 +57,6 @@ export async function openHandoff(id: string) {
 export async function cancelApplication(id: string) {
   await cancelApplicationInDb(db, id);
   revalidatePath("/applications");
+  revalidatePath("/hunts", "layout");
   revalidatePath(`/applications/${id}`);
 }

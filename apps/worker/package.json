@@ -15,7 +15,9 @@
     "@jf/discovery": "workspace:*",
     "@jf/mail": "workspace:*",
     "@jf/notify": "workspace:*",
+    "@jf/outreach": "workspace:*",
     "@jf/phone": "workspace:*",
+    "@jf/whatsapp": "workspace:*",
     "drizzle-orm": "^0.44.0",
     "tsx": "^4.20.0"
   }

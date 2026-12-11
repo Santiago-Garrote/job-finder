@@ -5,7 +5,7 @@ import path from "node:path";
 import { storageDir } from "@jf/apply";
 import { Profile } from "@jf/core";
 import { draftSearches, parseSearchQuery, planSearches, type ChatMessage, type SearchChange, type SearchDraft } from "@jf/discovery";
-import { deleteSearchAndJobs, getApplySettings, job, previewSearchDelete, profile, search } from "@jf/db";
+import { deleteSearchAndJobs, firstHuntId, getApplySettings, job, jobHunt, previewSearchDelete, profile, search } from "@jf/db";
 import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -23,6 +23,8 @@ export interface SearchInput {
   /** Apply automatically (or, for Freelancer.com, let the AI bid) to jobs scoring at least `minScore`. */
   autoApply: boolean;
   minScore: number;
+  /** The hunt it finds jobs for; left as it is when not given (a new search without one goes to the first hunt). */
+  huntId?: string | null;
 }
 
 export type SearchResult = { ok: true; id: string } | { ok: false; error: string };
@@ -43,12 +45,14 @@ export async function saveSearch(input: SearchInput): Promise<SearchResult> {
     enabled: input.enabled,
     autoApply: input.autoApply,
     minScore: Math.min(100, Math.max(0, Math.round(input.minScore))),
+    ...(input.huntId !== undefined ? { huntId: input.huntId } : {}),
   };
   const [row] = input.id
     ? await db.update(search).set(values).where(eq(search.id, input.id)).returning({ id: search.id })
     : await db.insert(search).values(values).returning({ id: search.id });
   if (!row) return { ok: false, error: "Search not found." };
   revalidatePath("/searches");
+  revalidatePath("/hunts", "layout");
   return { ok: true, id: row.id };
 }
 
@@ -74,6 +78,7 @@ const JobStatus = z.enum(["new", "shortlisted", "skipped", "applied", "closed"])
 export async function setJobStatus(id: string, status: z.infer<typeof JobStatus>) {
   await db.update(job).set({ status: JobStatus.parse(status) }).where(eq(job.id, id));
   revalidatePath("/jobs");
+  revalidatePath("/hunts", "layout");
   revalidatePath(`/jobs/${id}`);
 }
 
@@ -120,23 +125,31 @@ export interface ChangeView {
   lines: string[];
 }
 
+/** A hunt, and whether it's the first (which also has the searches no hunt claims). */
+async function loadHuntRef(id: string) {
+  const [[h], first] = await Promise.all([db.select({ id: jobHunt.id, name: jobHunt.name, goal: jobHunt.goal }).from(jobHunt).where(eq(jobHunt.id, id)), firstHuntId(db)]);
+  return h ? { ...h, first: h.id === first } : null;
+}
+
 export type ChatResult = { ok: true; reply: string; changes: ChangeView[] } | { ok: false; error: string };
 
 /**
  * One turn of the search chat: the AI sees your profile, your searches with how each has
  * done, and the conversation, and answers with changes to propose. Nothing is saved here.
  */
-export async function chatAboutSearches(messages: ChatMessage[]): Promise<ChatResult> {
+export async function chatAboutSearches(messages: ChatMessage[], huntId?: string): Promise<ChatResult> {
   const convo = messages
     .filter((m) => (m.role === "user" || m.role === "assistant") && typeof m.content === "string" && m.content.trim())
     .slice(-30)
     .map((m) => ({ role: m.role, content: m.content.slice(0, 6000) }));
   if (convo.at(-1)?.role !== "user") return { ok: false, error: "Write a message first." };
-  const [summary, searches, stats, settings] = await Promise.all([profileSummary(), loadSearches(), loadSearchStats(), getApplySettings(db)]);
+  // In a hunt: its searches only, and what it's after.
+  const hunt = huntId ? await loadHuntRef(huntId) : null;
+  const [summary, searches, stats, settings] = await Promise.all([profileSummary(), loadSearches(hunt ?? undefined), loadSearchStats(), getApplySettings(db)]);
   const cap = (n: number | undefined) => (n ? `${n} a day` : "no daily limit");
   try {
     const plan = await planSearches(await getLlm(), convo, {
-      profile: summary,
+      profile: hunt?.goal ? `${summary}\n\nThis set of searches is for one track of the job search, "${hunt.name}": ${hunt.goal}` : summary,
       settings: `auto-apply ${settings.enabled ? "on" : "off"}, dry run ${settings.dryRun ? "on" : "off"}; LinkedIn ${cap(settings.dailyCap.linkedin)}, company sites and email ${cap(settings.dailyCap.other)}, Freelancer bids ${cap(settings.dailyCap.freelancer)}`,
       searches: searches.map((s) => ({
         id: s.id,
@@ -236,7 +249,7 @@ async function describeChange(c: SearchChange, byId: Map<string, StoredSearch>):
 }
 
 /** Apply the changes you picked from the chat, in order; each one's result, so a failure doesn't hide the rest. */
-export async function applySearchChanges(changes: SearchChange[]): Promise<{ ok: boolean; results: string[] }> {
+export async function applySearchChanges(changes: SearchChange[], huntId?: string): Promise<{ ok: boolean; results: string[] }> {
   const results: string[] = [];
   let ok = true;
   for (const c of changes) {
@@ -253,6 +266,8 @@ export async function applySearchChanges(changes: SearchChange[]): Promise<{ ok:
           enabled: current?.enabled ?? true,
           autoApply: c.autoApply,
           minScore: c.draft.minScore,
+          // New ones go in the hunt the chat is in.
+          ...(c.action === "create" && huntId ? { huntId } : {}),
         });
         if (!r.ok) throw new Error(r.error);
         results.push(`${c.action === "create" ? "Created" : "Updated"} "${c.draft.name}"`);

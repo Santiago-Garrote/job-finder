@@ -19,9 +19,11 @@ import { Timeline } from "./timeline";
 
 export default function ApplicationPage({ params }: PageProps<"/applications/[id]">) {
   return (
-    <Suspense fallback={<Loading />}>
-      <ApplicationDetail params={params} />
-    </Suspense>
+    <>
+      <Suspense fallback={<Loading />}>
+        <ApplicationDetail params={params} />
+      </Suspense>
+    </>
   );
 }
 

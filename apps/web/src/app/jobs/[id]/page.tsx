@@ -23,9 +23,11 @@ import { TailorFromJob } from "./tailor-from-job";
 
 export default function JobPage({ params }: PageProps<"/jobs/[id]">) {
   return (
-    <Suspense fallback={<Loading />}>
-      <JobDetail params={params} />
-    </Suspense>
+    <>
+      <Suspense fallback={<Loading />}>
+        <JobDetail params={params} />
+      </Suspense>
+    </>
   );
 }
 

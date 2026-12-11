@@ -16,13 +16,13 @@ const PERIOD_LABEL: Record<AutomationPeriod, string> = { "7": "Last 7 days", "30
 
 /** What each kind of help asks of you, and where you give it. */
 const HELP: Record<HelpKind, { label: string; what: string; href: string }> = {
-  questions: { label: "Questions", what: "A required question your profile has no truthful answer for.", href: "/applications?tab=attention" },
-  captcha: { label: "Captcha", what: "The form is filled up to a captcha only a person may solve.", href: "/applications?tab=attention" },
-  account: { label: "Site account", what: "The company's site wants you to sign in or sign up once.", href: "/applications?tab=attention" },
-  finish: { label: "Finish the form", what: "The site's flow beat the bot; it got the form as far as it could.", href: "/applications?tab=attention" },
-  manual: { label: "Apply yourself", what: "No automatic way in: no application page or email found, or a system it doesn't fill.", href: "/applications?tab=attention" },
-  confirm: { label: "Did it go through?", what: "Submit was pressed but the page never confirmed it.", href: "/applications?tab=attention" },
-  gave_up: { label: "Failed every retry", what: `It errored on every automatic retry, so it's yours to finish.`, href: "/applications?tab=attention" },
+  questions: { label: "Questions", what: "A required question your profile has no truthful answer for.", href: "/applications?tab=send" },
+  captcha: { label: "Captcha", what: "The form is filled up to a captcha only a person may solve.", href: "/applications?tab=send" },
+  account: { label: "Site account", what: "The company's site wants you to sign in or sign up once.", href: "/applications?tab=send" },
+  finish: { label: "Finish the form", what: "The site's flow beat the bot; it got the form as far as it could.", href: "/applications?tab=send" },
+  manual: { label: "Apply yourself", what: "No automatic way in: no application page or email found, or a system it doesn't fill.", href: "/applications?tab=send" },
+  confirm: { label: "Did it go through?", what: "Submit was pressed but the page never confirmed it.", href: "/applications?tab=send" },
+  gave_up: { label: "Failed every retry", what: `It errored on every automatic retry, so it's yours to finish.`, href: "/applications?tab=send" },
   login: { label: "LinkedIn login", what: "Your LinkedIn session expired: run pnpm linkedin:login.", href: "/settings" },
   security_check: { label: "LinkedIn security check", what: "LinkedIn showed a checkpoint, so auto-apply was paused.", href: "/settings" },
 };
@@ -104,7 +104,7 @@ async function Automation({ searchParams }: { searchParams: PageProps<"/automati
             {t.helped > 0 && (
               <CardContent className="grid gap-4">
                 {byKind.map((k) => {
-                  const h = HELP[k.help] ?? { label: k.help, what: "", href: "/applications?tab=attention" };
+                  const h = HELP[k.help] ?? { label: k.help, what: "", href: "/applications?tab=send" };
                   return (
                     <div key={k.help} className="grid gap-1">
                       <div className="flex items-baseline justify-between gap-4 text-sm">

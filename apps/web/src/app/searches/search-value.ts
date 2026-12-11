@@ -27,6 +27,8 @@ export const ENGAGEMENT_LABEL: Record<Engagement, string> = {
 
 export interface SearchFormValue {
   id?: string;
+  /** New searches: the hunt it's created in (none = the first hunt). */
+  huntId?: string;
   name: string;
   source: Source;
   intervalHours: number;

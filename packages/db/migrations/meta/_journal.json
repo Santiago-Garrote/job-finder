@@ -155,6 +155,20 @@
       "when": 1794790421648,
       "tag": "0021_automation_level",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796926989895,
+      "tag": "0022_outreach",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796936986838,
+      "tag": "0023_job_hunts",
+      "breakpoints": true
     }
   ]
 }

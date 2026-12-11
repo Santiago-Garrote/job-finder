@@ -18,12 +18,14 @@ const localDate = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).pa
  */
 import { attemptsToday } from "@jf/apply";
 import { formatDailySummary, REPLY_EVENTS } from "@jf/core";
-import { addPhoneNews, application, applicationEvent, getApplySettings, hasPhones, job, search, setting, type Db, type Handoff } from "@jf/db";
+import { addPhoneNews, application, applicationEvent, campaign, getApplySettings, hasPhones, job, outreachEvent, outreachMessage, search, setting, target, type Db, type Handoff } from "@jf/db";
+import { STAGE_LABEL } from "@jf/outreach";
 import { createNotifier, type Notification } from "@jf/notify";
-import { and, eq, gte, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, sql } from "drizzle-orm";
 
 const appUrl = () => (process.env.APP_URL ?? "http://localhost:3000").replace(/\/$/, "");
 const link = (applicationId: string) => `${appUrl()}/applications/${applicationId}`;
+const targetLink = (campaignId: string, targetId: string) => `${appUrl()}/campaigns/${campaignId}/targets/${targetId}`;
 
 const REPLIES: Record<string, { label: string; priority: Notification["priority"] }> = {
   interview: { label: "interview invite", priority: "high" },
@@ -180,6 +182,52 @@ export function createWorkerNotifier(db: Db, log: (m: string) => void) {
         .insert(setting)
         .values({ key: "daily_summary", value: { lastSent: today } })
         .onConflictDoUpdate({ target: setting.key, set: { value: { lastSent: today } } });
+    },
+
+    /**
+     * Outreach: you're told when a prospect changes stage (engaged, meeting, won, lost), and
+     * when a reply waits for you. Each told once; a stage change and the answer waiting
+     * because of the same reply are one notification.
+     */
+    async announceOutreach() {
+      const pending = await db
+        .select({ e: outreachEvent, targetName: target.name, campaignName: campaign.name, kind: outreachMessage.kind })
+        .from(outreachEvent)
+        .innerJoin(target, eq(target.id, outreachEvent.targetId))
+        .innerJoin(campaign, eq(campaign.id, outreachEvent.campaignId))
+        .leftJoin(outreachMessage, eq(outreachMessage.id, outreachEvent.messageId))
+        .where(and(isNull(outreachEvent.notifiedAt), inArray(outreachEvent.type, ["stage", "drafted"])));
+      const told = new Set<string>();
+      for (const { e, targetName, campaignName, kind } of pending) {
+        const isStage = e.type === "stage";
+        const waits = e.type === "drafted" && kind === "reply";
+        if ((isStage || waits) && !told.has(e.targetId)) {
+          told.add(e.targetId);
+          const [reply] = await db
+            .select({ body: outreachMessage.body, objection: outreachMessage.objection })
+            .from(outreachMessage)
+            .where(and(eq(outreachMessage.targetId, e.targetId), eq(outreachMessage.direction, "in")))
+            .orderBy(desc(outreachMessage.receivedAt))
+            .limit(1);
+          const [draft] = await db
+            .select({ status: outreachMessage.status, error: outreachMessage.error })
+            .from(outreachMessage)
+            .where(and(eq(outreachMessage.targetId, e.targetId), eq(outreachMessage.direction, "out"), eq(outreachMessage.kind, "reply"), inArray(outreachMessage.status, ["draft", "approved"])))
+            .orderBy(desc(outreachMessage.createdAt))
+            .limit(1);
+          const to = isStage ? (e.note?.split(" → ")[1] as keyof typeof STAGE_LABEL | undefined) : undefined;
+          const said = reply ? `"${reply.body.replace(/\s+/g, " ").slice(0, 280)}"` : "";
+          const next = draft?.status === "draft" ? `Your answer is waiting: ${draft.error ?? "approve it"}` : draft?.status === "approved" ? "An answer goes by itself shortly." : "";
+          await send({
+            event: "reply",
+            title: `${targetName}: ${to ? STAGE_LABEL[to] ?? to : "answer waiting"}`,
+            message: [`${campaignName}.`, said, reply?.objection ? `Objection: ${reply.objection}` : "", next].filter(Boolean).join(" ").slice(0, 900),
+            url: targetLink(e.campaignId, e.targetId),
+            priority: to === "lost" ? "default" : "high",
+          });
+        }
+        await db.update(outreachEvent).set({ notifiedAt: new Date() }).where(and(eq(outreachEvent.id, e.id), isNull(outreachEvent.notifiedAt)));
+      }
     },
 
     /** Something that stops all applying; told at most every 6 hours. */

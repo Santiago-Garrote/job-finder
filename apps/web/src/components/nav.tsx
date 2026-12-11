@@ -7,7 +7,7 @@ import { NavLinks } from "./nav-links";
 export function Nav() {
   return (
     <header className="border-b bg-card">
-      <div className="mx-auto flex h-14 max-w-6xl items-center gap-6 px-4 sm:px-6">
+      <div className="flex h-14 items-center gap-6 px-4 sm:px-6">
         <Link href="/" className="flex shrink-0 items-center gap-2 font-semibold">
           <BriefcaseBusiness className="size-5 text-primary" />
           job-finder

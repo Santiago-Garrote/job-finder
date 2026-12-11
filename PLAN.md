@@ -66,7 +66,7 @@ The only steps that wait for you are 7 and the emails it couldn't match to an ap
 ## Data model (core tables)
 
 `profile`: one row holding the whole profile as a zod-validated JSON document (experiences → bullets, projects, skills + aliases, education, screening answers), read and written whole
-`search` (saved search configs) → `job` (dedup by source + external id) → `cv_version` (base or tailored for a job)
+`job_hunt` (a track of the job search: what you want, what a yes is, paused) → `search` (saved search configs) → `job` (dedup by source + external id) → `cv_version` (base or tailored for a job)
 `application` (+ `application_event`: queued → submitted → viewed → interview → offer / rejected / ghosted)
 `setting` (caps, dry-run, kill switch)
 

@@ -11,7 +11,8 @@ import { LlmError, type GenerateObjectRequest, type LlmProvider, type LlmRespons
  * can't be used to serve other people's requests.
  *
  * Runs with no tools, no settings, no MCP servers and no saved session, from an
- * empty directory, so only our prompt reaches the model. With images, they're copied into
+ * empty directory, so only our prompt reaches the model. A web call (`web`) may use
+ * WebSearch and WebFetch, nothing else. With images, they're copied into
  * a fresh directory of their own and the model may use the Read tool there, to see them.
  */
 export class ClaudeCliProvider implements LlmProvider {
@@ -35,7 +36,12 @@ export class ClaudeCliProvider implements LlmProvider {
       "--json-schema", JSON.stringify(cliSchema(req.schema)),
       "--system-prompt", req.system,
       "--model", this.model,
-      ...(req.images?.length ? ["--tools", "Read", "--allowedTools", "Read"] : ["--tools", ""]),
+      // Web calls get the two read-only web tools and nothing else (no files, no shell).
+      ...(req.web
+        ? ["--tools", "WebSearch,WebFetch", "--allowedTools", "WebSearch,WebFetch"]
+        : req.images?.length
+          ? ["--tools", "Read", "--allowedTools", "Read"]
+          : ["--tools", ""]),
       "--no-session-persistence",
       "--setting-sources", "",
       "--strict-mcp-config",
@@ -53,7 +59,7 @@ export class ClaudeCliProvider implements LlmProvider {
     }
     let result;
     try {
-      result = await this.run(args, prompt, cwd);
+      result = await this.run(args, prompt, cwd, Math.max(this.timeoutMs, req.timeoutMs ?? 0));
     } finally {
       if (cwd) rmSync(cwd, { recursive: true, force: true });
     }
@@ -89,7 +95,7 @@ export class ClaudeCliProvider implements LlmProvider {
     };
   }
 
-  private run(args: string[], input: string, cwd = emptyDir()): Promise<{ stdout: string; stderr: string; code: number | null }> {
+  private run(args: string[], input: string, cwd = emptyDir(), timeoutMs = this.timeoutMs): Promise<{ stdout: string; stderr: string; code: number | null }> {
     // An API key in the environment would take precedence over the subscription login.
     const { ANTHROPIC_API_KEY: _key, CLAUDECODE: _nested, ...env } = process.env;
     return new Promise((resolve, reject) => {
@@ -98,8 +104,8 @@ export class ClaudeCliProvider implements LlmProvider {
       let stderr = "";
       const timer = setTimeout(() => {
         child.kill("SIGTERM");
-        reject(new LlmError(`claude CLI timed out after ${this.timeoutMs / 1000}s`, this.name, "unavailable"));
-      }, this.timeoutMs);
+        reject(new LlmError(`claude CLI timed out after ${timeoutMs / 1000}s`, this.name, "unavailable"));
+      }, timeoutMs);
       child.stdout.on("data", (d: Buffer) => (stdout += d));
       child.stderr.on("data", (d: Buffer) => (stderr += d));
       child.on("error", (e: NodeJS.ErrnoException) => {

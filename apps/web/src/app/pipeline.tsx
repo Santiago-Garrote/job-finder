@@ -36,7 +36,7 @@ export function PipelineCard({ p }: { p: Pipeline }) {
       does: `Waiting their turn, best match first. Tailors the CV and applies a few minutes apart: two lanes side by side: LinkedIn ${cap ? `up to ${cap}/day` : "with no daily limit"} (${p.today} today), company sites and email ${otherCap ? `up to ${otherCap}/day` : "with no daily limit"} (${p.todayOther} today)${p.settings.dryRun ? "; dry run: nothing is sent" : ""}`,
       count: p.queued,
       blocked: off,
-      href: "/applications?tab=queued",
+      href: "/applications?tab=send",
     },
     { name: "Retry", does: "Failed ones run again after a pause, up to 3 times; dry runs again once dry run is off", count: p.retrying },
     {
@@ -44,10 +44,10 @@ export function PipelineCard({ p }: { p: Pipeline }) {
       does: `Questions with no answer in your profile (${p.questions}), captchas, sites that need an account; answering questions restarts them`,
       count: p.needsYou,
       yours: true,
-      href: "/applications?tab=attention",
+      href: "/applications?tab=send",
     },
-    { name: "Replies", does: "Reads replies from your inbox as they arrive; no reply in 30 days is marked so", count: p.waitingReply, href: "/applications?tab=submitted" },
-    { name: "Emails to sort", does: "Replies it couldn't match to an application", count: p.toSort, yours: true, href: "/applications" },
+    { name: "Replies", does: "Reads replies from your inbox as they arrive; no reply in 30 days is marked so", count: p.waitingReply, href: "/applications?tab=waiting" },
+    { name: "Emails to sort", does: "Replies it couldn't match to an application", count: p.toSort, yours: true, href: "/applications?tab=talking" },
   ];
 
   return (

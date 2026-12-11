@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 import { ImapFlow } from "imapflow";
 import { simpleParser } from "mailparser";
 import { isCandidate } from "./classify.ts";
-import { applicationRefs, processMail } from "./process.ts";
+import { applicationRefs, processMail, type IncomingMail } from "./process.ts";
 
 /** Where the inbox was left off. UIDs only mean something within one uidValidity. */
 interface SyncState {
@@ -43,6 +43,22 @@ export interface WatcherOptions {
   /** A fresh LLM router per batch (settings may change while it runs). */
   llm: () => Promise<LlmProvider>;
   log: (message: string) => void;
+  /**
+   * Emails about outreach conversations (see @jf/outreach), looked at before the job ones:
+   * `filter` picks them from headers, once per batch; `handle` says whether it was one.
+   */
+  outreach?: {
+    filter: () => Promise<(h: { fromAddress: string; inReplyTo?: string }) => boolean>;
+    handle: (mail: OutreachMail, llm: LlmProvider) => Promise<boolean>;
+  };
+}
+
+/** An email as outreach needs it: with its thread headers. */
+export interface OutreachMail extends IncomingMail {
+  inReplyTo?: string;
+  references?: string[];
+  /** Auto-Submitted / X-Autoreply said it's automatic (out of office). */
+  autoSubmitted?: boolean;
 }
 
 /**
@@ -69,6 +85,8 @@ export function watchInbox(db: Db, opts: WatcherOptions): () => Promise<void> {
         maxIdleTime: 20 * 60_000,
       });
       client = c;
+      // A dropped connection is reported here too; without a listener it would end the process. The loop reconnects.
+      c.on("error", (e: Error) => opts.log(`mail: ${e.message}`));
       try {
         await c.connect();
         const box = await c.mailboxOpen("INBOX", { readOnly: true });
@@ -146,10 +164,10 @@ async function syncNew(db: Db, c: ImapFlow, uidValidity: string, opts: WatcherOp
   const companies = [...new Set(apps.map((a) => a.company))];
   const wanted: number[] = [];
   // Headers only first: most emails aren't about jobs and are never downloaded.
-  const headers: { uid: number; fromAddress: string; fromName?: string; subject: string }[] = [];
+  const headers: { uid: number; fromAddress: string; fromName?: string; subject: string; inReplyTo?: string }[] = [];
   for await (const m of c.fetch(uids.join(","), { uid: true, envelope: true }, { uid: true })) {
     const from = m.envelope?.from?.[0];
-    if (from?.address) headers.push({ uid: m.uid, fromAddress: from.address, fromName: from.name, subject: m.envelope?.subject ?? "" });
+    if (from?.address) headers.push({ uid: m.uid, fromAddress: from.address, fromName: from.name, subject: m.envelope?.subject ?? "", inReplyTo: m.envelope?.inReplyTo || undefined });
   }
   // Companies you applied to by hand on LinkedIn (its "sent to X" email in this batch) count
   // too: the application is tracked from that email, so their own emails belong to it.
@@ -158,28 +176,57 @@ async function syncNew(db: Db, c: ImapFlow, uidValidity: string, opts: WatcherOp
     if (sentTo) companies.push(sentTo);
   }
   for (const h of headers) if (isCandidate(h, companies)) wanted.push(h.uid);
+  const forOutreach = opts.outreach ? await opts.outreach.filter().catch(() => () => false) : () => false;
+  const outreachUids = new Set(headers.filter((h) => forOutreach(h)).map((h) => h.uid));
 
   let llm: LlmProvider | null = null;
   for (const uid of uids.sort((a, b) => a - b)) {
     state.seen++;
-    if (wanted.includes(uid)) {
+    if (wanted.includes(uid) || outreachUids.has(uid)) {
       // BODY.PEEK: reading it doesn't mark it as read.
       const msg = await c.fetchOne(String(uid), { uid: true, envelope: true, source: { maxLength: 400_000 } }, { uid: true });
       if (msg && msg.source) {
         const parsed = await simpleParser(msg.source);
         const from = parsed.from?.value[0];
         llm ??= await opts.llm();
+        const incoming: IncomingMail = {
+          messageId: parsed.messageId ?? `uid:${uidValidity}:${uid}`,
+          uid,
+          fromAddress: from?.address ?? "",
+          fromName: from?.name || undefined,
+          subject: parsed.subject ?? "",
+          text: parsed.text ?? "",
+          receivedAt: parsed.date ?? msg.envelope?.date ?? new Date(),
+        };
+        if (outreachUids.has(uid) && opts.outreach) {
+          const refs = parsed.references;
+          const handled = await opts.outreach
+            .handle(
+              {
+                ...incoming,
+                inReplyTo: parsed.inReplyTo || undefined,
+                references: refs ? (Array.isArray(refs) ? refs : refs.split(/\s+/)) : undefined,
+                autoSubmitted: /auto-(replied|generated)/i.test(String(parsed.headers.get("auto-submitted") ?? "")) || parsed.headers.has("x-autoreply"),
+              },
+              llm,
+            )
+            .catch((e) => {
+              opts.log(`mail: outreach reply "${incoming.subject}" failed: ${e instanceof Error ? e.message : e}`);
+              return false;
+            });
+          if (handled) {
+            state.recorded++;
+            state.lastUid = Math.max(state.lastUid, uid);
+            continue;
+          }
+          if (!wanted.includes(uid)) {
+            state.lastUid = Math.max(state.lastUid, uid);
+            continue;
+          }
+        }
         const out = await processMail(
           db,
-          {
-            messageId: parsed.messageId ?? `uid:${uidValidity}:${uid}`,
-            uid,
-            fromAddress: from?.address ?? "",
-            fromName: from?.name || undefined,
-            subject: parsed.subject ?? "",
-            text: parsed.text ?? "",
-            receivedAt: parsed.date ?? msg.envelope?.date ?? new Date(),
-          },
+          incoming,
           // Matched against the applications as they are now: an earlier email may have added one.
           { llm },
         );

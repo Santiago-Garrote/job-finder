@@ -24,19 +24,20 @@ interface Turn {
   applied?: string[];
 }
 
-const STORE = "jf-search-chat";
+/** One conversation per hunt (and one for all searches). */
+const storeKey = (huntId?: string) => (huntId ? `jf-search-chat:${huntId}` : "jf-search-chat");
 
-const load = (): Turn[] => {
+const load = (key: string): Turn[] => {
   try {
-    const raw = localStorage.getItem(STORE);
+    const raw = localStorage.getItem(key);
     return raw ? (JSON.parse(raw) as Turn[]) : [];
   } catch {
     return [];
   }
 };
-const store = (turns: Turn[]) => {
+const store = (key: string, turns: Turn[]) => {
   try {
-    localStorage.setItem(STORE, JSON.stringify(turns));
+    localStorage.setItem(key, JSON.stringify(turns));
   } catch {
     // Private window or full storage: the chat just isn't kept across reloads.
   }
@@ -54,7 +55,8 @@ function forModel(t: Turn): ChatMessage {
  * your searches and how each has done) answers with changes to create, edit, pause or
  * delete searches. You tick the ones you want and apply them.
  */
-export function SearchChat() {
+/** `huntId`: the chat works on that hunt's searches, and what it creates goes there. */
+export function SearchChat({ huntId }: { huntId?: string } = {}) {
   const router = useRouter();
   const [turns, setTurns] = useState<Turn[]>([]);
   const [text, setText] = useState("");
@@ -63,11 +65,11 @@ export function SearchChat() {
   const end = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    setTurns(load());
-  }, []);
+    setTurns(load(storeKey(huntId)));
+  }, [huntId]);
   const update = (next: Turn[]) => {
     setTurns(next);
-    store(next);
+    store(storeKey(huntId), next);
   };
   // A block body: scrollIntoView returns a promise in newer browsers, which React would take for a cleanup function.
   useEffect(() => {
@@ -83,7 +85,7 @@ export function SearchChat() {
     think(async () => {
       // A reply that never arrives (the connection dropped, the server restarted) shows up
       // in the chat instead of taking the page down; your message stays, to send again.
-      const res = await chatAboutSearches(asked.map(forModel)).catch((e: unknown) => ({
+      const res = await chatAboutSearches(asked.map(forModel), huntId).catch((e: unknown) => ({
         ok: false as const,
         error: `The reply didn't arrive (${e instanceof Error ? e.message : String(e)}). Send it again.`,
       }));
@@ -105,7 +107,7 @@ export function SearchChat() {
     if (!picked.length) return;
     if (picked.some((p) => p.view.change.action === "delete") && !confirm("Deleting a search also deletes its jobs and the applications that weren't sent. Go ahead?")) return;
     apply(async () => {
-      const res = await applySearchChanges(picked.map((p) => p.view.change)).catch((e: unknown) => ({
+      const res = await applySearchChanges(picked.map((p) => p.view.change), huntId).catch((e: unknown) => ({
         ok: false,
         results: [`Couldn't apply: ${e instanceof Error ? e.message : String(e)}`],
       }));

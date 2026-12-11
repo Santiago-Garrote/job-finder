@@ -3,6 +3,7 @@ export * from "./github.ts";
 export * from "./ids.ts";
 export * from "./import.ts";
 export * from "./job.ts";
+export * from "./job-steps.ts";
 export * from "./match.ts";
 export * from "./metrics.ts";
 export * from "./profile.ts";

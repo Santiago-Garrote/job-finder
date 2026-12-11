@@ -246,7 +246,8 @@ export async function loadLlmUsageBySteps(days = 7) {
     .orderBy(desc(sql`coalesce(sum(${llmCall.costUsd}), 0)`), desc(count()));
 }
 
-export async function loadSearches() {
+/** Every search, or one hunt's (the first hunt also has the searches no hunt claims). */
+export async function loadSearches(hunt?: { id: string; first: boolean }) {
   await connection();
   return db
     .select({
@@ -255,6 +256,7 @@ export async function loadSearches() {
       waiting: sql<number>`(select count(*) from ${job} where ${awaitingDescription(search.id)})`.mapWith(Number),
     })
     .from(search)
+    .where(hunt ? (hunt.first ? sql`${search.huntId} = ${hunt.id} or ${search.huntId} is null` : eq(search.huntId, hunt.id)) : undefined)
     .orderBy(desc(search.createdAt));
 }
 
@@ -293,7 +295,7 @@ export async function loadJobs(tab: JobTab) {
       analyzeAttempts: job.analyzeAttempts,
       postedAt: job.postedAt,
       discoveredAt: job.discoveredAt,
-      cvs: sql<number>`(select count(*) from ${cvVersion} where ${cvVersion.jobId} = ${job.id})`.mapWith(Number),
+      cvs: sql<number>`(select count(*) from ${cvVersion} where ${cvVersion.jobId} = "job"."id")`.mapWith(Number),
     })
     .from(job)
     .where(
@@ -330,54 +332,6 @@ export async function loadApplyState() {
   await connection();
   const [settings, session, today, todaySites] = await Promise.all([getApplySettings(db), readSessionInfo(), attemptsToday(db), attemptsToday(db, "sites")]);
   return { settings, session, today, todaySites };
-}
-
-export const APPLICATION_TABS = ["attention", "queued", "submitted", "dry_run", "all"] as const;
-export type ApplicationTab = (typeof APPLICATION_TABS)[number];
-type AppStatus = (typeof applicationStatus.enumValues)[number];
-const TAB_STATUSES: Record<Exclude<ApplicationTab, "all">, AppStatus[]> = {
-  attention: ["needs_attention", "failed", "external"],
-  queued: ["queued", "in_progress"],
-  submitted: ["submitted"],
-  dry_run: ["dry_run"],
-};
-
-export async function loadApplications(tab: ApplicationTab) {
-  await connection();
-  const rows = await db
-    .select({
-      id: application.id,
-      status: application.status,
-      error: application.error,
-      dryRun: application.dryRun,
-      attempts: application.attempts,
-      lastAttemptAt: application.lastAttemptAt,
-      submittedAt: application.submittedAt,
-      createdAt: application.createdAt,
-      jobId: job.id,
-      title: job.title,
-      company: job.company,
-      matchScore: job.matchScore,
-      url: job.url,
-      applySystem: job.applySystem,
-      level: application.level,
-      /** The latest thing that happened after applying (received, interview, rejected…). */
-      stage: sql<string | null>`(select ${applicationEvent.type}::text from ${applicationEvent} where ${applicationEvent.applicationId} = ${application.id} and ${applicationEvent.type} <> 'note' order by ${applicationEvent.at} desc limit 1)`,
-    })
-    .from(application)
-    .innerJoin(job, eq(application.jobId, job.id))
-    .where(tab === "all" ? undefined : inArray(application.status, TAB_STATUSES[tab]))
-    .orderBy(desc(sql`coalesce(${application.lastAttemptAt}, ${application.createdAt})`))
-    .limit(300);
-  const counts = await db.select({ status: application.status, n: count() }).from(application).groupBy(application.status);
-  const byStatus = Object.fromEntries(counts.map((c) => [c.status, c.n])) as Partial<Record<AppStatus, number>>;
-  const tabCounts = Object.fromEntries(
-    APPLICATION_TABS.map((t) => [
-      t,
-      t === "all" ? counts.reduce((a, c) => a + c.n, 0) : TAB_STATUSES[t].reduce((a, s) => a + (byStatus[s] ?? 0), 0),
-    ]),
-  ) as Record<ApplicationTab, number>;
-  return { rows, counts: tabCounts };
 }
 
 export async function loadApplication(id: string) {

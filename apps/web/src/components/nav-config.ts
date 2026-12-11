@@ -1,18 +1,21 @@
 import { cn } from "@/lib/utils";
 
 // Plain module: shared by the server-rendered nav fallback and the client NavLinks.
-export const LINKS = [
+export const LINKS: { href: string; label: string; /** Other sections it covers, for the highlight. */ also?: string[] }[] = [
   { href: "/", label: "Dashboard" },
+  { href: "/today", label: "Today" },
   { href: "/profile", label: "Profile" },
-  { href: "/jobs", label: "Jobs" },
-  { href: "/searches", label: "Searches" },
-  { href: "/applications", label: "Applications" },
+  // The whole job search: its hunts, each with its tabs inside (see app/hunts/[id]), like campaigns.
+  { href: "/hunts", label: "Hunts", also: ["/applications", "/jobs", "/searches", "/automation", "/tailor", "/cv"] },
+  { href: "/campaigns", label: "Campaigns" },
   { href: "/activity", label: "Activity" },
-  { href: "/automation", label: "Automation" },
-  { href: "/tailor", label: "Tailor CV" },
   { href: "/how-it-works", label: "How it works" },
   { href: "/settings", label: "Settings" },
-] as const;
+];
+
+/** Whether a nav link is the section this page is in. */
+export const isActive = (l: (typeof LINKS)[number], pathname: string) =>
+  l.href === "/" ? pathname === "/" : [l.href, ...(l.also ?? [])].some((p) => pathname.startsWith(p));
 
 export const linkClass = (active: boolean) =>
   cn(

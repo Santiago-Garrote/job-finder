@@ -16,12 +16,14 @@ export async function addManualEvent(input: { applicationId: string; type: strin
   if (Number.isNaN(at.getTime())) return { ok: false as const, error: "That date isn't valid." };
   await db.insert(applicationEvent).values({ applicationId: input.applicationId, type, note: input.note.trim() || null, at, source: "manual" });
   revalidatePath("/applications", "layout");
+  revalidatePath("/hunts", "layout");
   return { ok: true as const };
 }
 
 export async function deleteEvent(id: string) {
   await db.delete(applicationEvent).where(eq(applicationEvent.id, id));
   revalidatePath("/applications", "layout");
+  revalidatePath("/hunts", "layout");
 }
 
 /**
@@ -39,10 +41,12 @@ export async function assignMail(input: { mailId: string; applicationId: string;
   await addEmailEvent(db, mail.id, input.applicationId, kind, mail.subject, mail.receivedAt);
   await confirmSubmitted(db, input.applicationId, "you");
   revalidatePath("/applications", "layout");
+  revalidatePath("/hunts", "layout");
 }
 
 /** Not about an application after all. */
 export async function ignoreMail(mailId: string) {
   await db.update(mailMessage).set({ state: "ignored" }).where(eq(mailMessage.id, mailId));
   revalidatePath("/applications", "layout");
+  revalidatePath("/hunts", "layout");
 }

@@ -4,7 +4,7 @@ import { Profile } from "@jf/core";
 import type { LlmProvider } from "@jf/core/llm";
 import { renderCvPdf } from "@jf/cv";
 import { waitForCode } from "@jf/mail";
-import { application, confirmSubmitted, getApplySettings, job, mailMessage, profile, recordAttempt, search, setApplySettings, type ApplyLane, type Db, type Handoff, type HelpKind } from "@jf/db";
+import { application, confirmSubmitted, getApplySettings, huntActive, job, mailMessage, profile, recordAttempt, search, setApplySettings, type ApplyLane, type Db, type Handoff, type HelpKind } from "@jf/db";
 import { and, desc, eq, gte, inArray, ne, sql } from "drizzle-orm";
 import type { Page } from "playwright";
 import { answerFields, documentFor } from "./answer.ts";
@@ -307,6 +307,7 @@ export async function queueMatches(db: Db): Promise<number> {
     .where(
       and(
         eq(search.autoApply, true),
+        huntActive(),
         ne(job.source, "freelancer"),
         inArray(job.status, ["new", "shortlisted"]),
         // Company sites are applied to too, except systems that need an account per company.

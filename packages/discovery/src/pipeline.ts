@@ -1,4 +1,4 @@
-import { job, search, type Db } from "@jf/db";
+import { huntActive, job, search, type Db } from "@jf/db";
 import { and, asc, eq, isNull, lte, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { clearThrottle, pausedSources, pausedUntil, recordThrottle } from "./backoff.ts";
 import { rejectReason } from "./filters.ts";
@@ -157,6 +157,7 @@ export async function dueSearches(db: Db, now = new Date()) {
     .where(
       and(
         eq(search.enabled, true),
+        huntActive(),
         or(isNull(search.lastRunAt), lte(search.lastRunAt, sql`${now.toISOString()}::timestamptz - make_interval(hours => ${search.intervalHours})`)),
       ),
     );

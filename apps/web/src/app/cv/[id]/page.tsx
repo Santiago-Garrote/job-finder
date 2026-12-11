@@ -11,9 +11,11 @@ import { loadCv, loadValidProfile } from "@/server/queries";
 
 export default function CvPage({ params }: PageProps<"/cv/[id]">) {
   return (
-    <Suspense fallback={<Loading />}>
-      <CvDetail params={params} />
-    </Suspense>
+    <>
+      <Suspense fallback={<Loading />}>
+        <CvDetail params={params} />
+      </Suspense>
+    </>
   );
 }
 

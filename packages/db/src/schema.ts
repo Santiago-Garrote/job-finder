@@ -41,9 +41,29 @@ export const profile = pgTable("profile", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+/**
+ * A job hunt: one track of the job search (junior backend full-time, freelance contracts…),
+ * the job search's campaign. It says what you're after; its searches find the jobs, and the
+ * jobs and applications they lead to are its own, with their own steps and results. The
+ * profile is shared by every hunt (it's what applications may claim).
+ */
+export const jobHunt = pgTable("job_hunt", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull(),
+  /** What you want: role, level, kind of work, where, pay. */
+  goal: text("goal").notNull().default(""),
+  /** What counts as a yes: an interview, an offer. */
+  yes: text("yes").notNull().default(""),
+  /** Its searches don't run and nothing is applied to by itself; what's in flight goes on. */
+  paused: boolean("paused").notNull().default(false),
+  createdAt: createdAt(),
+});
+
 /** A saved search the worker runs on a schedule. */
 export const search = pgTable("search", {
   id: uuid("id").primaryKey().defaultRandom(),
+  /** The hunt it finds jobs for; none = the first hunt. */
+  huntId: uuid("hunt_id").references(() => jobHunt.id, { onDelete: "set null" }),
   name: text("name").notNull(),
   source: jobSource("source").notNull(),
   /** Source-specific query plus filters; validated by @jf/discovery (SearchQuery). */

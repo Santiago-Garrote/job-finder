@@ -86,10 +86,11 @@ export function SearchForm({ initial, onSaved }: { initial: SearchFormValue; onS
         enabled: v.enabled,
         autoApply: v.autoApply,
         minScore: v.minScore,
+        ...(v.huntId ? { huntId: v.huntId } : {}),
       });
       if (res.ok) {
         if (onSaved) onSaved(res.id);
-        else router.push("/searches");
+        else router.push(v.huntId ? `/hunts/${v.huntId}?tab=setup` : "/searches");
       }
       else setError(res.error);
     });

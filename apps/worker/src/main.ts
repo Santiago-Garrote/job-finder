@@ -30,6 +30,8 @@ import { application, capReached, createDb, dropStrayQuestions, getApplySettings
 import { eq, sql } from "drizzle-orm";
 import { analyzePending, describeNext, dueSearches, runSearch } from "@jf/discovery";
 import { markGhosted, watchInbox } from "@jf/mail";
+import { handleInbound, handleWhatsApp, outreachFilter, recordAck, runOutreach, senderName, whatsappNumbers } from "@jf/outreach";
+import { watchWhatsApp } from "@jf/whatsapp";
 import { startPhoneServer } from "@jf/phone";
 import { createWorkerNotifier } from "./notifications.ts";
 
@@ -120,8 +122,17 @@ async function tick(): Promise<boolean> {
     await refillQueue();
     startLanes(llm);
   }
+  // Outreach campaigns: first messages, follow-ups and the next send (replies arrive through the inbox watcher).
+  if (!stopping) {
+    busy = (await runOutreach(db, llm, { log }).catch((e) => {
+      log(`outreach failed: ${e instanceof Error ? e.message : String(e)}`, { level: "error" });
+      return false;
+    })) || busy;
+  }
+
   // Tell you about new handoffs and replies (after applying, so a stop is told right away).
   await notify.announce().catch((e) => log(`notify failed: ${e instanceof Error ? e.message : e}`));
+  await notify.announceOutreach().catch((e) => log(`notify (outreach) failed: ${e instanceof Error ? e.message : e}`));
   await notify.summary().catch((e) => log(`daily summary failed: ${e instanceof Error ? e.message : e}`));
 
   // Applications with no reply in 30 days become "ghosted" (checked a few times a day).
@@ -354,6 +365,7 @@ async function main() {
   if (cut.length) log(`${cut.length} application${cut.length === 1 ? " was" : "s were"} cut off by the last stop; back in the queue`);
   await syncSecrets(db).catch((e) => log(`keys: couldn't read the saved keys: ${e instanceof Error ? e.message : e}`, { level: "error" }));
   startMail();
+  startWhatsApp();
   await startPhone();
   const handoffs = setInterval(() => void openRequestedHandoff().catch((e) => log(`handoff check failed: ${e}`)), 3_000);
   while (!stopping) {
@@ -375,6 +387,7 @@ async function main() {
   // Let the lanes finish the application they are on.
   await Promise.all(inFlight());
   await stopMail();
+  await stopWhatsApp();
   await stopPhone();
   log("worker stopped");
   process.exit(0);
@@ -394,6 +407,15 @@ function startMail() {
       return buildRouter(config, process.env, { onCall: (r) => recordLlmCall(db, r).catch(() => {}) });
     },
     log,
+    // Replies to outreach: recorded, classified and answered as they arrive; you're told right away.
+    outreach: {
+      filter: () => outreachFilter(db),
+      handle: async (mail, llm) => {
+        const out = await handleInbound(db, llm, mail, { senderName: await senderName(db), log });
+        if (out) await notify.announceOutreach().catch((e) => log(`notify (outreach) failed: ${e instanceof Error ? e.message : e}`));
+        return !!out;
+      },
+    },
   });
 }
 
@@ -401,6 +423,32 @@ function startMail() {
  * The phone app's server (PHONE_PORT, 3100 by default, "off" for none): notes for what
  * needs you, kept in step with the database, and your answers back. See @jf/phone.
  */
+/**
+ * Your WhatsApp, read (never sent) through WhatsApp Web open on this machine with its
+ * DevTools port (WHATSAPP_DEVTOOLS, http://127.0.0.1:9222 by default; "off" for none).
+ * Messages with your targets arrive the moment WhatsApp Web gets them; see @jf/whatsapp.
+ */
+let stopWhatsApp = async () => {};
+function startWhatsApp() {
+  const endpoint = (process.env.WHATSAPP_DEVTOOLS ?? "http://127.0.0.1:9222").trim();
+  if (/^off$/i.test(endpoint)) return log("whatsapp: WHATSAPP_DEVTOOLS is off; not reading WhatsApp");
+  const llm = async () => {
+    const { config } = await getLlmConfig(db);
+    return buildRouter(config, process.env, { onCall: (r) => recordLlmCall(db, r).catch(() => {}) });
+  };
+  stopWhatsApp = watchWhatsApp({
+    endpoint,
+    phones: () => whatsappNumbers(db),
+    log,
+    onEvent: async (e) => {
+      if (e.kind === "ack") return recordAck(db, e.id, e.ack);
+      if (e.kind !== "message") return;
+      const out = await handleWhatsApp(db, await llm(), e.message, { live: e.live, senderName: await senderName(db), log });
+      if (e.live && out.some((o) => o.what === "reply")) await notify.announceOutreach().catch((err) => log(`notify (outreach) failed: ${err instanceof Error ? err.message : err}`));
+    },
+  });
+}
+
 let stopPhone = async () => {};
 async function startPhone() {
   const raw = (process.env.PHONE_PORT ?? "3100").trim();

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { extractNumbers, HOURS_PER, Profile, unbackedClaims } from "@jf/core";
 import type { LlmProvider } from "@jf/core/llm";
-import { application, job, profile, recordAttempt, search, setting, type Bid, type Db } from "@jf/db";
+import { application, huntActive, job, profile, recordAttempt, search, setting, type Bid, type Db } from "@jf/db";
 import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { facts } from "./answer.ts";
@@ -379,6 +379,7 @@ export async function queueBids(db: Db): Promise<number> {
     .where(
       and(
         eq(search.autoApply, true),
+        huntActive(),
         eq(job.source, "freelancer"),
         inArray(job.status, ["new", "shortlisted"]),
         sql`${job.matchScore} >= ${search.minScore}`,

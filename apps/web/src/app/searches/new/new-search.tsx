@@ -18,7 +18,7 @@ const toFormValue = (d: SearchDraft): SearchFormValue =>
  * A new search: describe it and the AI fills in the form (one or a few searches, each
  * reviewed and saved on its own), or fill in the form yourself.
  */
-export function NewSearch() {
+export function NewSearch({ huntId }: { huntId?: string }) {
   const router = useRouter();
   const [text, setText] = useState("");
   const [drafts, setDrafts] = useState<{ draft: SearchDraft; saved: boolean }[]>([]);
@@ -87,12 +87,12 @@ export function NewSearch() {
                 <Check className="size-4" /> Saved
               </p>
             ) : (
-              <SearchForm initial={toFormValue(draft)} onSaved={() => markSaved(i)} />
+              <SearchForm initial={{ ...toFormValue(draft), huntId }} onSaved={() => markSaved(i)} />
             )}
           </section>
         ))
       ) : (
-        <SearchForm initial={EMPTY_SEARCH} />
+        <SearchForm initial={{ ...EMPTY_SEARCH, huntId }} />
       )}
     </div>
   );

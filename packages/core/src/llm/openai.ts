@@ -30,6 +30,7 @@ export class OpenAiCompatibleProvider implements LlmProvider {
   }
 
   async generateObject<T extends z.ZodType>(req: GenerateObjectRequest<T>): Promise<LlmResponse<z.infer<T>>> {
+    if (req.web) throw new LlmError("this provider can't search the web", this.name, "config");
     const system =
       this.jsonMode === "json_object"
         ? `${req.system}\n\nRespond with only a JSON object matching this JSON Schema:\n${JSON.stringify(z.toJSONSchema(req.schema))}`
