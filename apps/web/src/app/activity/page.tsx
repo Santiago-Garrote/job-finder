@@ -11,12 +11,12 @@ import { cn } from "@/lib/utils";
 import { ACTIVITY_FILTERS, loadActivity, type ActivityFilter } from "@/server/queries";
 import { AutoRefresh } from "./auto-refresh";
 
-export const metadata: Metadata = { title: "Activity" };
+export const metadata: Metadata = { title: "Action log" };
 
 export default function ActivityPage({ searchParams }: PageProps<"/activity">) {
   return (
     <>
-      <PageHeader title="Activity" description="What the worker did, as it happens: searches, scoring, every application step, replies and handoffs. Kept for 30 days." />
+      <PageHeader title="Action log" description="What the worker did, as it happens: searches, scoring, every application step, replies and handoffs. Kept for 30 days." />
       <Suspense fallback={<Loading />}>
         <ActivityList searchParams={searchParams} />
       </Suspense>

@@ -20,8 +20,8 @@ export function HuntForm({ hunt: h }: { hunt: typeof jobHunt.$inferSelect }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>The hunt</CardTitle>
-        <CardDescription>What you&apos;re after in this track. Its searches find the jobs; your profile is what every application may claim.</CardDescription>
+        <CardTitle>The search</CardTitle>
+        <CardDescription>What you&apos;re after in this track. Its queries find the jobs; your profile is what every application may claim.</CardDescription>
       </CardHeader>
       <CardContent className="grid gap-4">
         <div className="grid gap-3 sm:grid-cols-2">
@@ -39,7 +39,7 @@ export function HuntForm({ hunt: h }: { hunt: typeof jobHunt.$inferSelect }) {
           <Switch checked={v.paused} onCheckedChange={(paused) => setV({ ...v, paused })} className="mt-0.5" />
           <span className="grid gap-0.5">
             <span className="font-medium">Paused</span>
-            <span className="text-xs text-muted-foreground">Its searches don&apos;t run and nothing is applied to by itself. What&apos;s already sent keeps being tracked.</span>
+            <span className="text-xs text-muted-foreground">Its queries don&apos;t run and nothing is applied to by itself. What&apos;s already sent keeps being tracked.</span>
           </span>
         </label>
         <div className="flex flex-wrap gap-2">
@@ -60,7 +60,7 @@ export function HuntForm({ hunt: h }: { hunt: typeof jobHunt.$inferSelect }) {
             className="ml-auto text-destructive"
             disabled={pending}
             onClick={() => {
-              if (!confirm(`Delete the hunt "${h.name}"? Its searches, jobs and applications aren't deleted: they move to your first hunt.`)) return;
+              if (!confirm(`Delete the search "${h.name}"? Its queries, jobs and applications aren't deleted: they move to your first search.`)) return;
               start(async () => {
                 const r = await deleteHunt(h.id);
                 if (!r.ok) return void toast.error(r.error);

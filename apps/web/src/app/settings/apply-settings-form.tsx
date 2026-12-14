@@ -108,7 +108,7 @@ export function LinkedInSettingsForm({
       <CardHeader>
         <CardTitle>Applying and LinkedIn</CardTitle>
         <CardDescription>
-          Easy Apply on LinkedIn, from the job page or automatically for searches with auto-apply on. Today: {today}
+          Easy Apply on LinkedIn, from the job page or automatically for queries with auto-apply on. Today: {today}
           {cap === NO_LIMIT ? "" : ` of ${cap}`} attempts.
         </CardDescription>
       </CardHeader>

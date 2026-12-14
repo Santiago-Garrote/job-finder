@@ -24,7 +24,7 @@ type Result<T = object> = ({ ok: true } & T) | { ok: false; error: string };
 
 const refresh = () => {
   revalidatePath("/campaigns", "layout");
-  revalidatePath("/today");
+  revalidatePath("/");
 };
 const fail = (e: unknown): { ok: false; error: string } => ({ ok: false, error: e instanceof Error ? e.message : String(e) });
 

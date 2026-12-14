@@ -3,12 +3,12 @@ import { Suspense } from "react";
 import { PageHeader } from "@/components/page-header";
 import { NewSearch } from "./new-search";
 
-export const metadata: Metadata = { title: "New search" };
+export const metadata: Metadata = { title: "New query" };
 
 export default function NewSearchPage({ searchParams }: PageProps<"/searches/new">) {
   return (
     <>
-      <PageHeader title="New search" />
+      <PageHeader title="New query" />
       <Suspense>
         <WithHunt searchParams={searchParams} />
       </Suspense>

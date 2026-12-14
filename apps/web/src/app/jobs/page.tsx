@@ -30,7 +30,7 @@ const TAB_LABEL: Record<JobTab, string> = {
 export default function JobsPage({ searchParams }: PageProps<"/jobs">) {
   return (
     <>
-      <PageHeader title="Jobs" description="Everything your searches found, best matches first." />
+      <PageHeader title="Jobs" description="Everything your queries found, best matches first." />
       <Suspense fallback={<Loading />}>
         <JobList searchParams={searchParams} />
       </Suspense>
@@ -68,7 +68,7 @@ async function JobList({ searchParams }: { searchParams: PageProps<"/jobs">["sea
             <p className="text-sm text-muted-foreground">
               {total === 0 ? (
                 <>
-                  No jobs yet. <Link href="/searches" className="text-primary underline-offset-4 hover:underline">Create a search</Link> and run it.
+                  No jobs yet. <Link href="/searches" className="text-primary underline-offset-4 hover:underline">Create a query</Link> and run it.
                 </>
               ) : (
                 "Nothing here."

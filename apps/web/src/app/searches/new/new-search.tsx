@@ -49,7 +49,7 @@ export function NewSearch({ huntId }: { huntId?: string }) {
             <Sparkles className="size-4 text-primary" /> Describe it
           </CardTitle>
           <CardDescription>
-            Say what you&apos;re looking for in your own words; the AI fills in the search below for you to check and save. It
+            Say what you&apos;re looking for in your own words; the AI fills in the query below for you to check and save. It
             knows your profile, so “jobs that fit me” works too.
           </CardDescription>
         </CardHeader>
@@ -65,7 +65,7 @@ export function NewSearch({ huntId }: { huntId?: string }) {
           />
           <div className="flex flex-wrap items-center gap-3">
             <Button type="button" disabled={pending || !text.trim()} onClick={build}>
-              {pending ? <Loader2 className="animate-spin" /> : <Sparkles />} {pending ? "Writing the search…" : drafts.length ? "Write it again" : "Write the search"}
+              {pending ? <Loader2 className="animate-spin" /> : <Sparkles />} {pending ? "Writing the query…" : drafts.length ? "Write it again" : "Write the query"}
             </Button>
             {error && <p className="text-sm text-destructive">{error}</p>}
           </div>
@@ -77,7 +77,7 @@ export function NewSearch({ huntId }: { huntId?: string }) {
           <section key={`${round}-${i}`} className="grid gap-3">
             <div className="grid gap-0.5">
               <h2 className="font-medium">
-                {drafts.length > 1 ? `Search ${i + 1} of ${drafts.length}: ` : ""}
+                {drafts.length > 1 ? `Query ${i + 1} of ${drafts.length}: ` : ""}
                 {draft.name}
               </h2>
               {draft.why && <p className="text-sm text-muted-foreground">{draft.why}</p>}

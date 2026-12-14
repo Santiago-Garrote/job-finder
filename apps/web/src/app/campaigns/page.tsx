@@ -9,14 +9,14 @@ import { KIND_LABEL, STAGE, STAGES } from "@/lib/outreach";
 import { loadCampaigns } from "@/server/outreach-queries";
 import { NewCampaign } from "./new-campaign";
 
-export const metadata: Metadata = { title: "Campaigns" };
+export const metadata: Metadata = { title: "Prospecting" };
 
 export default function CampaignsPage() {
   return (
     <>
       <PageHeader
-        title="Campaigns"
-        description="From an idea to conversations with people: who it's for, who they are, what each one gets, and where each conversation stands."
+        title="Prospecting"
+        description="Find people who might want what you offer and write to them: who it's for, who they are, what each one gets, and where each conversation stands."
         actions={<NewCampaign />}
       />
       <Suspense fallback={<Loading />}>

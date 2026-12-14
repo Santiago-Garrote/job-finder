@@ -24,7 +24,7 @@ import { HuntForm } from "./hunt-form";
 import { Briefcase, ChartColumn, CircleCheck, Clock, LayoutDashboard, MessagesSquare, Search as SearchIcon, Send } from "lucide-react";
 import { SectionRail, type RailGroup, type RailItem } from "@/components/section-rail";
 
-export const metadata: Metadata = { title: "Job hunt" };
+export const metadata: Metadata = { title: "Job search" };
 
 /** A hunt's sections, like a campaign's (see /campaigns/[id]), grouped in the rail. */
 const TABS = ["overview", "searches", "jobs", "send", "waiting", "chats", "closed", "results"] as const;
@@ -84,7 +84,7 @@ async function Hunt({ params, searchParams }: Pick<PageProps<"/hunts/[id]">, "pa
   const href = (t: Tab) => `/hunts/${h.id}${t === "overview" ? "" : `?tab=${t}`}`;
   const item = (key: Tab, label: string, icon: React.ReactNode, count?: number, urgent?: boolean): RailItem => ({ key, label, href: href(key), icon, count, urgent });
   const groups: RailGroup[] = [
-    { label: "Setup", items: [item("overview", "Overview", <LayoutDashboard />), item("searches", "Searches", <SearchIcon />, data.searches.length)] },
+    { label: "Setup", items: [item("overview", "Overview", <LayoutDashboard />), item("searches", "Queries", <SearchIcon />, data.searches.length)] },
     {
       label: "Pipeline",
       items: [
@@ -101,7 +101,7 @@ async function Hunt({ params, searchParams }: Pick<PageProps<"/hunts/[id]">, "pa
   return (
     <>
       <SectionRail groups={groups} active={tab}>
-        <PageHeader title={h.name} description={<>{h.goal || "Job hunt"}{h.paused ? " · paused: its searches don't run and nothing is applied to by itself" : ""}</>} />
+        <PageHeader title={h.name} description={<>{h.goal || "Job hunt"}{h.paused ? " · paused: its queries don't run and nothing is applied to by itself" : ""}</>} />
         {tab === "overview" && <Overview data={data} apps={apps} toReview={find.total} />}
         {tab === "searches" && <Searches huntId={h.id} hunt={ref} />}
         {tab === "jobs" && <Find hunt={ref} source={typeof sp.source === "string" ? sp.source : ""} min={Number(sp.min) || 0} />}
@@ -160,7 +160,7 @@ async function Overview({ data, apps, toReview }: { data: NonNullable<Awaited<Re
         <CardHeader>
           <CardTitle>Applying</CardTitle>
           <CardDescription>
-            Shared by every hunt. Auto-apply is <span className="font-medium text-foreground">{settings.enabled ? "on" : "off"}</span>
+            Shared by every search. Auto-apply is <span className="font-medium text-foreground">{settings.enabled ? "on" : "off"}</span>
             {settings.dryRun ? ", in dry run (forms are filled, nothing is submitted)" : ""}. Email applications: {settings.email.dryRun ? "dry run" : "sent for real"}. Freelancer.com bids:{" "}
             {settings.bidding.enabled ? (settings.bidding.dryRun ? "dry run" : "placed for real") : "off"}. What applications may claim comes from your profile.
           </CardDescription>
@@ -187,7 +187,7 @@ function Searches({ huntId, hunt }: { huntId: string; hunt: HuntRef }) {
     <div className="grid gap-4">
       <div className="flex flex-wrap gap-2">
         <Link href={`/searches/new?hunt=${huntId}`} className={buttonVariants({ size: "sm" })}>
-          New search
+          New query
         </Link>
       </div>
       <SearchChat huntId={huntId} />
@@ -213,7 +213,7 @@ async function Find({ hunt, source, min }: { hunt: HuntRef; source: string; min:
     <Card>
       <CardHeader>
         <CardTitle>Jobs to review ({total})</CardTitle>
-        <CardDescription>Jobs this hunt's searches found that you haven't applied to, best match first. Shortlist or skip them; searches with auto-apply queue good matches by themselves.</CardDescription>
+        <CardDescription>Jobs this search's queries found that you haven't applied to, best match first. Shortlist or skip them; queries with auto-apply queue good matches by themselves.</CardDescription>
       </CardHeader>
       <CardContent className="grid gap-4">
         <div className="flex flex-wrap items-center gap-1">

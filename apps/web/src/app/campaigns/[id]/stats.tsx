@@ -25,13 +25,13 @@ function Tile({ label, value, hint }: { label: string; value: string | number; h
   );
 }
 
-/** How this campaign is going: funnel, channels, which message got the answer, how people answered and why they said no. */
-export async function CampaignStats({ id }: { id: string }) {
+/** How a campaign is going (every campaign together without an id): funnel, channels, which message got the answer, how people answered and why they said no. */
+export async function CampaignStats({ id, title = "Results" }: { id?: string; title?: string }) {
   const s = await loadCampaignStats(id);
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Results</CardTitle>
+        <CardTitle>{title}</CardTitle>
         <CardDescription>Answers count only when a person wrote: auto-replies and bounces don&apos;t. Read receipts only show for people who keep them on.</CardDescription>
       </CardHeader>
       <CardContent className="grid gap-6">

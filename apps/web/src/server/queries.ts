@@ -52,47 +52,6 @@ export async function loadCv(id: string) {
   return row ?? null;
 }
 
-export async function loadRecentCvs(limit = 10) {
-  await connection();
-  return db
-    .select({
-      id: cvVersion.id,
-      createdAt: cvVersion.createdAt,
-      company: job.company,
-      title: job.title,
-      matchScore: job.matchScore,
-      issues: cvVersion.issues,
-    })
-    .from(cvVersion)
-    .innerJoin(job, eq(cvVersion.jobId, job.id))
-    .orderBy(desc(cvVersion.createdAt))
-    .limit(limit);
-}
-
-export async function loadOverview() {
-  await connection();
-  const [[jobs], [cvs], [apps], settings] = await Promise.all([
-    db
-      .select({
-        n: count(),
-        toReview: sql<number>`count(*) filter (where ${job.status} = 'new')`.mapWith(Number),
-        pending: sql<number>`count(*) filter (where ${job.requirements} is null and ${job.analyzeAttempts} < 3 and ${job.status} <> 'closed')`.mapWith(Number),
-      })
-      .from(job),
-    db.select({ n: count() }).from(cvVersion).where(eq(cvVersion.kind, "tailored")),
-    db.select({ n: count() }).from(application).where(eq(application.status, "submitted")),
-    getApplySettings(db),
-  ]);
-  return {
-    jobs: jobs?.n ?? 0,
-    toReview: jobs?.toReview ?? 0,
-    pending: jobs?.pending ?? 0,
-    tailored: cvs?.n ?? 0,
-    submitted: apps?.n ?? 0,
-    settings,
-  };
-}
-
 export const ACTIVITY_FILTERS = ["all", "problems"] as const;
 export type ActivityFilter = (typeof ACTIVITY_FILTERS)[number];
 
@@ -124,42 +83,6 @@ export async function loadActivity(opts: { filter: ActivityFilter; q?: string; a
     .from(activity)
     .where(and(ne(activity.level, "info"), gte(activity.at, sql`now() - interval '24 hours'`)));
   return { rows, problemsToday: problems?.n ?? 0 };
-}
-
-/**
- * How many items wait at each step of the path from search to reply, for the dashboard's
- * Pipeline card. Same conditions the worker uses to pick up work.
- */
-export async function loadPipeline() {
-  await connection();
-  const n = (q: ReturnType<typeof sql>) => sql<number>`(${q})`.mapWith(Number);
-  const open = sql`${job.status} not in ('closed', 'skipped')`;
-  const [[row], settings, today, todayOther] = await Promise.all([
-    db
-      .select({
-        nextSearch: sql<Date | null>`(select min(coalesce(${search.lastRunAt}, now()) + make_interval(hours => ${search.intervalHours})) from ${search} where ${search.enabled})`.mapWith(
-          (v) => (v ? new Date(v) : null),
-        ),
-        toFetch: n(sql`select count(*) from ${job} where ${or(awaitingDescription(), awaitingApplyCheck())}`),
-        toScore: n(sql`select count(*) from ${job} where ${job.requirements} is null and ${job.description} <> '' and ${job.analyzeAttempts} < 3 and ${open}`),
-        toQueue: n(sql`select count(*) from ${job} join ${search} on ${search.id} = ${job.searchId}
-          where ${search.autoApply} and ${job.matchScore} >= ${search.minScore} and ${open}
-          and not exists (select 1 from ${application} where ${application.jobId} = ${job.id})`),
-        queued: n(sql`select count(*) from ${application} where ${application.status} in ('queued', 'in_progress')`),
-        retrying: n(sql`select count(*) from ${application} where ${application.status} = 'failed' and ${application.attempts} < 3`),
-        needsYou: n(sql`select count(*) from ${application} where ${application.status} in ('needs_attention', 'external')`),
-        questions: n(sql`select count(*) from ${pendingQuestion}`),
-        waitingReply: n(sql`select count(*) from ${application} where ${application.status} = 'submitted'
-          and not exists (select 1 from ${applicationEvent} where ${applicationEvent.applicationId} = ${application.id}
-            and ${applicationEvent.type} in ('response', 'assessment', 'interview', 'offer', 'rejected', 'ghosted'))`),
-        toSort: n(sql`select count(*) from ${mailMessage} where ${mailMessage.state} = 'unmatched'`),
-      })
-      .from(sql`(select 1) as one`),
-    getApplySettings(db),
-    attemptsToday(db, "linkedin"),
-    attemptsToday(db, "sites"),
-  ]);
-  return { ...row!, settings, today, todayOther };
 }
 
 /** The funnel and rates for the dashboard: every job, application and event, computed in memory. */
@@ -437,42 +360,6 @@ export async function loadPhones() {
   const now = Date.now();
   return (await listPhones(db)).map((p) => ({ ...p, connected: !!p.lastSeenAt && now - p.lastSeenAt.getTime() < 150_000 }));
 }
-
-/** Live numbers for the How it works diagram: the pipeline's, plus where every application is and what replies said. */
-export async function loadFlow() {
-  await connection();
-  const n = (q: ReturnType<typeof sql>) => sql<number>`(${q})`.mapWith(Number);
-  const [pipeline, [row], statuses, kinds, events] = await Promise.all([
-    loadPipeline(),
-    db
-      .select({
-        searches: n(sql`select count(*) from ${search} where ${search.enabled}`),
-        belowMin: n(sql`select count(*) from ${job} join ${search} on ${search.id} = ${job.searchId}
-          where ${job.matchScore} < ${search.minScore} and ${job.source} <> 'freelancer'`),
-        bidsWaiting: n(sql`select count(*) from ${application} join ${job} on ${job.id} = ${application.jobId}
-          where ${job.source} = 'freelancer' and ${application.status} in ('queued', 'in_progress')`),
-      })
-      .from(sql`(select 1) as one`),
-    db.select({ status: application.status, n: count() }).from(application).groupBy(application.status),
-    db
-      .select({ kind: sql<string>`${application.handoff}->>'kind'`, n: count() })
-      .from(application)
-      .where(sql`${application.handoff}->>'state' in ('waiting', 'requested', 'open')`)
-      .groupBy(sql`${application.handoff}->>'kind'`),
-    db
-      .select({ type: applicationEvent.type, n: sql<number>`count(distinct ${applicationEvent.applicationId})`.mapWith(Number) })
-      .from(applicationEvent)
-      .groupBy(applicationEvent.type),
-  ]);
-  return {
-    pipeline,
-    ...row!,
-    status: Object.fromEntries(statuses.map((s) => [s.status, s.n])) as Partial<Record<(typeof applicationStatus.enumValues)[number], number>>,
-    waiting: Object.fromEntries(kinds.map((k) => [k.kind, k.n])) as Record<string, number>,
-    replies: Object.fromEntries(events.map((e) => [e.type, e.n])) as Record<string, number>,
-  };
-}
-export type Flow = Awaited<ReturnType<typeof loadFlow>>;
 
 /**
  * How each search has done, as plain lines for the search chat: jobs found, how they

@@ -26,9 +26,9 @@ export async function SearchList({ hunt }: { hunt?: { id: string; first: boolean
     return (
       <Card className="max-w-xl">
         <CardHeader>
-          <CardTitle>No searches yet</CardTitle>
+          <CardTitle>No queries yet</CardTitle>
           <CardDescription>
-            Start with a LinkedIn search for your role, then add the companies you&apos;d most like to work at through their
+            Start with a LinkedIn query for your role, then add the companies you&apos;d most like to work at through their
             Greenhouse, Lever or Ashby boards. For freelance and contract work, add Freelancer.com projects, the Hacker News
             hiring thread, or LinkedIn with its job type set to contract or part-time.
           </CardDescription>

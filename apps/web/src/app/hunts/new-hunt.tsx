@@ -17,7 +17,7 @@ export function NewHunt() {
   if (!open)
     return (
       <Button onClick={() => setOpen(true)}>
-        <Plus /> New hunt
+        <Plus /> New search
       </Button>
     );
   return (

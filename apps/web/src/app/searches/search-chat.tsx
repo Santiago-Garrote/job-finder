@@ -105,7 +105,7 @@ export function SearchChat({ huntId }: { huntId?: string } = {}) {
   const applyTurn = (turn: number) => {
     const picked = turns[turn]?.proposals?.filter((p) => p.selected) ?? [];
     if (!picked.length) return;
-    if (picked.some((p) => p.view.change.action === "delete") && !confirm("Deleting a search also deletes its jobs and the applications that weren't sent. Go ahead?")) return;
+    if (picked.some((p) => p.view.change.action === "delete") && !confirm("Deleting a query also deletes its jobs and the applications that weren't sent. Go ahead?")) return;
     apply(async () => {
       const res = await applySearchChanges(picked.map((p) => p.view.change), huntId).catch((e: unknown) => ({
         ok: false,
@@ -123,7 +123,7 @@ export function SearchChat({ huntId }: { huntId?: string } = {}) {
       <CardHeader className="flex flex-row items-start justify-between gap-3">
         <div className="grid gap-1.5">
           <CardTitle className="flex items-center gap-2">
-            <Sparkles className="size-4 text-primary" /> Plan your searches with AI
+            <Sparkles className="size-4 text-primary" /> Plan your queries with AI
           </CardTitle>
           <CardDescription>
             Tell it what you&apos;re after: the role, your level, where you can work, the kind of work. It sees your profile and
@@ -197,7 +197,7 @@ export function SearchChat({ huntId }: { huntId?: string } = {}) {
             )}
             {thinking && (
               <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                <Loader2 className="size-4 animate-spin" /> Looking at your searches; this can take a minute…
+                <Loader2 className="size-4 animate-spin" /> Looking at your queries; this can take a minute…
               </div>
             )}
             <div ref={end} />

@@ -26,16 +26,16 @@ export function SearchRowActions({ id, enabled }: { id: string; enabled: boolean
         disabled={pending}
         onClick={() =>
           confirm(
-            "Delete this search and everything it found that was never sent: its jobs, and their applications that are queued, waiting on you, unconfirmed, failed or dry runs, with their screenshots? Applications that were sent, or that a company replied about, are kept.",
+            "Delete this query and everything it found that was never sent: its jobs, and their applications that are queued, waiting on you, unconfirmed, failed or dry runs, with their screenshots? Applications that were sent, or that a company replied about, are kept.",
           ) &&
           start(async () => {
             const { deleted, kept, applications } = await deleteSearch(id);
             toast.success(
-              `Deleted the search, ${deleted} job${deleted === 1 ? "" : "s"} and ${applications} unsent application${applications === 1 ? "" : "s"}${kept ? `; kept ${kept} that went out` : ""}.`,
+              `Deleted the query, ${deleted} job${deleted === 1 ? "" : "s"} and ${applications} unsent application${applications === 1 ? "" : "s"}${kept ? `; kept ${kept} that went out` : ""}.`,
             );
           })
         }
-        aria-label="Delete search"
+        aria-label="Delete query"
       >
         <Trash2 className="text-destructive" />
       </Button>

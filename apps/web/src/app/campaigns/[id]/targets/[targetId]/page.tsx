@@ -54,7 +54,7 @@ async function Target({ params }: { params: PageProps<"/campaigns/[id]/targets/[
           <Card>
             <CardHeader>
               <CardTitle>Conversation</CardTitle>
-              <CardDescription>Every channel in one thread. Drafts wait here and on Today.</CardDescription>
+              <CardDescription>Every channel in one thread. Drafts wait here and on the dashboard.</CardDescription>
             </CardHeader>
             <CardContent className="grid gap-3">
               {messages.length === 0 && <p className="text-sm text-muted-foreground">Nothing yet.</p>}

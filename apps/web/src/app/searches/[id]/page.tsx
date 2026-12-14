@@ -9,7 +9,7 @@ import { EMPTY_SEARCH, formValueFromQuery, type SearchFormValue } from "../searc
 export default function EditSearchPage({ params }: PageProps<"/searches/[id]">) {
   return (
     <>
-      <PageHeader title="Edit search" />
+      <PageHeader title="Edit query" />
       <Suspense fallback={<Loading />}>
         <Edit params={params} />
       </Suspense>

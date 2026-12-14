@@ -145,11 +145,11 @@ export async function loadToday() {
   };
 }
 
-/** The rows a campaign's numbers are worked out from (see @jf/outreach campaignStats). */
-export async function loadCampaignStats(id: string) {
+/** The rows a campaign's numbers are worked out from (see @jf/outreach campaignStats); every campaign's together when no id is given. */
+export async function loadCampaignStats(id?: string) {
   await connection();
   const [targets, messages, receipts] = await Promise.all([
-    db.select({ id: target.id, name: target.name, stage: target.stage }).from(target).where(eq(target.campaignId, id)),
+    db.select({ id: target.id, name: target.name, stage: target.stage }).from(target).where(id ? eq(target.campaignId, id) : undefined),
     db
       .select({
         targetId: outreachMessage.targetId,
@@ -163,12 +163,12 @@ export async function loadCampaignStats(id: string) {
         objection: outreachMessage.objection,
       })
       .from(outreachMessage)
-      .where(eq(outreachMessage.campaignId, id)),
+      .where(id ? eq(outreachMessage.campaignId, id) : undefined),
     db
       .select({ channel: outreachMessage.channel, type: outreachEvent.type })
       .from(outreachEvent)
       .innerJoin(outreachMessage, eq(outreachMessage.id, outreachEvent.messageId))
-      .where(and(eq(outreachEvent.campaignId, id), inArray(outreachEvent.type, ["delivered", "opened", "bounced"]))),
+      .where(and(id ? eq(outreachEvent.campaignId, id) : undefined, inArray(outreachEvent.type, ["delivered", "opened", "bounced"]))),
   ]);
   return campaignStats(targets, messages, receipts as StatsReceipt[]);
 }

@@ -349,10 +349,10 @@ export function SearchForm({ initial, onSaved }: { initial: SearchFormValue; onS
             <CardTitle>{v.source === "freelancer" ? "Auto-bid" : "Auto-apply"}</CardTitle>
             <CardDescription>
               {v.source === "freelancer"
-                ? "For this search's best matches, the AI reads each project and decides whether to bid, the price and the proposal; a bid must earn at least the minimum pay above per hour of its estimate. Follows the bidding switch, dry run and daily limit in Settings."
+                ? "For this query's best matches, the AI reads each project and decides whether to bid, the price and the proposal; a bid must earn at least the minimum pay above per hour of its estimate. Follows the bidding switch, dry run and daily limit in Settings."
                 : v.source === "linkedin"
-                  ? "Send Easy Apply applications for this search's best matches (or fill the company's site where Apply leads there), with a CV tailored to each. Follows the limits, dry-run and on/off switch in Settings."
-                  : "Apply to this search's best matches with a CV tailored to each: the AI reads each posting for how to apply, then fills its application page or emails your application from your Gmail. Follows the on/off switch, dry runs and the limit outside LinkedIn in Settings."}
+                  ? "Send Easy Apply applications for this query's best matches (or fill the company's site where Apply leads there), with a CV tailored to each. Follows the limits, dry-run and on/off switch in Settings."
+                  : "Apply to this query's best matches with a CV tailored to each: the AI reads each posting for how to apply, then fills its application page or emails your application from your Gmail. Follows the on/off switch, dry runs and the limit outside LinkedIn in Settings."}
             </CardDescription>
           </CardHeader>
           <CardContent className="grid gap-4 sm:grid-cols-2">
@@ -380,7 +380,7 @@ export function SearchForm({ initial, onSaved }: { initial: SearchFormValue; onS
         </p>
       )}
       <Button type="submit" disabled={saving} className="w-fit">
-        {saving ? <Loader2 className="animate-spin" /> : <Save />} Save search
+        {saving ? <Loader2 className="animate-spin" /> : <Save />} Save query
       </Button>
     </form>
   );

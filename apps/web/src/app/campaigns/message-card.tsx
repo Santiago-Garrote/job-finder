@@ -29,7 +29,7 @@ export function MessageCard({
 }: {
   m: MessageView;
   channels: CampaignChannels;
-  /** Shown above it on the Today page: whose it is, with a link. */
+  /** Shown above it on the dashboard: whose it is, with a link. */
   header?: { label: string; href: string };
 }) {
   const [editing, setEditing] = useState(false);
