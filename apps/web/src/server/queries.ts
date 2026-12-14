@@ -2,6 +2,7 @@ import "server-only";
 import { computeMetrics, Profile, type ProfileInput } from "@jf/core";
 import {
   activity,
+  campaign,
   application,
   applicationEvent,
   applyAttempt,
@@ -504,4 +505,17 @@ export async function loadAutomation(period: AutomationPeriod) {
 export async function loadSecrets() {
   await connection();
   return { secrets: await secretStatus(db), canSave: hasMasterKey() };
+}
+
+/** Everything that can send for real, and whether each is in dry run: the strip under the nav. */
+export async function loadDryRuns() {
+  await connection();
+  const [settings, campaigns] = await Promise.all([getApplySettings(db), db.select({ id: campaign.id, name: campaign.name, dryRun: campaign.dryRun }).from(campaign).where(eq(campaign.paused, false))]);
+  const items = [
+    { key: "apply", label: "Job applications", dry: settings.dryRun },
+    { key: "email", label: "Application emails", dry: settings.email.dryRun },
+    ...(settings.bidding.enabled ? [{ key: "bidding", label: "Freelancer bids", dry: settings.bidding.dryRun }] : []),
+    ...campaigns.map((c) => ({ key: `campaign:${c.id}`, label: c.name, dry: c.dryRun })),
+  ];
+  return items;
 }
